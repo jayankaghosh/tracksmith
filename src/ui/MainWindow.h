@@ -38,6 +38,9 @@ private:
     void showAudioSettings();
     void record();
 
+    /** Asks macOS for audio input access if needed (reopening the device once granted), then runs `then`. */
+    void ensureMicrophoneAccess (std::function<void()> then);
+
     te::Engine& engine;
     juce::ApplicationProperties& properties;
 

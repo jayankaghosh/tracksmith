@@ -24,8 +24,12 @@ public:
     //==============================================================================
     int numTracks() const;
     te::AudioTrack* track (int index) const;
-    /** Adds a track; path separators in the name are replaced so recordings land in Audio/. */
-    te::AudioTrack* addTrack (const juce::String& name);
+    /** Adds a track; path separators in the name are replaced so recordings land in Audio/.
+        With connectInput, the track gets the first input no other track uses (or the first input). */
+    te::AudioTrack* addTrack (const juce::String& name, bool connectInput = false);
+
+    /** Removes one clip from its track (the audio file stays in Audio/). False if it can't. */
+    bool deleteClip (te::Clip*);
     void renameTrack (int index, const juce::String& name);
     static juce::String cleanTrackName (const juce::String&);
 

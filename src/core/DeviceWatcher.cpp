@@ -2,8 +2,9 @@
 
 namespace ts
 {
-DeviceWatcher::DeviceWatcher (juce::AudioDeviceManager& m, std::function<void (const juce::String&)> cb)
-    : manager (m), onLost (std::move (cb)), lastName (currentName())
+DeviceWatcher::DeviceWatcher (juce::AudioDeviceManager& m, std::function<void (const juce::String&)> lost,
+                              std::function<void (const juce::String&)> returned)
+    : manager (m), onLost (std::move (lost)), onReturned (std::move (returned)), lastName (currentName())
 {
     manager.addChangeListener (this);
 }
@@ -41,12 +42,40 @@ juce::StringArray DeviceWatcher::connectedNames() const
     return names;
 }
 
+bool DeviceWatcher::shouldSwitchBack (const juce::String& lost, const juce::String& current,
+                                      const juce::StringArray& stillConnected)
+{
+    return lost.isNotEmpty() && lost != current && stillConnected.contains (lost);
+}
+
 void DeviceWatcher::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     auto now = currentName();
 
-    if (wasDeviceLost (lastName, now, connectedNames()) && onLost)
-        onLost (lastName);
+    // Scanning is only needed when the device changed or we're waiting for one to come back.
+    if (now == lastName && lostName.isEmpty())
+        return;
+
+    auto connected = connectedNames();
+
+    if (wasDeviceLost (lastName, now, connected))
+    {
+        lostName = lastName;
+
+        if (onLost)
+            onLost (lostName);
+    }
+    else if (shouldSwitchBack (lostName, now, connected))
+    {
+        auto returned = std::exchange (lostName, {});
+
+        if (onReturned)
+            onReturned (returned);
+    }
+    else if (now == lostName)
+    {
+        lostName = {};
+    }
 
     lastName = now;
 }

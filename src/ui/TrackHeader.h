@@ -30,7 +30,7 @@ private:
     const int index;
 
     juce::Label nameLabel;
-    juce::TextButton armButton { "R" }, monitorButton { "Auto" }, soloButton { "S" }, muteButton { "M" };
+    juce::TextButton armButton { "R" }, monitorButton { "Auto" }, soloButton { "S" }, muteButton { "M" }, deleteButton { "x" };
     juce::ComboBox inputBox;
     juce::Slider volume { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::StringArray listedInputs;

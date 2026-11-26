@@ -19,6 +19,12 @@ public:
     /** Adds a track with the next colour from the palette. */
     void addTrack();
 
+    /** Deletes the selected recording. Returns false if none is selected. */
+    bool deleteSelection();
+
+    /** Asks first when the track has recordings. */
+    void confirmDeleteTrack (int index);
+
     void resized() override;
 
     static constexpr int rulerHeight = 28;

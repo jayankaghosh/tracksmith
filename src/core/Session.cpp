@@ -98,14 +98,46 @@ juce::String Session::cleanTrackName (const juce::String& name)
     return cleaned.isEmpty() ? juce::String ("Track") : cleaned;
 }
 
-te::AudioTrack* Session::addTrack (const juce::String& name)
+te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
 {
     auto t = editPtr->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*editPtr), nullptr, true);
 
-    if (t != nullptr)
-        t->setName (cleanTrackName (name));
+    if (t == nullptr)
+        return nullptr;
+
+    t->setName (cleanTrackName (name));
+
+    if (connectInput)
+    {
+        auto inputs = availableInputs();
+        juce::StringArray used;
+
+        for (int i = 0; i < numTracks() - 1; ++i)
+            used.add (trackInput (i));
+
+        for (auto& in : inputs)
+        {
+            if (! used.contains (in))
+            {
+                setTrackInput (numTracks() - 1, in);
+                return t.get();
+            }
+        }
+
+        if (! inputs.isEmpty())
+            setTrackInput (numTracks() - 1, inputs[0]);
+    }
 
     return t.get();
+}
+
+bool Session::deleteClip (te::Clip* clip)
+{
+    if (clip == nullptr || isRecording())
+        return false;
+
+    clip->removeFromParent();
+    return true;
 }
 
 void Session::renameTrack (int index, const juce::String& name)

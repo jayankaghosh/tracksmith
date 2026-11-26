@@ -12,12 +12,14 @@ TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
     nameLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
     nameLabel.onTextChange = [this]
     {
-        if (auto* t = track())
-            t->setName (nameLabel.getText().trim().isEmpty() ? juce::String ("Track") : nameLabel.getText().trim());
+        session.renameTrack (index, nameLabel.getText());
     };
 
-    for (auto* b : { &armButton, &monitorButton, &soloButton, &muteButton })
+    for (auto* b : { &armButton, &monitorButton, &soloButton, &muteButton, &deleteButton })
         addAndMakeVisible (b);
+
+    deleteButton.setTooltip ("Delete track");
+    deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
 
     armButton.setTooltip ("Arm for recording");
     monitorButton.setTooltip ("Hear the input live: Auto (when armed), On, Off");
@@ -136,6 +138,8 @@ void TrackHeader::resized()
     auto r = getLocalBounds().reduced (10, 6).withTrimmedLeft (4);
 
     auto top = r.removeFromTop (24);
+    deleteButton.setBounds (top.removeFromRight (22));
+    top.removeFromRight (4);
     muteButton.setBounds (top.removeFromRight (26));
     top.removeFromRight (4);
     soloButton.setBounds (top.removeFromRight (26));

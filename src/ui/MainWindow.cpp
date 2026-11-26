@@ -35,10 +35,27 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     deviceWatcher = std::make_unique<DeviceWatcher> (engine.getDeviceManager().deviceManager,
         [this] (const juce::String& lost)
         {
+            // Any take in progress was already ended (and kept) when the device stopped.
             if (session != nullptr)
                 session->stop();
 
-            banner.show (lost + " was disconnected. Using built-in audio; your recording so far was kept.");
+            auto* now = engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
+            banner.show (lost + " was disconnected. "
+                         + (now != nullptr ? "Now using " + now->getName() + "." : juce::String ("No audio device is available."))
+                         + " Plug it back in and Tracksmith will switch back.");
+        },
+        [this] (const juce::String& returned)
+        {
+            if (session != nullptr && session->isRecording())
+                return;
+
+            auto& dm = engine.getDeviceManager().deviceManager;
+            auto setup = dm.getAudioDeviceSetup();
+            setup.inputDeviceName = returned;
+            setup.outputDeviceName = returned;
+
+            if (dm.setAudioDeviceSetup (setup, true).isEmpty())
+                banner.show (returned + " is back.");
         });
 
     setSize (1280, 800);
@@ -56,8 +73,38 @@ MainComponent::~MainComponent()
 }
 
 //==============================================================================
+void MainComponent::ensureMicrophoneAccess (std::function<void()> then)
+{
+    if (hasMicrophonePermission())
+    {
+        if (then) then();
+        return;
+    }
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    requestMicrophonePermission ([safe, then] (bool granted)
+    {
+        if (safe == nullptr)
+            return;
+
+        if (! granted)
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Tracksmith can't hear your audio interface",
+                "Allow it in System Settings > Privacy & Security > Microphone, then try again.");
+            return;
+        }
+
+        // The input was opened before access was granted and may only deliver silence until reopened.
+        safe->engine.getDeviceManager().deviceManager.restartLastAudioDevice();
+
+        if (then) then();
+    });
+}
+
 void MainComponent::openStartupSong()
 {
+    ensureMicrophoneAccess ({});
+
     ProjectFolder folder;
     auto last = juce::File (properties.getUserSettings()->getValue (lastSongKey));
 
@@ -189,6 +236,12 @@ void MainComponent::openSongDialog()
 
 void MainComponent::showAudioSettings()
 {
+    if (session != nullptr && session->isRecording())
+    {
+        banner.show ("Stop recording before changing audio settings.");
+        return;
+    }
+
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (new AudioSettingsPanel (engine));
     o.dialogTitle = "Audio Settings";
@@ -212,17 +265,7 @@ void MainComponent::record()
     if (! hasMicrophonePermission())
     {
         juce::Component::SafePointer<MainComponent> safe (this);
-        requestMicrophonePermission ([safe] (bool granted)
-        {
-            if (safe == nullptr)
-                return;
-
-            if (granted)
-                safe->record();
-            else
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Tracksmith can't hear your audio interface",
-                    "Allow it in System Settings > Privacy & Security > Microphone, then try again.");
-        });
+        ensureMicrophoneAccess ([safe] { if (safe != nullptr && hasMicrophonePermission()) safe->record(); });
         return;
     }
 
@@ -276,6 +319,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
     if (key == juce::KeyPress::spaceKey)                         { session->togglePlay(); return true; }
     if (key == juce::KeyPress ('r') || key == juce::KeyPress ('R')) { record(); return true; }
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
+        return arrange->deleteSelection();
     if (key == juce::KeyPress::homeKey)                          { session->setPosition ({}); return true; }
     if (key == juce::KeyPress ('s', cmd, 0))                     { saveSong (true); return true; }
     if (key == juce::KeyPress ('t', cmd, 0))                     { arrange->addTrack(); return true; }

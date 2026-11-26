@@ -82,7 +82,8 @@ struct RecordingTests : juce::UnitTest
             player.process (input);
 
             s->toggleRecord();
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            for (int i = 0; i < 50 && stoppedCalls == 0; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             expect (! s->isRecording());
             expectEquals (stoppedCalls, 1);
 
@@ -162,6 +163,20 @@ struct RecordingTests : juce::UnitTest
             s->toggleRecord();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
             expectEquals (s->track (0)->getClips().size(), 1);
+        }
+
+        beginTest ("new tracks pick the next free input");
+        {
+            auto s = newSession();
+            auto inputs = s->availableInputs();
+            s->addTrack ("One", true);
+            s->addTrack ("Two", true);
+            s->addTrack ("Three", true);
+            s->addTrack ("No input", false);
+            expectEquals (s->trackInput (0), inputs[0]);
+            expectEquals (s->trackInput (1), inputs[1]);
+            expectEquals (s->trackInput (2), inputs[0], "all inputs used: fall back to the first");
+            expectEquals (s->trackInput (3), juce::String());
         }
 
         beginTest ("track names can't contain path separators");

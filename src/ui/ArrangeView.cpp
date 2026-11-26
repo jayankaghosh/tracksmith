@@ -156,11 +156,59 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        if (e.x >= TrackHeader::width)
+        if (e.x < TrackHeader::width)
+            return;
+
+        auto* clip = clipAt (e.getPosition());
+        selectedClip = clip != nullptr ? clip->itemID : te::EditItemID();
+        repaint();
+
+        if (e.mods.isPopupMenu())
+        {
+            if (clip != nullptr)
+            {
+                juce::PopupMenu m;
+                m.addItem ("Delete recording", ! session.isRecording(), false, [this] { deleteSelectedClip(); });
+                m.showMenuAsync ({});
+            }
+            return;
+        }
+
+        if (clip == nullptr)
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
     }
 
+    /** Deletes the selected recording; returns false if nothing was selected. */
+    bool deleteSelectedClip()
+    {
+        if (selectedClip == te::EditItemID())
+            return false;
+
+        if (auto* clip = te::findClipForID (session.edit(), selectedClip))
+            session.deleteClip (clip);
+
+        selectedClip = {};
+        repaint();
+        return true;
+    }
+
 private:
+    te::Clip* clipAt (juce::Point<int> p)
+    {
+        auto* t = session.track (p.y / trackHeight);
+
+        if (t == nullptr)
+            return nullptr;
+
+        auto time = view.xToTime (p.x - TrackHeader::width);
+
+        for (auto* c : t->getClips())
+            if (c->getPosition().time.contains (time))
+                return c;
+
+        return nullptr;
+    }
+
     void paintGrid (juce::Graphics& g, juce::Rectangle<int> area)
     {
         auto& edit = session.edit();
@@ -213,8 +261,9 @@ private:
 
         g.setColour (colour.withAlpha (0.25f));
         g.fillRoundedRectangle (box.toFloat(), 4.0f);
-        g.setColour (colour.withAlpha (0.9f));
-        g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 4.0f, 1.0f);
+        auto selected = clip.itemID == selectedClip;
+        g.setColour (selected ? juce::Colours::white : colour.withAlpha (0.9f));
+        g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 4.0f, selected ? 2.0f : 1.0f);
 
         auto label = box.removeFromTop (16);
         g.setFont (juce::FontOptions (11.0f));
@@ -271,6 +320,7 @@ private:
 
     Session& session;
     TimelineView& view;
+    te::EditItemID selectedClip;
     std::map<juce::String, std::unique_ptr<te::SmartThumbnail>> thumbnails;
 };
 
@@ -300,10 +350,47 @@ void ArrangeView::addTrack()
 {
     auto n = session.numTracks();
 
-    if (auto* t = session.addTrack ("Track " + juce::String (n + 1)))
+    if (auto* t = session.addTrack ("Track " + juce::String (n + 1), true))
         t->setColour (colours::trackColour (n));
 
     rebuildHeaders();
+}
+
+bool ArrangeView::deleteSelection()
+{
+    return lanes->deleteSelectedClip();
+}
+
+void ArrangeView::confirmDeleteTrack (int index)
+{
+    auto* t = session.track (index);
+
+    if (t == nullptr || session.isRecording())
+        return;
+
+    juce::Component::SafePointer<ArrangeView> safe (this);
+    auto remove = [safe, index]
+    {
+        if (safe != nullptr)
+        {
+            safe->session.deleteTrack (index);
+            safe->rebuildHeaders();
+        }
+    };
+
+    auto numClips = t->getClips().size();
+
+    if (numClips == 0)
+    {
+        juce::MessageManager::callAsync (remove);
+        return;
+    }
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Delete \"" + t->getName() + "\"?",
+        "The track and its " + juce::String (numClips) + (numClips == 1 ? " recording" : " recordings")
+            + " will be removed from the song. The audio files stay in the song's Audio folder.",
+        "Delete", "Cancel", nullptr,
+        juce::ModalCallbackFunction::create ([remove] (int result) { if (result == 1) remove(); }));
 }
 
 void ArrangeView::rebuildHeaders()
@@ -313,14 +400,7 @@ void ArrangeView::rebuildHeaders()
     for (int i = 0; i < session.numTracks(); ++i)
     {
         auto* h = headers.add (new TrackHeader (session, i));
-        h->onDeleteRequested = [this] (int index)
-        {
-            juce::MessageManager::callAsync ([this, index]
-            {
-                session.deleteTrack (index);
-                rebuildHeaders();
-            });
-        };
+        h->onDeleteRequested = [this] (int index) { confirmDeleteTrack (index); };
         h->onArmWithoutInput = [this] (int index) { if (onArmWithoutInput) onArmWithoutInput (index); };
         lanes->addAndMakeVisible (h);
     }

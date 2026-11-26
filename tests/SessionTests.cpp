@@ -52,6 +52,21 @@ struct SessionTests : juce::UnitTest
             expectEquals (s->numTracks(), 1);
         }
 
+        beginTest ("delete one clip from a track");
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            auto a = test::writeSineWav (test::tempDir().getChildFile ("a.wav"), 1.0, 220.0, 48000.0);
+            auto b = test::writeSineWav (test::tempDir().getChildFile ("b.wav"), 1.0, 330.0, 48000.0);
+            auto* first = s->importAudio (0, a, te::TimePosition());
+            s->importAudio (0, b, te::TimePosition::fromSeconds (2.0));
+            expect (s->deleteClip (first));
+            auto clips = s->track (0)->getClips();
+            expectEquals (clips.size(), 1);
+            expectWithinAbsoluteError (clips.getFirst()->getPosition().getStart().inSeconds(), 2.0, 0.001);
+            expect (! s->deleteClip (nullptr));
+        }
+
         beginTest ("import copies into Audio");
         {
             auto src = test::writeSineWav (test::tempDir().getChildFile ("sine.wav"), 2.0, 440.0, 48000.0);
