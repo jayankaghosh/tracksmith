@@ -10,13 +10,19 @@ namespace te = tracktion;
 /** Engine-wide behaviour Tracksmith needs, e.g. where recordings are written. */
 struct TracksmithBehaviour : te::EngineBehaviour
 {
+    explicit TracksmithBehaviour (bool openDevice = true) : openAudioDevice (openDevice) {}
+
+    /** False for the tests: they use a simulated device and never open the real interface
+        (opening it is microphone use, and macOS asks for permission every time the tests change). */
+    const bool openAudioDevice;
+
     /** %projectdir% is the song folder (the edit file's parent), so takes land in its Audio folder. */
     juce::String getDefaultAudioRecordingFilePattern() override
     {
         return "%projectdir%/Audio/%track%_Take_%take%";
     }
 
-    bool autoInitialiseDeviceManager() override { return true; }
+    bool autoInitialiseDeviceManager() override { return openAudioDevice; }
 
     /** Every input channel is its own mono input (a guitar on input 2 records on its own),
         outputs stay in stereo pairs. */
@@ -55,10 +61,10 @@ struct TracksmithUIBehaviour : te::UIBehaviour
 };
 
 /** Creates the one engine the app (or the test runner) uses. */
-inline std::unique_ptr<te::Engine> createEngine (const juce::String& name)
+inline std::unique_ptr<te::Engine> createEngine (const juce::String& name, bool openAudioDevice = true)
 {
     auto engine = std::make_unique<te::Engine> (name, std::make_unique<TracksmithUIBehaviour>(),
-                                                std::make_unique<TracksmithBehaviour>());
+                                                std::make_unique<TracksmithBehaviour> (openAudioDevice));
     effects::registerAll (*engine);
     return engine;
 }

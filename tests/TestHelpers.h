@@ -91,7 +91,7 @@ inline tracktion::Engine& engine()
     auto& e = engineHolder();
 
     if (e == nullptr)
-        e = ts::createEngine ("TracksmithTests");
+        e = ts::createEngine ("TracksmithTests", false); // never the real interface
 
     return *e;
 }
