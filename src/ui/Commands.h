@@ -13,7 +13,7 @@ enum ID : int
     togglePlay, record, toStart, toggleLoop, togglePunch, toggleMetronome, toggleSnap,
     muteTrack, soloTrack, armTrack, addMarker, zoomIn, zoomOut,
     audioSettings, importAudio, measureLatency,
-    nudgeLeftFine, nudgeRightFine, moveBy
+    nudgeLeftFine, nudgeRightFine, moveBy, lowLatency
 };
 
 /** All IDs, in menu order. */

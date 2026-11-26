@@ -202,6 +202,13 @@ public:
     void setLiveMonitoring (bool on);
     bool liveMonitoring() const { return liveMonitoringOn; }
 
+    /** Low-latency monitoring (on by default): while recording, effects that add delay (lookahead)
+        on armed tracks and on the master are paused, so what you hear is only the interface's delay. */
+    void setLowLatencyMonitoring (bool on) { lowLatencyOn = on; }
+    bool lowLatencyMonitoring() const { return lowLatencyOn; }
+    /** Names of the effects paused for the current take (for the UI). */
+    juce::StringArray pausedEffectNames() const;
+
     /** Why recording can't start right now (empty when it can), e.g. no armed track or a loop under 2 s. */
     juce::String recordProblem() const;
 
@@ -297,6 +304,10 @@ private:
     bool dirty = false;
     bool liveMonitoringOn = false;
     bool gestureOpen = false;
+    bool lowLatencyOn = true;
+    juce::Array<te::Plugin::Ptr> pausedForRecording;
+    void pauseLatentEffects();
+    void restorePausedEffects();
 
     JUCE_DECLARE_NON_COPYABLE (Session)
 };

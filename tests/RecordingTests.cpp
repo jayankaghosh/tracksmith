@@ -2,6 +2,7 @@
 #include "core/Session.h"
 #include "core/InputTap.h"
 #include "core/PitchDetector.h"
+#include "effects/Effect.h"
 #include <tracktion_engine/testing/tracktion_EnginePlayer.h>
 
 namespace te = tracktion;
@@ -313,6 +314,53 @@ struct RecordingTests : juce::UnitTest
             }
             s->setPunch (false);
             s->setCountIn (te::Edit::CountIn::none);
+        }
+
+        beginTest ("lookahead effects are paused while recording and restored after");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            expect (s->lowLatencyMonitoring(), "on by default");
+
+            auto* trackLimiter = s->addEffect (0, "limiter");
+            auto* userBypassed = s->addEffect (0, "limiter");
+            s->setEffectBypassed (*userBypassed, true);
+            auto* eq = s->addEffect (0, "eq"); // no latency: untouched
+            te::Plugin* masterLimiter = nullptr;
+            for (auto* p : s->effectsOn (-1)) if (p->getLatencySeconds() > 0.0) masterLimiter = p;
+            expect (masterLimiter != nullptr);
+
+            s->toggleRecord();
+            player.process (4800);
+            expect (s->isRecording());
+            expect (! trackLimiter->isEnabled() && ! masterLimiter->isEnabled(), "lookahead effects paused");
+            expect (eq->isEnabled(), "effects without delay keep running");
+
+            s->toggleRecord();
+            for (int i = 0; i < 20 && s->isRecording(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+            expect (trackLimiter->isEnabled() && masterLimiter->isEnabled(), "restored after recording");
+            expect (! userBypassed->isEnabled(), "an effect the user had bypassed stays bypassed");
+        }
+
+        beginTest ("with low-latency monitoring off nothing is touched");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->setLowLatencyMonitoring (false);
+            auto* lim = s->addEffect (0, "limiter");
+
+            s->toggleRecord();
+            player.process (4800);
+            expect (lim->isEnabled());
+            s->toggleRecord();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         }
 
         beginTest ("recording stops with a reason when the interface stops");

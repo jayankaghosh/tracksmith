@@ -159,6 +159,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
     }
 
     session->setLiveMonitoring (properties.getUserSettings()->getBoolValue ("hearYourself", false));
+    session->setLowLatencyMonitoring (properties.getUserSettings()->getBoolValue ("lowLatencyMonitoring", true));
     autosaver = std::make_unique<Autosaver> (*session);
     session->onRecordingStopped = [this] { if (autosaver) autosaver->saveNow(); };
     session->onRecordingInterrupted = [] (const juce::String& reason)
@@ -634,6 +635,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong && ! recording); break;
         case commands::measureLatency:
             info.setActive (hasSong && ! recording); break;
+        case commands::lowLatency:
+            info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->lowLatencyMonitoring()); break;
         case commands::toggleLoop:
             info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->looping()); break;
         case commands::togglePunch:
@@ -663,6 +666,13 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
         case commands::measureLatency:   showCalibration(); break;
+        case commands::lowLatency:
+            session->setLowLatencyMonitoring (! session->lowLatencyMonitoring());
+            properties.getUserSettings()->setValue ("lowLatencyMonitoring", session->lowLatencyMonitoring());
+            properties.saveIfNeeded();
+            banner.show (session->lowLatencyMonitoring() ? "Low-latency monitoring on: effects that add delay pause while you record."
+                                                         : "Low-latency monitoring off: all effects stay on while you record.");
+            break;
         case commands::deleteSelection:  deleteSelection(); break;
         case commands::addTrack:         arrange->addTrack(); selection.selectTrack (session->numTracks() - 1); break;
         case commands::togglePlay:       session->togglePlay(); break;

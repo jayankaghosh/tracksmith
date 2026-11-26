@@ -90,6 +90,7 @@ bool Session::isSongContent (const juce::ValueTree& v)
 
 Session::~Session()
 {
+    restorePausedEffects();
     editPtr->engine.getDeviceManager().removeChangeListener (this);
     editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&deviceStopGuard);
     editPtr->getTransport().removeListener (this);
@@ -1185,6 +1186,7 @@ void Session::toggleRecord()
     if (recordProblem().isNotEmpty())
         return;
 
+    pauseLatentEffects(); // before recording starts, so the graph is settled first
     transport.record (false);
     recordingFiles.clear();
     filesThisTake.clear();
@@ -1316,8 +1318,52 @@ juce::String Session::diagnoseInterruption() const
     return "The audio engine stopped unexpectedly.";
 }
 
+void Session::pauseLatentEffects()
+{
+    pausedForRecording.clear();
+
+    if (! lowLatencyOn)
+        return;
+
+    juce::Array<int> chains { -1 };
+
+    for (int i = 0; i < numTracks(); ++i)
+        if (isArmed (i))
+            chains.add (i);
+
+    for (auto index : chains)
+        for (auto* p : effectsOn (index))
+            if (p->isEnabled() && p->getLatencySeconds() > 0.0)
+            {
+                // Not an edit: no undo step, and restored as soon as the take ends.
+                p->state.setProperty (te::IDs::enabled, false, nullptr);
+                pausedForRecording.add (p);
+            }
+}
+
+void Session::restorePausedEffects()
+{
+    for (auto& p : pausedForRecording)
+        p->state.setProperty (te::IDs::enabled, true, nullptr);
+
+    pausedForRecording.clear();
+}
+
+juce::StringArray Session::pausedEffectNames() const
+{
+    juce::StringArray names;
+
+    for (auto& p : pausedForRecording)
+        names.add (p->getName());
+
+    return names;
+}
+
 void Session::handleAsyncUpdate()
 {
+    if (! isRecording())
+        restorePausedEffects();
+
     // If the engine couldn't turn a take into clips, put the file on its track rather than lose it.
     if (auto kept = keepUnreferencedRecordings (std::exchange (filesThisTake, {})); kept > 0 && onRecordingInterrupted)
     {
