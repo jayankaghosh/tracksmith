@@ -34,6 +34,8 @@ set(TS_CORE_SOURCES
     src/drums/DrumStyles.cpp
     src/drums/DrumKit.cpp
     src/drums/DrumKitPlugin.cpp
+    src/plugins/MachO.cpp
+    src/plugins/PluginCatalogue.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
