@@ -73,6 +73,17 @@ struct RecoveryTests : juce::UnitTest
             expectEquals (recoverOrphanedTakes (*s), 0);
         }
 
+        beginTest ("a finished take that didn't become a clip is put on its track straight away");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            auto take = test::writeSineWav (s->folder().audioDir().getChildFile ("Guitar_Take_7.wav"), 1.0, 220.0, 48000.0);
+            expectEquals (s->keepUnreferencedRecordings ({ { take, 0, te::TimePosition::fromSeconds (2.0) } }), 1);
+            expectEquals (s->track (0)->getClips().size(), 1);
+            expectWithinAbsoluteError (s->track (0)->getClips()[0]->getPosition().getStart().inSeconds(), 2.0, 1e-6);
+            expectEquals (s->keepUnreferencedRecordings ({ { take, 0, te::TimePosition::fromSeconds (2.0) } }), 0, "already in the song");
+        }
+
         beginTest ("second call adds nothing");
         {
             auto s = newSession();

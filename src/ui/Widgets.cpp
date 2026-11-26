@@ -146,6 +146,7 @@ namespace icons
 IconButton::IconButton (const juce::String& name, juce::Path i, Style s)
     : juce::Button (name), icon (std::move (i)), style (s)
 {
+    setWantsKeyboardFocus (false);
     setTooltip (name);
 }
 
@@ -187,6 +188,7 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
 //==============================================================================
 PillToggle::PillToggle (const juce::String& text, juce::Path i) : juce::Button (text), icon (std::move (i))
 {
+    setWantsKeyboardFocus (false);
     setClickingTogglesState (true);
 }
 
@@ -219,6 +221,7 @@ void PillToggle::paintButton (juce::Graphics& g, bool over, bool down)
 Toggle::Toggle (const juce::String& text, juce::Colour on, juce::Colour onT)
     : juce::Button (text), onColour (on), onText (onT)
 {
+    setWantsKeyboardFocus (false);
 }
 
 void Toggle::paintButton (juce::Graphics& g, bool over, bool down)

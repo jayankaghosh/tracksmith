@@ -207,6 +207,41 @@ struct EditingTests : juce::UnitTest
             expectWithinAbsoluteError (m[0].first.inSeconds(), 1.0, 1e-6);
         }
 
+        beginTest ("undo is ignored in the middle of a drag");
+        {
+            auto s = newSession();
+            s->moveClip (first (*s), at (1.0), 0);
+            s->beginGesture ("Move recording");
+            s->moveClip (first (*s), at (1.5), 0);
+            expect (s->inGesture());
+            s->undo();
+            expectWithinAbsoluteError (start (first (*s)), 1.5, 1e-6);
+            s->endGesture();
+            s->undo();
+            expectWithinAbsoluteError (start (first (*s)), 1.0, 1e-6);
+        }
+
+        beginTest ("renaming and deleting tracks are their own undo steps");
+        {
+            auto s = newSession();
+            s->moveClip (first (*s), at (1.0), 0);
+            s->renameTrack (0, "Lead");
+            s->undo();
+            expectEquals (s->track (0)->getName(), juce::String ("Guitar"));
+            expectWithinAbsoluteError (start (first (*s)), 1.0, 1e-6);
+            s->deleteTrack (1);
+            s->undo();
+            expectEquals (s->numTracks(), 2);
+        }
+
+        beginTest ("tempo changes leave markers where they were");
+        {
+            auto s = newSession();
+            s->addMarker (at (4.0), "Chorus");
+            s->setTempo (90.0);
+            expectWithinAbsoluteError (s->markers()[0].first.inSeconds(), 4.0, 1e-6);
+        }
+
         beginTest ("each edit is one undo step");
         {
             auto s = newSession();

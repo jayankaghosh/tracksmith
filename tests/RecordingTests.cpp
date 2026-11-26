@@ -244,6 +244,77 @@ struct RecordingTests : juce::UnitTest
                 expect (d->getMonitorMode() == te::InputDevice::MonitorMode::automatic, "heard only while armed");
         }
 
+        beginTest ("controls that would end a take are refused while recording");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (4.0) });
+            juce::String reason;
+            s->onRecordingInterrupted = [&] (const juce::String& r) { reason = r; };
+
+            s->toggleRecord();
+            auto block = sine (2, 4800, 48000.0);
+            player.process (block);
+
+            s->setLiveMonitoring (true);
+            s->setLooping (true);
+            s->setPunch (true);
+            s->setLoopRange ({ te::TimePosition::fromSeconds (1.0), te::TimePosition::fromSeconds (3.0) });
+            s->renameTrack (0, "Renamed");
+            for (int i = 0; i < 5; ++i) { player.process (block); juce::MessageManager::getInstance()->runDispatchLoopUntil (20); }
+
+            expect (s->isRecording(), "the take keeps going");
+            expect (! s->liveMonitoring() && ! s->looping() && ! s->punch());
+            expectWithinAbsoluteError (s->loopRange().getEnd().inSeconds(), 4.0, 1e-6);
+            expectEquals (s->track (0)->getName(), juce::String ("Guitar"));
+            expect (reason.isEmpty(), reason);
+
+            s->toggleRecord();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+
+        beginTest ("recording isn't started with the disk nearly full");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->minimumFreeDiskBytes = std::numeric_limits<juce::int64>::max();
+            expect (s->recordProblem().containsIgnoreCase ("space"), s->recordProblem());
+            s->toggleRecord();
+            expect (! s->isRecording());
+        }
+
+        beginTest ("count-in plus punch records only the punch range");
+        {
+            auto s = newSession();
+            s->addTrack ("Vocal");
+            s->setTrackInput (0, s->availableInputs()[1]);
+            s->setArmed (0, true);
+            s->setCountIn (te::Edit::CountIn::oneBar);
+            s->setLoopRange ({ te::TimePosition::fromSeconds (3.0), te::TimePosition::fromSeconds (4.0) });
+            s->setPunch (true);
+
+            s->toggleRecord();
+            for (int i = 0; i < 80; ++i) { auto block = sine (2, 4800, 48000.0); player.process (block); } // 2 s count-in + 6 s
+            s->toggleRecord();
+            for (int i = 0; i < 50 && s->isRecording(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+
+            auto clips = s->track (0)->getClips();
+            expectEquals (clips.size(), 1);
+            if (auto* c = clips.getFirst())
+            {
+                expectWithinAbsoluteError (c->getPosition().getStart().inSeconds(), 3.0, 0.02);
+                expectWithinAbsoluteError (c->getPosition().getEnd().inSeconds(), 4.0, 0.02);
+            }
+            s->setPunch (false);
+            s->setCountIn (te::Edit::CountIn::none);
+        }
+
         beginTest ("recording stops with a reason when the interface stops");
         {
             auto s = newSession();

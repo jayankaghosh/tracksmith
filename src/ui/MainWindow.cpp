@@ -515,6 +515,13 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
 
     auto hasSong = session != nullptr;
     auto recording = hasSong && session->isRecording();
+
+    // While any dialog or pop-up is open, keys belong to it, not the song.
+    if (juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0)
+    {
+        info.setActive (false);
+        return;
+    }
     auto track = hasSong ? session->track (selection.selectedTrack()) : nullptr;
 
     switch (id)
@@ -537,9 +544,9 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (track != nullptr && ! recording);
             info.setTicked (track != nullptr && session->isArmed (selection.selectedTrack())); break;
         case commands::undo:
-            info.setActive (hasSong && ! recording && session->canUndo()); break;
+            info.setActive (hasSong && ! recording && ! session->inGesture() && session->canUndo()); break;
         case commands::redo:
-            info.setActive (hasSong && ! recording && session->canRedo()); break;
+            info.setActive (hasSong && ! recording && ! session->inGesture() && session->canRedo()); break;
         case commands::splitAtPlayhead:
             info.setActive (hasSong && ! recording && clipForPlayheadEdit() != nullptr); break;
         case commands::duplicate: case commands::nudgeLeft: case commands::nudgeRight:
@@ -565,6 +572,9 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
 
 bool MainComponent::perform (const InvocationInfo& info)
 {
+    if (juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0)
+        return false;
+
 
     if (session == nullptr && info.commandID != commands::newSong && info.commandID != commands::openSong && info.commandID != commands::audioSettings)
         return false;

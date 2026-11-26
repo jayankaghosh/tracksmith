@@ -11,6 +11,10 @@ TransportBar::TransportBar (Session& s) : session (s)
     loopButton.onClick = [this] { session.setLooping (! session.looping()); };
     punchButton.onClick = [this] { session.setPunch (! session.punch()); };
 
+    // Buttons never keep keyboard focus, so Return and Space always reach the shortcuts.
+    for (auto* c : std::initializer_list<juce::Component*> { &tapButton, &snapBox, &countInBox })
+        c->setWantsKeyboardFocus (false);
+
     addAndMakeVisible (tapButton);
     tapButton.setTooltip ("Tap in time to set the tempo");
     tapButton.onClick = [this]
@@ -360,6 +364,14 @@ void TransportBar::timerCallback()
     metronomeButton.setToggleState (session.metronome(), juce::dontSendNotification);
     loopButton.setToggleState (session.looping(), juce::dontSendNotification);
     punchButton.setToggleState (session.punch(), juce::dontSendNotification);
+
+    // Changing these mid-take would end the recording.
+    auto recording = session.isRecording();
+    loopButton.setEnabled (! recording);
+    punchButton.setEnabled (! recording);
+    hearYourself.setEnabled (! recording);
+    countInBox.setEnabled (! recording);
+    hearYourself.setToggleState (session.liveMonitoring(), juce::dontSendNotification);
 
     switch (session.countIn())
     {

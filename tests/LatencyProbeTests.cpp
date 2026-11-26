@@ -127,6 +127,19 @@ struct LatencyProbeTests : juce::UnitTest
             s->undo();
             expectWithinAbsoluteError (recorded->getPosition().getStart().inSeconds(), 2.0, 1e-6);
         }
+
+        beginTest ("a take at bar 1 still moves earlier (by trimming its start)");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (test::engine(), f);
+            s->addTrack ("Vocal");
+            auto* take = s->importAudio (0, test::writeSineWav (f.audioDir().getChildFile ("Vocal_Take_1.wav"), 1.0, 220.0, 48000.0), {});
+            expect (s->shiftRecordedTakes (te::TimeDuration::fromSeconds (-0.025)));
+            expectWithinAbsoluteError (take->getPosition().getStart().inSeconds(), 0.0, 1e-6);
+            expectWithinAbsoluteError (take->getPosition().getOffset().inSeconds(), 0.025, 1e-6);
+            expectWithinAbsoluteError (take->getPosition().getLength().inSeconds(), 0.975, 1e-6);
+        }
     }
 };
 

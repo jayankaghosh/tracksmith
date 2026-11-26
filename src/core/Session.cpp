@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "WavRepair.h"
 
 namespace ts
 {
@@ -140,7 +141,7 @@ bool Session::beginEdit (const juce::String& name)
     if (isRecording())
         return false;
 
-    if (! inGesture)
+    if (! gestureOpen)
         editPtr->getUndoManager().beginNewTransaction (name);
 
     return true;
@@ -149,20 +150,20 @@ bool Session::beginEdit (const juce::String& name)
 void Session::beginGesture (const juce::String& name)
 {
     editPtr->getUndoManager().beginNewTransaction (name);
-    inGesture = true;
+    gestureOpen = true;
 }
 
 void Session::endGesture()
 {
-    inGesture = false;
+    gestureOpen = false;
 }
 
 void Session::cancelGesture()
 {
-    if (inGesture)
+    if (gestureOpen)
         editPtr->getUndoManager().undoCurrentTransactionOnly();
 
-    inGesture = false;
+    gestureOpen = false;
 }
 
 int Session::indexOf (const te::Track* t) const
@@ -281,6 +282,9 @@ bool Session::setTempo (double bpm)
         for (auto* c : t->getClips())
             positions.emplace_back (c, c->getPosition());
 
+    for (auto* m : editPtr->getMarkerManager().getMarkers())
+        positions.emplace_back (m, m->getPosition());
+
     tempo->setBpm (juce::jlimit (30.0, 300.0, bpm));
 
     for (auto& [clip, pos] : positions)
@@ -313,10 +317,13 @@ float Session::metronomeVolume() const               { return editPtr->getClickT
 void Session::setCountIn (te::Edit::CountIn c)       { editPtr->setCountInMode (c); }
 te::Edit::CountIn Session::countIn() const           { return editPtr->getCountInMode(); }
 
-void Session::setLoopRange (te::TimeRange r)   { editPtr->getTransport().setLoopRange (r); }
+void Session::setLoopRange (te::TimeRange r)   { if (! isRecording()) editPtr->getTransport().setLoopRange (r); }
 te::TimeRange Session::loopRange() const        { return editPtr->getTransport().getLoopRange(); }
 void Session::setLooping (bool on)
 {
+    if (isRecording())
+        return; // Tracktion ends the take when looping changes
+
     editPtr->getTransport().looping = on;
 
     if (on)
@@ -325,6 +332,9 @@ void Session::setLooping (bool on)
 bool Session::looping() const                   { return editPtr->getTransport().looping.get(); }
 void Session::setPunch (bool on)
 {
+    if (isRecording())
+        return;
+
     editPtr->recordingPunchInOut = on;
 
     if (on)
@@ -448,7 +458,21 @@ bool Session::shiftRecordedTakes (te::TimeDuration delta)
     for (auto* t : te::getAudioTracks (*editPtr))
         for (auto* c : t->getClips())
             if (isRecordedTake (*c, projectFolder.audioDir()))
-                c->setStart (te::TimePosition::fromSeconds (juce::jmax (0.0, (c->getPosition().getStart() + delta).inSeconds())), false, true);
+            {
+                auto pos = c->getPosition();
+                auto newStart = (pos.getStart() + delta).inSeconds();
+
+                if (newStart >= 0.0)
+                {
+                    c->setStart (te::TimePosition::fromSeconds (newStart), false, true);
+                }
+                else
+                {
+                    // Can't go before 0: keep the start and play the audio earlier instead.
+                    auto cut = te::TimeDuration::fromSeconds (juce::jmin (-newStart, pos.getLength().inSeconds() - minClipSeconds));
+                    c->setPosition ({ { te::TimePosition(), pos.getEnd() - (pos.getStart() - te::TimePosition()) - cut }, pos.getOffset() + cut });
+                }
+            }
 
     return true;
 }
@@ -508,8 +532,8 @@ juce::Array<std::pair<te::TimePosition, juce::String>> Session::markers() const
     return out;
 }
 
-void Session::undo()             { if (! isRecording()) editPtr->undo(); }
-void Session::redo()             { if (! isRecording()) editPtr->redo(); }
+void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); }
+void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); }
 bool Session::canUndo() const    { return editPtr->getUndoManager().canUndo(); }
 bool Session::canRedo() const    { return editPtr->getUndoManager().canRedo(); }
 
@@ -549,15 +573,13 @@ bool Session::deleteClip (te::Clip* clip)
 void Session::renameTrack (int index, const juce::String& name)
 {
     if (auto* t = track (index))
-        t->setName (cleanTrackName (name));
+        if (beginEdit ("Rename track"))
+            t->setName (cleanTrackName (name));
 }
 
 void Session::deleteTrack (int index)
 {
-    if (isRecording())
-        return; // would discard the take being recorded on it
-
-    if (auto* t = track (index))
+    if (auto* t = track (index); t != nullptr && beginEdit ("Delete track")) // refused while recording: would discard the take
     {
         if (auto* in = inputFeeding (index))
         {
@@ -811,6 +833,9 @@ bool Session::anyTrackArmed() const
 
 void Session::setLiveMonitoring (bool on)
 {
+    if (isRecording())
+        return; // changing monitor mode makes Tracktion restart its transports, which ends the take
+
     liveMonitoringOn = on;
     auto mode = on ? te::InputDevice::MonitorMode::automatic : te::InputDevice::MonitorMode::off;
 
@@ -833,6 +858,7 @@ void Session::toggleRecord()
 
     transport.record (false);
     recordingFiles.clear();
+    filesThisTake.clear();
     startTimerHz (20);
 }
 
@@ -843,6 +869,9 @@ juce::String Session::recordProblem() const
 
     if (looping() && loopRange().getLength() < te::TimeDuration::fromSeconds (2.0))
         return "To record in a loop, make the loop at least 2 seconds long.";
+
+    if (auto free = projectFolder.audioDir().getBytesFreeOnVolume(); free < minimumFreeDiskBytes)
+        return "Your disk is almost full (" + juce::String (free / (1024 * 1024)) + " MB left). Free some space before recording.";
 
     return {};
 }
@@ -860,8 +889,66 @@ void Session::stopTransport()
     stopRequested = false;
 }
 
+void Session::noteRecordingFiles()
+{
+    for (int i = 0; i < numTracks(); ++i)
+    {
+        auto* t = track (i);
+
+        for (auto* in : editPtr->getEditInputDevices().getDevicesForTargetTrack (*t))
+        {
+            if (! in->isRecordingActive (t->itemID))
+                continue;
+
+            auto file = in->getRecordingFile (t->itemID);
+
+            if (file == juce::File())
+                continue;
+
+            auto known = std::any_of (filesThisTake.begin(), filesThisTake.end(), [&] (auto& r) { return r.file == file; });
+
+            if (! known)
+                filesThisTake.push_back ({ file, i, in->getPunchInTime (t->itemID) });
+        }
+    }
+}
+
+int Session::keepUnreferencedRecordings (const std::vector<RecordedFile>& files)
+{
+    juce::Array<juce::File> used;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+    {
+        for (auto* c : t->getClips())
+        {
+            if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
+                used.add (wc->getOriginalFile());
+
+            for (auto take : c->state.getChildWithName (te::IDs::TAKES))
+                used.add (te::SourceFileReference::findFileFromString (*editPtr, take[te::IDs::source].toString()));
+        }
+    }
+
+    int added = 0;
+
+    for (auto& r : files)
+    {
+        if (! r.file.existsAsFile() || used.contains (r.file) || track (r.trackIndex) == nullptr)
+            continue;
+
+        repairWavHeader (r.file);
+
+        if (importAudio (r.trackIndex, r.file, te::TimePosition::fromSeconds (juce::jmax (0.0, r.start.inSeconds()))) != nullptr)
+            ++added;
+    }
+
+    return added;
+}
+
 void Session::recordingStopped (te::SyncPoint, bool discardRecordings)
 {
+    noteRecordingFiles();
+
     // Tracktion can end a take on its own (e.g. when its device list changes); treat that as an interruption.
     if (! stopRequested && pendingInterruption.isEmpty())
         pendingInterruption = diagnoseInterruption();
@@ -902,6 +989,14 @@ juce::String Session::diagnoseInterruption() const
 
 void Session::handleAsyncUpdate()
 {
+    // If the engine couldn't turn a take into clips, put the file on its track rather than lose it.
+    if (auto kept = keepUnreferencedRecordings (std::exchange (filesThisTake, {})); kept > 0 && onRecordingInterrupted)
+    {
+        auto note = juce::String (kept) + (kept == 1 ? " take" : " takes")
+                    + " couldn't be split into loop passes, so " + (kept == 1 ? "it was" : "they were") + " kept whole on the track.";
+        pendingInterruption = pendingInterruption.isEmpty() ? note : pendingInterruption + " " + note;
+    }
+
     if (onRecordingStopped)
         onRecordingStopped();
 
@@ -920,6 +1015,8 @@ void Session::stopRecordingBecause (const juce::String& reason)
 
 void Session::checkRecordingHealth()
 {
+    noteRecordingFiles();
+
     // 1. Every armed track's input must still exist and be enabled.
     auto& dm = editPtr->engine.getDeviceManager();
 
@@ -991,10 +1088,16 @@ void Session::DeviceStopGuard::audioDeviceStopped()
 
     static const juce::String reason ("Your audio interface stopped (it may have been unplugged or turned off).");
 
+    // On the message thread (the usual case) this runs before Tracktion's own teardown and keeps the take.
+    // From another thread it can only report afterwards.
     if (juce::MessageManager::getInstance()->isThisTheMessageThread())
         session.stopRecordingBecause (reason);
     else
-        juce::MessageManager::callAsync ([&s = session] { s.stopRecordingBecause (reason); });
+        juce::MessageManager::callAsync ([s = &session, alive = std::weak_ptr<bool> (session.alive)]
+        {
+            if (alive.lock() != nullptr)
+                s->stopRecordingBecause (reason);
+        });
 }
 
 //==============================================================================

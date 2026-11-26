@@ -32,6 +32,7 @@ public:
 
     /** Removes one clip from its track (the audio file stays in Audio/). False if it can't. */
     bool deleteClip (te::Clip*);
+    /** Ignored while recording (the name is used for the take's file). */
     void renameTrack (int index, const juce::String& name);
     static juce::String cleanTrackName (const juce::String&);
 
@@ -65,6 +66,7 @@ public:
     void endGesture();
     /** Reverts everything done since beginGesture(). */
     void cancelGesture();
+    bool inGesture() const { return gestureOpen; }
 
     /** Song tempo, clamped to 30..300 BPM. Recordings keep their time positions. */
     bool setTempo (double bpm);
@@ -97,6 +99,14 @@ public:
         Tracktion doesn't already compensate (the device's reported input + output latency). */
     void applyMeasuredLatency (const juce::String& deviceName, int roundTripSamples);
     std::optional<int> measuredLatency (const juce::String& deviceName) const;
+
+    /** A take file the engine finished writing, with where it belongs. */
+    struct RecordedFile { juce::File file; int trackIndex; te::TimePosition start; };
+
+    /** Puts any of these files that the song doesn't use yet (as a clip or a take) onto its track.
+        Safety net for when Tracktion can't turn a recording into clips (e.g. no room to split loop takes).
+        Returns how many were added. */
+    int keepUnreferencedRecordings (const std::vector<RecordedFile>&);
 
     /** Recordings made in Tracksmith (not imported files). */
     int recordedTakeCount() const;
@@ -193,6 +203,9 @@ private:
 
     struct FileProgress { juce::int64 size = 0; double lastGrowth = 0.0; };
     std::map<juce::String, FileProgress> recordingFiles;
+    std::vector<RecordedFile> filesThisTake;
+    void noteRecordingFiles();
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
     bool stopRequested = false;
     juce::String pendingInterruption;
     juce::String diagnoseInterruption() const;
@@ -240,7 +253,7 @@ private:
     juce::ValueTree watchedState;
     bool dirty = false;
     bool liveMonitoringOn = false;
-    bool inGesture = false;
+    bool gestureOpen = false;
 
     JUCE_DECLARE_NON_COPYABLE (Session)
 };

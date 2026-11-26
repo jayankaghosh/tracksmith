@@ -164,7 +164,7 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
+        if (! session.isRecording() && std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
             session.setLooping (true);
     }
 

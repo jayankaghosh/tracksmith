@@ -14,6 +14,7 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
     for (auto* b : std::initializer_list<juce::Component*> { &armButton, &soloButton, &muteButton, &deleteButton, &inputBox, &tunerButton, &meter })
         addAndMakeVisible (b);
 
+    inputBox.setWantsKeyboardFocus (false);
     armButton.setTooltip ("Arm for recording");
     soloButton.setTooltip ("Solo");
     muteButton.setTooltip ("Mute");

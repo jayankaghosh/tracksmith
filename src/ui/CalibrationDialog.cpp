@@ -75,12 +75,18 @@ void CalibrationDialog::startMeasuring()
     status = "Measuring... you'll hear five short chirps.";
     repaint();
 
+    // Don't let the chirp come back out through "Hear yourself" and feed back.
+    auto wasMonitoring = session.liveMonitoring();
+    session.setLiveMonitoring (false);
+
     probe = std::make_unique<LatencyProbe> (dm, outPos, inPos, device->getCurrentSampleRate());
     juce::Component::SafePointer<CalibrationDialog> safe (this);
-    probe->onResult = [safe] (std::optional<int> result)
+    probe->onResult = [safe, wasMonitoring] (std::optional<int> result)
     {
         if (safe == nullptr)
             return;
+
+        safe->session.setLiveMonitoring (wasMonitoring);
 
         safe->startButton.setEnabled (true);
         safe->measured = result;
