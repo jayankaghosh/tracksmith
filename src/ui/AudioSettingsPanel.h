@@ -1,0 +1,27 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+namespace ts
+{
+namespace te = tracktion;
+
+/** Pick the audio interface, sample rate, buffer size and channels; shows the resulting delay. */
+class AudioSettingsPanel : public juce::Component,
+                           private juce::ChangeListener
+{
+public:
+    explicit AudioSettingsPanel (te::Engine&);
+    ~AudioSettingsPanel() override;
+
+    void resized() override;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void updateLatency();
+
+    te::Engine& engine;
+    juce::AudioDeviceSelectorComponent selector;
+    juce::Label latencyLabel;
+};
+}

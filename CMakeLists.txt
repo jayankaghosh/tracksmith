@@ -20,9 +20,15 @@ add_subdirectory(libs/tracktion_engine/modules)
 set(TS_CORE_SOURCES
     src/core/ProjectFolder.cpp
     src/core/Session.cpp
+    src/core/Format.cpp
+    src/core/DeviceWatcher.cpp
+    src/core/Permissions_other.cpp
+    $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/Permissions_mac.mm>
 )
 
 set(TS_UI_SOURCES
+    src/ui/AudioSettingsPanel.cpp
+    src/ui/DeviceBanner.cpp
 )
 
 set(TS_DEFINITIONS
@@ -52,6 +58,7 @@ function(ts_configure target)
     target_link_libraries(${target} PRIVATE ${TS_LIBS})
     if(APPLE)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)
+        target_link_libraries(${target} PRIVATE "-framework AVFoundation")
     endif()
 endfunction()
 

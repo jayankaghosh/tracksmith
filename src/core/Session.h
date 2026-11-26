@@ -42,11 +42,38 @@ public:
     bool renderTo (const juce::File& wavFile, double sampleRate);
 
     //==============================================================================
+    /** Names of the enabled audio inputs (from the current audio interface). */
+    juce::StringArray availableInputs() const;
+
+    /** Routes an input to a track; an empty name disconnects the track's input. */
+    void setTrackInput (int trackIndex, const juce::String& inputName);
+    juce::String trackInput (int trackIndex) const;
+
+    void setArmed (int trackIndex, bool);
+    bool isArmed (int trackIndex) const;
+
+    /** Sets when the track's input is heard live (applies to the input feeding that track). */
+    void setMonitoring (int trackIndex, te::InputDevice::MonitorMode);
+    te::InputDevice::MonitorMode monitoring (int trackIndex) const;
+
+    /** Starts recording on the armed tracks, or stops and keeps the take. Does nothing if no track is armed. */
+    void toggleRecord();
+    bool isRecording() const;
+
+    /** Called after a take has finished and its clips are on the timeline. */
+    std::function<void()> onRecordingStopped;
+
+    //==============================================================================
     bool save();
     bool hasUnsavedChanges() const;
 
 private:
     Session (const ProjectFolder&, std::unique_ptr<te::Edit>);
+
+    te::InputDeviceInstance* inputFeeding (int trackIndex) const;
+    te::InputDeviceInstance* inputNamed (const juce::String&) const;
+    bool anyTrackArmed() const;
+    void stopTransport();
 
     ProjectFolder projectFolder;
     std::unique_ptr<te::Edit> editPtr;

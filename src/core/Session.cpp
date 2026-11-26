@@ -117,7 +117,7 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 
 //==============================================================================
 void Session::play()             { editPtr->getTransport().play (false); }
-void Session::stop()             { editPtr->getTransport().stop (false, false); }
+void Session::stop()             { stopTransport(); }
 void Session::togglePlay()       { if (isPlaying()) stop(); else play(); }
 bool Session::isPlaying() const  { return editPtr->getTransport().isPlaying(); }
 
@@ -155,6 +155,148 @@ bool Session::renderTo (const juce::File& wavFile, double sampleRate)
 
     wavFile.deleteFile();
     return te::Renderer::renderToFile ("Render", params) != juce::File();
+}
+
+//==============================================================================
+juce::StringArray Session::availableInputs() const
+{
+    juce::StringArray names;
+    auto& dm = editPtr->engine.getDeviceManager();
+
+    for (int i = 0; i < dm.getNumWaveInDevices(); ++i)
+        if (auto* d = dm.getWaveInDevice (i); d != nullptr && d->isEnabled())
+            names.add (d->getName());
+
+    return names;
+}
+
+te::InputDeviceInstance* Session::inputNamed (const juce::String& name) const
+{
+    editPtr->getTransport().ensureContextAllocated();
+
+    for (auto* in : editPtr->getAllInputDevices())
+        if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice
+             && in->getInputDevice().getName() == name)
+            return in;
+
+    return nullptr;
+}
+
+te::InputDeviceInstance* Session::inputFeeding (int trackIndex) const
+{
+    auto* t = track (trackIndex);
+
+    if (t == nullptr)
+        return nullptr;
+
+    for (auto* in : editPtr->getAllInputDevices())
+        if (in->getTargets().contains (t->itemID))
+            return in;
+
+    return nullptr;
+}
+
+void Session::setTrackInput (int trackIndex, const juce::String& inputName)
+{
+    auto* t = track (trackIndex);
+
+    if (t == nullptr)
+        return;
+
+    if (auto* current = inputFeeding (trackIndex))
+    {
+        if (current->getInputDevice().getName() == inputName)
+            return;
+
+        current->setRecordingEnabled (t->itemID, false);
+        [[maybe_unused]] auto r = current->removeTarget (t->itemID, &editPtr->getUndoManager());
+    }
+
+    if (inputName.isNotEmpty())
+        if (auto* in = inputNamed (inputName))
+            [[maybe_unused]] auto r = in->setTarget (t->itemID, false, &editPtr->getUndoManager());
+
+    editPtr->dispatchPendingUpdatesSynchronously();
+}
+
+juce::String Session::trackInput (int trackIndex) const
+{
+    if (auto* in = inputFeeding (trackIndex))
+        return in->getInputDevice().getName();
+
+    return {};
+}
+
+void Session::setArmed (int trackIndex, bool armed)
+{
+    if (auto* in = inputFeeding (trackIndex))
+    {
+        in->setRecordingEnabled (track (trackIndex)->itemID, armed);
+        editPtr->dispatchPendingUpdatesSynchronously();
+    }
+}
+
+bool Session::isArmed (int trackIndex) const
+{
+    if (auto* in = inputFeeding (trackIndex))
+        return in->isRecordingEnabled (track (trackIndex)->itemID);
+
+    return false;
+}
+
+bool Session::anyTrackArmed() const
+{
+    for (int i = 0; i < numTracks(); ++i)
+        if (isArmed (i))
+            return true;
+
+    return false;
+}
+
+void Session::setMonitoring (int trackIndex, te::InputDevice::MonitorMode mode)
+{
+    if (auto* in = inputFeeding (trackIndex))
+        in->getInputDevice().setMonitorMode (mode);
+}
+
+te::InputDevice::MonitorMode Session::monitoring (int trackIndex) const
+{
+    if (auto* in = inputFeeding (trackIndex))
+        return in->getInputDevice().getMonitorMode();
+
+    return te::InputDevice::MonitorMode::automatic;
+}
+
+void Session::toggleRecord()
+{
+    auto& transport = editPtr->getTransport();
+
+    if (transport.isRecording())
+    {
+        stopTransport();
+        return;
+    }
+
+    if (! anyTrackArmed())
+        return;
+
+    transport.record (false);
+}
+
+bool Session::isRecording() const
+{
+    return editPtr->getTransport().isRecording();
+}
+
+void Session::stopTransport()
+{
+    auto& transport = editPtr->getTransport();
+    auto wasRecording = transport.isRecording();
+
+    transport.stop (false, false);
+
+    if (wasRecording && onRecordingStopped)
+        onRecordingStopped();
 }
 
 //==============================================================================
