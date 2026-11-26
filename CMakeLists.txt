@@ -33,6 +33,9 @@ set(TS_UI_SOURCES
     src/ui/AudioSettingsPanel.cpp
     src/ui/DeviceBanner.cpp
     src/ui/Theme.cpp
+    src/ui/Widgets.cpp
+    src/ui/MixerPanel.cpp
+    src/ui/SidePanel.cpp
     src/ui/TransportBar.cpp
     src/ui/TrackHeader.cpp
     src/ui/ArrangeView.cpp
@@ -79,10 +82,24 @@ juce_add_gui_app(Tracksmith
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Tracksmith needs access to your audio interface to record."
     PLUGINHOST_AU TRUE
+    ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.png
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)
 
 juce_generate_juce_header(Tracksmith)
+
+juce_add_binary_data(TracksmithAssets
+    HEADER_NAME TracksmithAssets.h
+    NAMESPACE TracksmithAssets
+    SOURCES
+        assets/logo-256.png
+        assets/fonts/Inter-Regular.ttf
+        assets/fonts/Inter-Medium.ttf
+        assets/fonts/Inter-SemiBold.ttf
+        assets/fonts/Inter-Bold.ttf
+        assets/fonts/JetBrainsMono-Medium.ttf
+        assets/fonts/JetBrainsMono-SemiBold.ttf)
+target_link_libraries(Tracksmith PRIVATE TracksmithAssets)
 target_sources(Tracksmith PRIVATE src/Main.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
 ts_configure(Tracksmith)
 

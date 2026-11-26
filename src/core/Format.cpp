@@ -39,6 +39,15 @@ int chooseLowLatencyBufferSize (const juce::Array<int>& available)
     return smallest;
 }
 
+bool isLikelyBluetooth (const juce::String& name)
+{
+    for (auto* word : { "airpods", "bluetooth", "beats", "buds", "wh-1000", "wf-1000", "bose", "jabra", "powerbeats" })
+        if (name.containsIgnoreCase (word))
+            return true;
+
+    return false;
+}
+
 juce::String formatBarsBeats (te::TimePosition t, double bpm, int beatsPerBar)
 {
     constexpr int ticksPerBeat = 960;

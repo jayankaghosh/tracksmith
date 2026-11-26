@@ -40,6 +40,9 @@ public:
     /** Places an audio file on a track. Files from outside the song are copied into its Audio folder first. */
     te::WaveAudioClip* importAudio (int trackIndex, const juce::File&, te::TimePosition start);
 
+    /** The level meter on the song's master output (added once, then saved with the song). */
+    te::LevelMeterPlugin* masterMeter();
+
     //==============================================================================
     void play();
     void stop();

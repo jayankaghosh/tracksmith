@@ -4,37 +4,90 @@
 
 namespace ts
 {
+/** The Tracksmith palette: flat dark surfaces, one violet accent from the logo, and neon only
+    where it carries meaning (playhead, record, meters). */
 namespace colours
 {
-    inline const juce::Colour background { 0xff16181d };
-    inline const juce::Colour panel      { 0xff1f2229 };
-    inline const juce::Colour panelLight { 0xff2a2e37 };
-    inline const juce::Colour outline    { 0xff353a45 };
-    inline const juce::Colour accent     { 0xffff7a3d };
-    inline const juce::Colour record     { 0xffe5484d };
-    inline const juce::Colour solo       { 0xfff5c542 };
-    inline const juce::Colour mute       { 0xff4aa3ff };
-    inline const juce::Colour text       { 0xffe6e6e6 };
-    inline const juce::Colour textDim    { 0xff8b92a1 };
+    inline const juce::Colour base     { 0xff0d0c12 };
+    inline const juce::Colour panel    { 0xff13121a };
+    inline const juce::Colour raised   { 0xff1a1823 };
+    inline const juce::Colour raised2  { 0xff211f2c };
+    inline const juce::Colour well     { 0xff0a090e };
+    inline const juce::Colour line     { 0xff262335 };
+    inline const juce::Colour line2    { 0xff322e45 };
+    inline const juce::Colour gridFine { 0xff1a1824 };
+    inline const juce::Colour text     { 0xffecebf2 };
+    inline const juce::Colour dim      { 0xff8d8aa0 };
+    inline const juce::Colour faint    { 0xff5b586c };
+    inline const juce::Colour accent   { 0xff7c4dff };   // logo violet, lifted for dark backgrounds
+    inline const juce::Colour indigo   { 0xff2b0679 };   // logo indigo
+    inline const juce::Colour pink     { 0xffff4fa3 };   // playhead
+    inline const juce::Colour record   { 0xffff3b5c };
+    inline const juce::Colour solo     { 0xfff5c542 };
+    inline const juce::Colour mute     { 0xff4aa3ff };
+    inline const juce::Colour ok       { 0xff3ddc84 };
+    inline const juce::Colour meterLo  { 0xff7c4dff };
+    inline const juce::Colour meterMid { 0xffff4fa3 };
+    inline const juce::Colour meterHi  { 0xffff9f43 };
+    inline const juce::Colour faderCap { 0xffd9d7e3 };
+
+    // Legacy names used across the UI
+    inline const juce::Colour background = base;
+    inline const juce::Colour panelLight = raised;
+    inline const juce::Colour outline    = line;
+    inline const juce::Colour textDim    = dim;
 
     /** Track colours handed out in turn as tracks are added. */
     inline juce::Colour trackColour (int index)
     {
-        static const juce::Colour palette[] = { juce::Colour (0xffff7a3d), juce::Colour (0xff4aa3ff),
-                                                juce::Colour (0xff3ddc97), juce::Colour (0xffc678dd),
-                                                juce::Colour (0xfff5c542), juce::Colour (0xffff5f87),
-                                                juce::Colour (0xff56d4e0), juce::Colour (0xffa3be8c) };
+        static const juce::Colour palette[] = { juce::Colour (0xff8b6cff), juce::Colour (0xffff4fa3),
+                                                juce::Colour (0xff3ddcc0), juce::Colour (0xffffb648),
+                                                juce::Colour (0xff4aa3ff), juce::Colour (0xffc678dd),
+                                                juce::Colour (0xffff7a59), juce::Colour (0xffa3e635) };
         return palette[(size_t) index % std::size (palette)];
     }
 }
 
-/** App-wide dark look. */
+/** Inter for interface text, JetBrains Mono for numbers. Both are bundled (SIL Open Font License). */
+namespace fonts
+{
+    enum class Weight { regular, medium, semibold, bold };
+
+    juce::Font ui (float size, Weight = Weight::regular);
+    juce::Font mono (float size, Weight = Weight::semibold);
+
+    /** Small all-caps section label ("TRACKS", "TEMPO"). */
+    juce::Font caps (float size = 9.5f);
+}
+
+/** The app logo (bundled). */
+juce::Image logoImage();
+
+/** App-wide look: flat controls with 1px borders and small radii. */
 class Theme : public juce::LookAndFeel_V4
 {
 public:
     Theme();
 
-    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour& backgroundColour,
-                               bool isMouseOver, bool isButtonDown) override;
+    juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
+
+    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
+    void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
+
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override;
+    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+    juce::Font getPopupMenuFont() override;
+
+    void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
+                           juce::Slider::SliderStyle, juce::Slider&) override;
+    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
+
+    void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
+    void drawTooltip (juce::Graphics&, const juce::String&, int w, int h) override;
+    juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
+    void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
+                        int thumbStart, int thumbSize, bool over, bool down) override;
 };
 }

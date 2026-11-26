@@ -1,23 +1,43 @@
 #include "ArrangeView.h"
-#include "Theme.h"
 
 namespace ts
 {
 namespace
 {
-    double secondsPerBeat (te::Edit& edit, te::TimePosition t)  { return 60.0 / edit.tempoSequence.getBpmAt (t); }
-    int beatsPerBar (te::Edit& edit, te::TimePosition t)         { return edit.tempoSequence.getTimeSigAt (t).numerator.get(); }
+    double secondsPerBeat (te::Edit& edit)  { return 60.0 / edit.tempoSequence.getBpmAt ({}); }
+    int beatsPerBar (te::Edit& edit)         { return edit.tempoSequence.getTimeSigAt (te::TimePosition()).numerator.get(); }
 
-    /** Picks how many beats apart grid lines are so they stay at least ~12 px apart. */
+    /** How many beats apart grid lines are, so they stay at least ~10 px apart. */
     double gridStepBeats (double pixelsPerBeat, int barBeats)
     {
         for (double step : { 0.25, 0.5, 1.0 })
-            if (step * pixelsPerBeat >= 12.0)
+            if (step * pixelsPerBeat >= 10.0)
                 return step;
 
         for (double bars = 1.0;; bars *= 2.0)
-            if (bars * barBeats * pixelsPerBeat >= 12.0)
+            if (bars * barBeats * pixelsPerBeat >= 10.0)
                 return bars * barBeats;
+    }
+
+    /** Calls fn (x, isBar, barNumber) for every grid line between x = 0 and width. */
+    template <typename Fn>
+    void forEachGridLine (Session& session, const TimelineView& view, int width, Fn&& fn)
+    {
+        auto& edit = session.edit();
+        auto spb = secondsPerBeat (edit);
+        auto bpb = beatsPerBar (edit);
+        auto step = gridStepBeats (view.pixelsPerSecond * spb, bpb);
+
+        for (auto beat = std::floor (view.startSeconds / spb / step) * step;; beat += step)
+        {
+            auto x = view.timeToX (te::TimePosition::fromSeconds (beat * spb));
+
+            if (x > width)
+                break;
+
+            if (x >= 0)
+                fn (x, std::fmod (beat, (double) bpb) < 1.0e-6, (int) std::round (beat / bpb) + 1, view.pixelsPerSecond * spb * bpb);
+        }
     }
 }
 
@@ -30,58 +50,49 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (colours::panel);
-        auto laneLeft = TrackHeader::width;
-        auto& edit = session.edit();
-        auto spb = secondsPerBeat (edit, {});
-        auto bpb = beatsPerBar (edit, {});
-        auto pxPerBeat = view.pixelsPerSecond * spb;
-        auto step = gridStepBeats (pxPerBeat, bpb);
+        g.setFont (fonts::mono (10.5f, fonts::Weight::medium));
 
-        g.setFont (juce::FontOptions (12.0f));
-        auto firstBeat = std::floor (view.startSeconds / spb / step) * step;
-
-        for (double beat = firstBeat;; beat += step)
+        forEachGridLine (session, view, getWidth(), [&] (int x, bool isBar, int bar, double pxPerBar)
         {
-            auto x = laneLeft + view.timeToX (te::TimePosition::fromSeconds (beat * spb));
+            if (isBar)
+            {
+                g.setColour (colours::line2);
+                g.drawVerticalLine (x, 0.0f, (float) getHeight());
 
-            if (x > getWidth())
-                break;
+                auto every = pxPerBar >= 34.0 ? 1 : pxPerBar >= 17.0 ? 2 : pxPerBar >= 8.5 ? 4 : 8;
 
-            if (x < laneLeft)
-                continue;
+                if ((bar - 1) % every == 0)
+                {
+                    g.setColour (colours::dim);
+                    g.drawText (juce::String (bar), x + 5, 0, 40, getHeight(), juce::Justification::centredLeft);
+                }
+            }
+            else
+            {
+                g.setColour (colours::line);
+                g.drawVerticalLine (x, (float) getHeight() - 6.0f, (float) getHeight());
+            }
+        });
 
-            auto isBar = std::fmod (beat, (double) bpb) < 1.0e-6;
-            g.setColour (isBar ? colours::textDim : colours::outline);
-            g.drawVerticalLine (x, isBar ? 6.0f : 18.0f, (float) getHeight());
+        auto px = view.timeToX (session.position());
 
-            if (isBar && pxPerBeat * bpb >= 28.0)
-                g.drawText (juce::String ((int) (beat / bpb) + 1), x + 4, 2, 40, 16, juce::Justification::centredLeft);
-        }
-
-        auto px = laneLeft + view.timeToX (session.position());
-
-        if (px >= laneLeft)
+        if (px >= -6 && px <= getWidth() + 6)
         {
-            g.setColour (colours::accent);
             juce::Path p;
-            p.addTriangle ((float) px - 6.0f, 0.0f, (float) px + 6.0f, 0.0f, (float) px, 10.0f);
+            p.addTriangle ((float) px - 5.0f, 0.0f, (float) px + 5.0f, 0.0f, (float) px, 7.0f);
+            g.setColour (colours::pink);
             g.fillPath (p);
+            g.fillRect ((float) px, 0.0f, 1.0f, (float) getHeight());
         }
 
-        g.setColour (colours::outline);
+        g.setColour (colours::line);
         g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
     }
 
-    void mouseDown (const juce::MouseEvent& e) override  { seek (e.x); }
-    void mouseDrag (const juce::MouseEvent& e) override  { seek (e.x); }
+    void mouseDown (const juce::MouseEvent& e) override  { session.setPosition (view.xToTime (e.x)); }
+    void mouseDrag (const juce::MouseEvent& e) override  { session.setPosition (view.xToTime (juce::jmax (0, e.x))); }
 
 private:
-    void seek (int x)
-    {
-        if (x >= TrackHeader::width)
-            session.setPosition (view.xToTime (x - TrackHeader::width));
-    }
-
     Session& session;
     TimelineView& view;
 };
@@ -94,33 +105,58 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (colours::background);
-        auto laneArea = getLocalBounds().withTrimmedLeft (TrackHeader::width);
+        g.fillAll (colours::base);
+        auto lane = getLocalBounds().withTrimmedLeft (TrackHeader::width);
+        auto rows = session.numTracks();
 
-        paintGrid (g, laneArea);
-
-        for (int i = 0; i < session.numTracks(); ++i)
+        // Fine and bar grid lines
         {
-            auto row = laneArea.withY (i * trackHeight).withHeight (trackHeight);
-            g.setColour (colours::outline);
+            juce::Graphics::ScopedSaveState save (g);
+            g.reduceClipRegion (lane);
+
+            forEachGridLine (session, view, lane.getWidth(), [&] (int x, bool isBar, int, double)
+            {
+                g.setColour (isBar ? colours::line : colours::gridFine);
+                g.drawVerticalLine (lane.getX() + x, 0.0f, (float) juce::jmax (getHeight(), rows * trackHeight));
+            });
+        }
+
+        for (int i = 0; i < rows; ++i)
+        {
+            auto row = lane.withY (i * trackHeight).withHeight (trackHeight);
+            g.setColour (colours::line);
             g.drawHorizontalLine (row.getBottom() - 1, (float) row.getX(), (float) row.getRight());
 
             if (auto* t = session.track (i))
             {
+                juce::Graphics::ScopedSaveState save (g);
+                g.reduceClipRegion (row);
+
                 for (auto* c : t->getClips())
                     if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
-                        paintClip (g, *wc, t->getColour(), row.reduced (0, 4));
+                        paintClip (g, *wc, t->getColour(), row.withTrimmedTop (5).withTrimmedBottom (6));
 
-                paintRecording (g, *t, row.reduced (0, 4));
+                paintRecording (g, *t, row.withTrimmedTop (5).withTrimmedBottom (6));
             }
         }
 
-        auto px = laneArea.getX() + view.timeToX (session.position());
-
-        if (px >= laneArea.getX())
+        if (rows == 0)
         {
-            g.setColour (colours::accent);
-            g.drawVerticalLine (px, 0.0f, (float) getHeight());
+            g.setColour (colours::dim);
+            g.setFont (fonts::ui (14.0f, fonts::Weight::medium));
+            g.drawText ("No tracks yet", lane.withHeight (lane.getHeight() / 2).withTrimmedBottom (14), juce::Justification::centredBottom);
+            g.setColour (colours::faint);
+            g.setFont (fonts::ui (12.0f));
+            g.drawText ("Press + or Cmd+T to add one, pick its input, arm it and press R.",
+                        lane.withTrimmedTop (lane.getHeight() / 2 - 8).withHeight (20), juce::Justification::centred);
+        }
+
+        auto px = lane.getX() + view.timeToX (session.position());
+
+        if (px >= lane.getX())
+        {
+            g.setColour (colours::pink);
+            g.fillRect ((float) px, 0.0f, 1.0f, (float) getHeight());
         }
     }
 
@@ -143,15 +179,16 @@ public:
             return;
         }
 
-        if (auto* p = getParentComponent())
-            p->repaint();
-        repaint();
+        if (onViewChanged)
+            onViewChanged();
     }
 
     void mouseMagnify (const juce::MouseEvent& e, float scale) override
     {
         view.zoomAround (juce::jmax (0, e.x - TrackHeader::width), scale);
-        repaint();
+
+        if (onViewChanged)
+            onViewChanged();
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -178,7 +215,6 @@ public:
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
     }
 
-    /** Deletes the selected recording; returns false if nothing was selected. */
     bool deleteSelectedClip()
     {
         if (selectedClip == te::EditItemID())
@@ -191,6 +227,22 @@ public:
         repaint();
         return true;
     }
+
+    /** Drops cached waveforms for recordings that no longer exist. */
+    void pruneThumbnails()
+    {
+        for (auto it = thumbnails.begin(); it != thumbnails.end();)
+        {
+            auto id = te::EditItemID::fromVar (it->first.upToFirstOccurrenceOf ("|", false, false));
+
+            if (te::findClipForID (session.edit(), id) == nullptr)
+                it = thumbnails.erase (it);
+            else
+                ++it;
+        }
+    }
+
+    std::function<void()> onViewChanged;
 
 private:
     te::Clip* clipAt (juce::Point<int> p)
@@ -209,30 +261,6 @@ private:
         return nullptr;
     }
 
-    void paintGrid (juce::Graphics& g, juce::Rectangle<int> area)
-    {
-        auto& edit = session.edit();
-        auto spb = secondsPerBeat (edit, {});
-        auto bpb = beatsPerBar (edit, {});
-        auto step = gridStepBeats (view.pixelsPerSecond * spb, bpb);
-        auto firstBeat = std::floor (view.startSeconds / spb / step) * step;
-
-        for (double beat = firstBeat;; beat += step)
-        {
-            auto x = area.getX() + view.timeToX (te::TimePosition::fromSeconds (beat * spb));
-
-            if (x > area.getRight())
-                break;
-
-            if (x < area.getX())
-                continue;
-
-            auto isBar = std::fmod (beat, (double) bpb) < 1.0e-6;
-            g.setColour (isBar ? colours::outline : colours::outline.withAlpha (0.35f));
-            g.drawVerticalLine (x, (float) area.getY(), (float) area.getBottom());
-        }
-    }
-
     te::SmartThumbnail* thumbnailFor (te::WaveAudioClip& clip)
     {
         te::AudioFile file (clip.edit.engine, clip.getOriginalFile());
@@ -248,38 +276,53 @@ private:
         return entry.get();
     }
 
+    static void paintClipBox (juce::Graphics& g, juce::Rectangle<int> box, juce::Colour c, const juce::String& name, bool selected)
+    {
+        auto r = box.toFloat();
+        g.setColour (c.interpolatedWith (colours::panel, 0.84f));
+        g.fillRoundedRectangle (r, 5.0f);
+
+        // Caption strip in the track colour
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (r, 5.0f);
+            g.reduceClipRegion (clip);
+            g.setColour (c.interpolatedWith (juce::Colours::black, 0.3f));
+            g.fillRect (r.withHeight (16.0f));
+        }
+
+        g.setColour (selected ? juce::Colours::white : c.interpolatedWith (colours::panel, 0.45f));
+        g.drawRoundedRectangle (r.reduced (selected ? 1.0f : 0.5f), 5.0f, selected ? 1.5f : 1.0f);
+
+        g.setColour (juce::Colours::white);
+        g.setFont (fonts::ui (10.5f, fonts::Weight::semibold));
+        g.drawText (name, box.withHeight (16).reduced (6, 0), juce::Justification::centredLeft, true);
+    }
+
     void paintClip (juce::Graphics& g, te::WaveAudioClip& clip, juce::Colour colour, juce::Rectangle<int> row)
     {
         auto pos = clip.getPosition();
         auto x1 = row.getX() + view.timeToX (pos.getStart());
         auto x2 = row.getX() + view.timeToX (pos.getEnd());
-        auto box = juce::Rectangle<int>::leftTopRightBottom (x1, row.getY(), x2, row.getBottom());
-        auto visible = box.getIntersection (row);
+        auto box = juce::Rectangle<int>::leftTopRightBottom (x1, row.getY(), juce::jmax (x1 + 2, x2), row.getBottom());
 
-        if (visible.isEmpty())
+        if (! box.intersects (row))
             return;
 
-        g.setColour (colour.withAlpha (0.25f));
-        g.fillRoundedRectangle (box.toFloat(), 4.0f);
-        auto selected = clip.itemID == selectedClip;
-        g.setColour (selected ? juce::Colours::white : colour.withAlpha (0.9f));
-        g.drawRoundedRectangle (box.toFloat().reduced (0.5f), 4.0f, selected ? 2.0f : 1.0f);
-
-        auto label = box.removeFromTop (16);
-        g.setFont (juce::FontOptions (11.0f));
-        g.drawText (clip.getName(), label.reduced (6, 0).getIntersection (row), juce::Justification::centredLeft, true);
+        paintClipBox (g, box, colour, clip.getName(), clip.itemID == selectedClip);
 
         if (auto* thumb = thumbnailFor (clip))
         {
+            auto visible = box.getIntersection (row).withTrimmedTop (17);
             auto t1 = view.xToTime (visible.getX() - row.getX());
             auto t2 = view.xToTime (visible.getRight() - row.getX());
             auto offset = pos.getOffset();
-            te::TimeRange sourceRange { te::TimePosition() + (t1 - pos.getStart()) + offset,
-                                        te::TimePosition() + (t2 - pos.getStart()) + offset };
+            te::TimeRange source { te::TimePosition() + (t1 - pos.getStart()) + offset,
+                                   te::TimePosition() + (t2 - pos.getStart()) + offset };
 
-            auto wave = visible.withTop (box.getY()).withBottom (box.getBottom()).reduced (0, 2);
             g.setColour (colour);
-            thumb->drawChannels (g, wave, sourceRange, clip.getGain());
+            thumb->drawChannels (g, visible.reduced (0, 3), source, clip.getGain());
         }
     }
 
@@ -294,26 +337,25 @@ private:
                 continue;
 
             auto start = in->getPunchInTime (track.itemID);
-            auto end = session.position();
-            auto x1 = juce::jmax (row.getX(), row.getX() + view.timeToX (start));
-            auto x2 = juce::jmin (row.getRight(), row.getX() + view.timeToX (end));
+            auto x1 = row.getX() + view.timeToX (start);
+            auto x2 = row.getX() + view.timeToX (session.position());
 
             if (x2 <= x1)
                 continue;
 
-            juce::Rectangle<int> box (x1, row.getY(), x2 - x1, row.getHeight());
-            g.setColour (colours::record.withAlpha (0.3f));
-            g.fillRoundedRectangle (box.toFloat(), 4.0f);
+            auto box = juce::Rectangle<int>::leftTopRightBottom (x1, row.getY(), x2, row.getBottom());
+            paintClipBox (g, box, colours::record, juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f  Recording")), false);
 
             auto file = in->getRecordingFile (track.itemID);
 
             if (file.existsAsFile())
             {
                 auto thumb = track.edit.engine.getRecordingThumbnailManager().getThumbnailFor (file);
-                auto t1 = view.xToTime (x1 - row.getX()) - toDuration (start);
-                auto t2 = view.xToTime (x2 - row.getX()) - toDuration (start);
+                auto visible = box.getIntersection (row).withTrimmedTop (17);
+                auto t1 = view.xToTime (visible.getX() - row.getX()) - toDuration (start);
+                auto t2 = view.xToTime (visible.getRight() - row.getX()) - toDuration (start);
                 g.setColour (colours::record);
-                thumb->thumb->drawChannels (g, box.reduced (0, 4), juce::jmax (0.0, t1.inSeconds()), t2.inSeconds(), 1.0f);
+                thumb->thumb->drawChannels (g, visible.reduced (0, 3), juce::jmax (0.0, t1.inSeconds()), t2.inSeconds(), 1.0f);
             }
         }
     }
@@ -332,10 +374,12 @@ ArrangeView::ArrangeView (Session& s)
 {
     addAndMakeVisible (*ruler);
     addAndMakeVisible (viewport);
+    addAndMakeVisible (addTrackButton);
     viewport.setViewedComponent (lanes.get(), false);
     viewport.setScrollBarsShown (true, false);
-    lanes->addAndMakeVisible (addTrackButton);
+    viewport.setScrollBarThickness (10);
     addTrackButton.onClick = [this] { addTrack(); };
+    lanes->onViewChanged = [this] { ruler->repaint(); lanes->repaint(); };
 
     rebuildHeaders();
     startTimerHz (30);
@@ -397,6 +441,11 @@ void ArrangeView::rebuildHeaders()
 {
     headers.clear();
 
+    // Tracks created outside the UI (e.g. recovered takes) get a colour from the palette too.
+    for (int i = 0; i < session.numTracks(); ++i)
+        if (auto* t = session.track (i); t != nullptr && t->getColour().getAlpha() == 0)
+            t->setColour (colours::trackColour (i));
+
     for (int i = 0; i < session.numTracks(); ++i)
     {
         auto* h = headers.add (new TrackHeader (session, i));
@@ -405,6 +454,7 @@ void ArrangeView::rebuildHeaders()
         lanes->addAndMakeVisible (h);
     }
 
+    lanes->pruneThumbnails();
     layoutRows();
 }
 
@@ -412,18 +462,32 @@ void ArrangeView::layoutRows()
 {
     auto width = viewport.getMaximumVisibleWidth();
     auto rows = session.numTracks();
-    lanes->setSize (juce::jmax (1, width), juce::jmax (viewport.getHeight(), rows * trackHeight + 60));
+    lanes->setSize (juce::jmax (1, width), juce::jmax (viewport.getHeight(), rows * trackHeight));
 
     for (int i = 0; i < headers.size(); ++i)
         headers[i]->setBounds (0, i * trackHeight, TrackHeader::width, trackHeight);
+}
 
-    addTrackButton.setBounds (12, rows * trackHeight + 14, TrackHeader::width - 24, 30);
+void ArrangeView::paint (juce::Graphics& g)
+{
+    // "TRACKS" corner above the headers
+    auto corner = juce::Rectangle<int> (0, 0, TrackHeader::width, rulerHeight);
+    g.setColour (colours::panel);
+    g.fillRect (corner);
+    g.setColour (colours::line);
+    g.drawHorizontalLine (rulerHeight - 1, 0.0f, (float) TrackHeader::width);
+    g.drawVerticalLine (TrackHeader::width - 1, 0.0f, (float) getHeight());
+    g.setColour (colours::faint);
+    g.setFont (fonts::caps());
+    g.drawText ("TRACKS", corner.reduced (12, 0), juce::Justification::centredLeft);
 }
 
 void ArrangeView::resized()
 {
     auto r = getLocalBounds();
-    ruler->setBounds (r.removeFromTop (rulerHeight));
+    auto top = r.removeFromTop (rulerHeight);
+    addTrackButton.setBounds (top.removeFromLeft (TrackHeader::width).removeFromRight (34).reduced (5, 3));
+    ruler->setBounds (top);
     viewport.setBounds (r);
     layoutRows();
 }
@@ -441,6 +505,8 @@ void ArrangeView::timerCallback()
             h->refresh();
     }
 
+    auto moving = session.isPlaying() || session.isRecording();
+
     // Keep the playhead on screen while playing.
     if (session.isPlaying())
     {
@@ -451,7 +517,12 @@ void ArrangeView::timerCallback()
             view.startSeconds = juce::jmax (0.0, session.position().inSeconds() - 0.1 * laneWidth / view.pixelsPerSecond);
     }
 
-    ruler->repaint();
-    lanes->repaint();
+    // Redraw every frame while the playhead moves, otherwise a few times a second.
+    if (moving || ++framesSinceRepaint >= 8)
+    {
+        framesSinceRepaint = 0;
+        ruler->repaint();
+        lanes->repaint();
+    }
 }
 }

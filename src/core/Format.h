@@ -17,6 +17,9 @@ int roundTripLatencySamples (int inputLatency, int outputLatency, int bufferSize
     (about 3 ms per direction at 48 kHz), or the smallest offered if none are that low. */
 int chooseLowLatencyBufferSize (const juce::Array<int>& available);
 
+/** True for wireless headphones/speakers, which add 150+ ms of delay no software can remove. */
+bool isLikelyBluetooth (const juce::String& deviceName);
+
 /** "bar.beat.tick" with 960 ticks per beat, bars and beats counted from 1. */
 juce::String formatBarsBeats (te::TimePosition, double bpm, int beatsPerBar);
 

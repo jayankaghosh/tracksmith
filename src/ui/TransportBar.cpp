@@ -1,67 +1,137 @@
 #include "TransportBar.h"
-#include "Theme.h"
 #include "core/Format.h"
 
 namespace ts
 {
 TransportBar::TransportBar (Session& s) : session (s)
 {
-    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton, &settingsButton })
+    for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &settingsButton })
         addAndMakeVisible (b);
 
-    toStartButton.setTooltip ("Return to start (Home)");
-    playButton.setTooltip ("Play / pause (Space)");
-    recordButton.setTooltip ("Record on armed tracks (R)");
-
-    toStartButton.onClick = [this] { session.setPosition (te::TimePosition()); };
-    playButton.onClick    = [this] { session.togglePlay(); };
-    stopButton.onClick    = [this] { session.stop(); session.setPosition (te::TimePosition()); };
-    recordButton.onClick  = [this] { if (onRecordPressed) onRecordPressed(); };
+    toStart.onClick      = [this] { session.setPosition (te::TimePosition()); };
+    playButton.onClick   = [this] { session.togglePlay(); };
+    stopButton.onClick   = [this] { session.stop(); session.setPosition (te::TimePosition()); };
+    recordButton.onClick = [this] { if (onRecordPressed) onRecordPressed(); };
     settingsButton.onClick = [this] { if (onSettingsPressed) onSettingsPressed(); };
-
-    for (auto* l : { &barsLabel, &clockLabel, &tempoLabel, &songLabel })
-    {
-        addAndMakeVisible (l);
-        l->setJustificationType (juce::Justification::centred);
-    }
-
-    barsLabel.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-    clockLabel.setFont (juce::FontOptions (14.0f));
-    clockLabel.setColour (juce::Label::textColourId, colours::textDim);
-    tempoLabel.setFont (juce::FontOptions (15.0f));
-    songLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    songLabel.setJustificationType (juce::Justification::centredRight);
 
     startTimerHz (30);
     timerCallback();
 }
 
+void TransportBar::resized()
+{
+    auto r = getLocalBounds().reduced (14, 0);
+
+    brandArea = r.removeFromLeft (220);
+    r.removeFromLeft (8);
+
+    transportGroup = r.removeFromLeft (4 * 32 + 3 * 2 + 4).withSizeKeepingCentre (4 * 32 + 3 * 2 + 4, 32);
+    auto g = transportGroup.reduced (2);
+
+    for (auto* b : { &toStart, &stopButton, &playButton, &recordButton })
+    {
+        b->setBounds (g.removeFromLeft (32));
+        g.removeFromLeft (2);
+    }
+
+    r.removeFromLeft (12);
+    lcdArea = r.removeFromLeft (210).withSizeKeepingCentre (210, 34);
+    r.removeFromLeft (14);
+    tempoArea = r.removeFromLeft (56);
+    timeSigArea = r.removeFromLeft (40);
+
+    settingsButton.setBounds (r.removeFromRight (32).withSizeKeepingCentre (32, 28));
+    r.removeFromRight (10);
+    cpuArea = r.removeFromRight (64);
+    r.removeFromRight (10);
+    statusArea = r.removeFromRight (juce::jmin (300, r.getWidth()));
+}
+
 void TransportBar::paint (juce::Graphics& g)
 {
     g.fillAll (colours::panel);
-    g.setColour (colours::outline);
+    g.setColour (colours::line);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+
+    // Brand: logo, song name and format
+    auto brand = brandArea;
+    auto logoBox = brand.removeFromLeft (26).withSizeKeepingCentre (26, 26).toFloat();
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (logoBox, 7.0f);
+        g.reduceClipRegion (clip);
+        g.drawImage (logoImage(), logoBox, juce::RectanglePlacement::fillDestination);
+    }
+    brand.removeFromLeft (9);
+    g.setColour (colours::text);
+    g.setFont (fonts::ui (13.0f, fonts::Weight::semibold));
+    g.drawText (songName + (unsaved ? juce::String (juce::CharPointer_UTF8 (" \xe2\x80\xa2")) : juce::String()),
+                brand.withTrimmedBottom (getHeight() / 2 - 2).withTrimmedTop (6), juce::Justification::bottomLeft, true);
+    g.setColour (colours::dim);
+    g.setFont (fonts::ui (11.0f));
+    g.drawText (songInfo, brand.withTrimmedTop (getHeight() / 2 + 1), juce::Justification::topLeft, true);
+
+    // Transport group background
+    g.setColour (colours::raised);
+    g.fillRoundedRectangle (transportGroup.toFloat(), 8.0f);
+    g.setColour (colours::line);
+    g.drawRoundedRectangle (transportGroup.toFloat().reduced (0.5f), 8.0f, 1.0f);
+
+    // Position display
+    g.setColour (colours::well);
+    g.fillRoundedRectangle (lcdArea.toFloat(), 8.0f);
+    g.setColour (colours::line);
+    g.drawRoundedRectangle (lcdArea.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    auto lcd = lcdArea.reduced (14, 0);
+    g.setColour (session.isRecording() ? colours::record : colours::text);
+    g.setFont (fonts::mono (18.0f));
+    g.drawText (bars, lcd, juce::Justification::centredLeft);
+    g.setColour (colours::dim);
+    g.setFont (fonts::mono (11.0f, fonts::Weight::medium));
+    g.drawText (clock, lcd, juce::Justification::centredRight);
+
+    // Tempo and time signature fields
+    auto field = [&] (juce::Rectangle<int> area, const juce::String& key, const juce::String& value)
+    {
+        g.setColour (colours::faint);
+        g.setFont (fonts::caps (9.5f));
+        g.drawText (key.toUpperCase(), area.withTrimmedBottom (getHeight() / 2), juce::Justification::bottomLeft);
+        g.setColour (colours::text);
+        g.setFont (fonts::mono (13.0f));
+        g.drawText (value, area.withTrimmedTop (getHeight() / 2), juce::Justification::topLeft);
+    };
+    field (tempoArea, "Tempo", tempo);
+    field (timeSigArea, "Time", timeSig);
+
+    // Device status: green dot, device, buffer and latency
+    auto bluetooth = isLikelyBluetooth (deviceText);
+    g.setColour (deviceText.isEmpty() ? colours::record : bluetooth ? colours::meterHi : colours::ok);
+    auto dotY = statusArea.getCentreY() - 3;
+    g.fillEllipse ((float) (statusArea.getRight() - juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.0f), deviceText) - 12),
+                   (float) dotY, 6.0f, 6.0f);
+    g.setColour (bluetooth ? colours::meterHi : colours::dim);
+    g.setFont (fonts::ui (11.0f));
+    g.drawText (deviceText.isEmpty() ? juce::String ("No audio device") : deviceText, statusArea, juce::Justification::centredRight, true);
+
+    // CPU: four little bars like the logo
+    auto bars4 = cpuArea.removeFromLeft (16).withSizeKeepingCentre (16, 14);
+    for (int i = 0; i < 4; ++i)
+    {
+        auto h = 5.0f + (float) i * 3.0f;
+        auto lit = cpu > (float) i * 0.25f;
+        g.setColour (lit ? (cpu > 0.8f ? colours::meterHi : colours::accent) : colours::line2);
+        g.fillRoundedRectangle ((float) bars4.getX() + (float) i * 4.0f, (float) bars4.getBottom() - h, 3.0f, h, 1.0f);
+    }
+    g.setColour (colours::dim);
+    g.setFont (fonts::ui (11.0f));
+    g.drawText ("CPU " + juce::String (juce::roundToInt (cpu * 100.0f)) + "%", cpuArea.withTrimmedLeft (6), juce::Justification::centredLeft);
 }
 
-void TransportBar::resized()
+void TransportBar::mouseUp (const juce::MouseEvent& e)
 {
-    auto r = getLocalBounds().reduced (10, 8);
-
-    for (auto* b : { &toStartButton, &playButton, &stopButton, &recordButton })
-    {
-        b->setBounds (r.removeFromLeft (b == &toStartButton ? 40 : 64));
-        r.removeFromLeft (6);
-    }
-
-    r.removeFromLeft (14);
-    auto readout = r.removeFromLeft (150);
-    barsLabel.setBounds (readout.removeFromTop (readout.getHeight() * 3 / 5));
-    clockLabel.setBounds (readout);
-    tempoLabel.setBounds (r.removeFromLeft (110));
-
-    settingsButton.setBounds (r.removeFromRight (130));
-    r.removeFromRight (12);
-    songLabel.setBounds (r);
+    if (statusArea.contains (e.getPosition()) && onSettingsPressed)
+        onSettingsPressed();
 }
 
 void TransportBar::timerCallback()
@@ -69,18 +139,43 @@ void TransportBar::timerCallback()
     auto& edit = session.edit();
     auto pos = session.position();
     auto bpm = edit.tempoSequence.getBpmAt (pos);
-    auto beatsPerBar = edit.tempoSequence.getTimeSigAt (pos).numerator.get();
+    auto& sig = edit.tempoSequence.getTimeSigAt (pos);
 
-    barsLabel.setText (formatBarsBeats (pos, bpm, beatsPerBar), juce::dontSendNotification);
-    clockLabel.setText (formatClock (pos), juce::dontSendNotification);
-    tempoLabel.setText (juce::String (bpm, 1) + " BPM  " + juce::String (beatsPerBar) + "/"
-                            + juce::String (edit.tempoSequence.getTimeSigAt (pos).denominator.get()),
-                        juce::dontSendNotification);
-    songLabel.setText (session.folder().name() + (session.hasUnsavedChanges() ? "  *" : ""),
-                       juce::dontSendNotification);
+    bars = formatBarsBeats (pos, bpm, sig.numerator.get());
+    clock = formatClock (pos);
+    tempo = juce::String (bpm, 2);
+    timeSig = juce::String (sig.numerator.get()) + "/" + juce::String (sig.denominator.get());
+    songName = session.folder().name();
+    unsaved = session.hasUnsavedChanges();
 
-    playButton.setButtonText (session.isPlaying() ? "Pause" : "Play");
-    recordButton.setColour (juce::TextButton::buttonColourId,
-                            session.isRecording() ? colours::record : colours::panelLight);
+    auto& dm = edit.engine.getDeviceManager();
+    cpu = juce::jlimit (0.0f, 1.0f, (float) dm.getCpuUsage());
+
+    if (auto* device = dm.deviceManager.getCurrentAudioDevice())
+    {
+        auto sr = device->getCurrentSampleRate();
+        auto latency = roundTripLatencySamples (device->getInputLatencyInSamples(), device->getOutputLatencyInSamples(),
+                                                device->getCurrentBufferSizeSamples());
+        auto khz = sr / 1000.0;
+        auto khzText = std::abs (khz - std::round (khz)) < 0.01 ? juce::String (juce::roundToInt (khz)) : juce::String (khz, 1);
+        songInfo = "Tracksmith  /  " + khzText + " kHz  /  24-bit";
+        deviceText = device->getName() + "   " + juce::String (device->getCurrentBufferSizeSamples()) + " smp   "
+                     + formatLatency (latency, sr);
+    }
+    else
+    {
+        songInfo = "Tracksmith";
+        deviceText = {};
+    }
+
+    setTooltip (isLikelyBluetooth (deviceText)
+                    ? "Bluetooth headphones add 150-250 ms of delay that no app can remove. Record and listen through your audio interface instead."
+                    : juce::String());
+
+    playButton.setIcon (session.isPlaying() ? [] { juce::Path p; p.addRoundedRectangle (4.0f, 3.0f, 3.0f, 10.0f, 1.0f);
+                                                   p.addRoundedRectangle (9.0f, 3.0f, 3.0f, 10.0f, 1.0f); return p; }()
+                                            : icons::play());
+    recordButton.setToggleState (session.isRecording(), juce::dontSendNotification);
+    repaint();
 }
 }

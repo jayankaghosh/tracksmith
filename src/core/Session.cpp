@@ -131,6 +131,18 @@ te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
     return t.get();
 }
 
+te::LevelMeterPlugin* Session::masterMeter()
+{
+    auto& list = editPtr->getMasterPluginList();
+
+    for (auto* p : list)
+        if (auto* lm = dynamic_cast<te::LevelMeterPlugin*> (p))
+            return lm;
+
+    auto plugin = list.insertPlugin (te::LevelMeterPlugin::create(), -1);
+    return dynamic_cast<te::LevelMeterPlugin*> (plugin.get());
+}
+
 bool Session::deleteClip (te::Clip* clip)
 {
     if (clip == nullptr || isRecording())

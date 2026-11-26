@@ -3,6 +3,8 @@
 #include "ArrangeView.h"
 #include "TransportBar.h"
 #include "DeviceBanner.h"
+#include "MixerPanel.h"
+#include "SidePanel.h"
 #include "core/Autosaver.h"
 #include "core/DeviceWatcher.h"
 
@@ -50,7 +52,9 @@ private:
     std::unique_ptr<TransportBar> transport;
     std::unique_ptr<ArrangeView> arrange;
     DeviceBanner banner;
-    juce::Label browserPlaceholder, bottomPlaceholder;
+    std::unique_ptr<MixerPanel> mixer;
+    SidePanel sidePanel;
+    juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (MainComponent)

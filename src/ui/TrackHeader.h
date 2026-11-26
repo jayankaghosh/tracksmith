@@ -1,10 +1,11 @@
 #pragma once
 
+#include "Widgets.h"
 #include "core/Session.h"
 
 namespace ts
 {
-/** The controls on the left of each track: name, arm, monitor, input, solo, mute, volume. */
+/** The controls on the left of each track: colour, name, R/S/M, delete, input, monitor and a live meter. */
 class TrackHeader : public juce::Component
 {
 public:
@@ -20,7 +21,7 @@ public:
     void resized() override;
     void mouseUp (const juce::MouseEvent&) override;
 
-    static constexpr int width = 260;
+    static constexpr int width = 240;
 
 private:
     void rebuildInputList();
@@ -30,9 +31,12 @@ private:
     const int index;
 
     juce::Label nameLabel;
-    juce::TextButton armButton { "R" }, monitorButton { "Auto" }, soloButton { "S" }, muteButton { "M" }, deleteButton { "x" };
+    Toggle armButton { "R", colours::record }, soloButton { "S", colours::solo, juce::Colours::black },
+           muteButton { "M", colours::mute, juce::Colours::black };
+    IconButton deleteButton { "Delete track", icons::cross() };
     juce::ComboBox inputBox;
-    juce::Slider volume { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::TextButton monitorButton { "Auto" };
+    LevelMeter meter { LevelMeter::Orientation::horizontal, 1 };
     juce::StringArray listedInputs;
 };
 }

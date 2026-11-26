@@ -1,0 +1,79 @@
+#pragma once
+
+#include "Theme.h"
+
+namespace ts
+{
+namespace te = tracktion;
+
+/** Simple vector icons drawn in a 16x16 box. */
+namespace icons
+{
+    juce::Path toStart();
+    juce::Path stop();
+    juce::Path play();
+    juce::Path record();
+    juce::Path gear();
+    juce::Path plus();
+    juce::Path cross();
+}
+
+/** A square icon button. Styles: plain, primary (white with the logo's indigo icon), record. */
+class IconButton : public juce::Button
+{
+public:
+    enum class Style { plain, primary, record };
+
+    IconButton (const juce::String& name, juce::Path icon, Style = Style::plain);
+
+    void setIcon (juce::Path);
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    juce::Path icon;
+    Style style;
+};
+
+/** Small square text toggle used on tracks and strips (R, S, M). */
+class Toggle : public juce::Button
+{
+public:
+    Toggle (const juce::String& text, juce::Colour onColour, juce::Colour onText = juce::Colours::white);
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    juce::Colour onColour, onText;
+};
+
+/** A segmented peak meter reading a Tracktion LevelMeasurer (keeps its plugin alive). */
+class LevelMeter : public juce::Component,
+                   private juce::Timer
+{
+public:
+    enum class Orientation { horizontal, vertical };
+
+    LevelMeter (Orientation, int numChannels);
+    ~LevelMeter() override;
+
+    /** Starts reading from a measurer owned by `owner` (a level meter plugin). Pass nullptr to detach. */
+    void attach (te::LevelMeasurer*, te::Plugin::Ptr owner);
+
+    /** Highest level shown in the last frame, in dB. */
+    float getPeakDb() const { return juce::jmax (levels[0], levels[1]); }
+
+    void paint (juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+
+    Orientation orientation;
+    int numChannels;
+    te::LevelMeasurer* measurer = nullptr;
+    te::Plugin::Ptr ownerPlugin;
+    te::LevelMeasurer::Client client;
+    float levels[2] { -100.0f, -100.0f };
+};
+
+/** Maps dB to a 0..1 meter position (with more room near the top, like a console meter). */
+float meterProportion (float db);
+}

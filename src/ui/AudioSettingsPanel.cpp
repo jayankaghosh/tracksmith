@@ -1,5 +1,6 @@
 #include "AudioSettingsPanel.h"
 #include "core/Format.h"
+#include "Theme.h"
 
 namespace ts
 {
@@ -13,7 +14,7 @@ AudioSettingsPanel::AudioSettingsPanel (te::Engine& e)
     addAndMakeVisible (selector);
     addAndMakeVisible (latencyLabel);
     latencyLabel.setJustificationType (juce::Justification::centredLeft);
-    latencyLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
+    latencyLabel.setFont (fonts::ui (14.0f, fonts::Weight::semibold));
 
     engine.getDeviceManager().deviceManager.addChangeListener (this);
     updateLatency();

@@ -3,13 +3,14 @@
 #include "Theme.h"
 #include "core/Permissions.h"
 #include "core/Recovery.h"
+#include "core/Format.h"
 
 namespace ts
 {
 namespace
 {
     constexpr const char* lastSongKey = "lastSong";
-    constexpr int browserWidth = 220, bottomHeight = 170;
+
 
     enum MenuIds { newSong = 1, openSong, save, reveal, settings, addTrack };
 }
@@ -19,16 +20,7 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
 {
     setWantsKeyboardFocus (true);
 
-    for (auto* l : { &browserPlaceholder, &bottomPlaceholder })
-    {
-        addAndMakeVisible (l);
-        l->setJustificationType (juce::Justification::centred);
-        l->setColour (juce::Label::textColourId, colours::textDim);
-        l->setFont (juce::FontOptions (13.0f));
-    }
-
-    browserPlaceholder.setText ("Effects, plugins and drum styles\nwill appear here.", juce::dontSendNotification);
-    bottomPlaceholder.setText ("Mixer, effect chains and the drum editor will appear here.", juce::dontSendNotification);
+    addAndMakeVisible (sidePanel);
 
     addChildComponent (banner);
 
@@ -66,6 +58,7 @@ MainComponent::~MainComponent()
     if (session != nullptr)
         session->stop();
 
+    mixer = nullptr;
     arrange = nullptr;
     transport = nullptr;
     autosaver = nullptr;
@@ -129,6 +122,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
         saveSong (true);
     }
 
+    mixer = nullptr;
     arrange = nullptr;
     transport = nullptr;
     autosaver = nullptr;
@@ -158,8 +152,14 @@ void MainComponent::openSong (const ProjectFolder& folder)
     };
     addAndMakeVisible (*arrange);
 
+    mixer = std::make_unique<MixerPanel> (*session);
+    addAndMakeVisible (*mixer);
+
     properties.getUserSettings()->setValue (lastSongKey, folder.root.getFullPathName());
     properties.saveIfNeeded();
+
+    if (auto* device = engine.getDeviceManager().deviceManager.getCurrentAudioDevice(); device != nullptr && isLikelyBluetooth (device->getName()))
+        banner.show (device->getName() + " is Bluetooth, which adds a long delay. Choose your audio interface in Audio Settings.");
 
     if (auto recovered = recoverOrphanedTakes (*session); recovered > 0)
     {
@@ -286,13 +286,7 @@ void MainComponent::record()
 //==============================================================================
 void MainComponent::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::background);
-    g.setColour (colours::panel);
-    g.fillRect (getLocalBounds().removeFromRight (browserWidth));
-    g.fillRect (getLocalBounds().removeFromBottom (bottomHeight));
-    g.setColour (colours::outline);
-    g.drawVerticalLine (getWidth() - browserWidth, (float) TransportBar::height, (float) getHeight() - bottomHeight);
-    g.drawHorizontalLine (getHeight() - bottomHeight, 0.0f, (float) getWidth());
+    g.fillAll (colours::base);
 }
 
 void MainComponent::resized()
@@ -303,8 +297,11 @@ void MainComponent::resized()
         transport->setBounds (r.removeFromTop (TransportBar::height));
 
     banner.setBounds (getLocalBounds().withTop (TransportBar::height).withHeight (DeviceBanner::height));
-    bottomPlaceholder.setBounds (r.removeFromBottom (bottomHeight));
-    browserPlaceholder.setBounds (r.removeFromRight (browserWidth));
+
+    if (mixer != nullptr)
+        mixer->setBounds (r.removeFromBottom (MixerPanel::height));
+
+    sidePanel.setBounds (r.removeFromRight (SidePanel::width));
 
     if (arrange != nullptr)
         arrange->setBounds (r);

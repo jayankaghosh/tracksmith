@@ -1,5 +1,4 @@
 #include "TrackHeader.h"
-#include "Theme.h"
 
 namespace ts
 {
@@ -9,22 +8,21 @@ TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
 {
     addAndMakeVisible (nameLabel);
     nameLabel.setEditable (false, true);
-    nameLabel.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-    nameLabel.onTextChange = [this]
-    {
-        session.renameTrack (index, nameLabel.getText());
-    };
+    nameLabel.setFont (fonts::ui (12.5f, fonts::Weight::semibold));
+    nameLabel.setMinimumHorizontalScale (1.0f);
+    nameLabel.setTooltip ("Double-click to rename");
+    nameLabel.onTextChange = [this] { session.renameTrack (index, nameLabel.getText()); };
 
-    for (auto* b : { &armButton, &monitorButton, &soloButton, &muteButton, &deleteButton })
+    for (auto* b : std::initializer_list<juce::Component*> { &armButton, &soloButton, &muteButton, &deleteButton, &monitorButton, &inputBox, &meter })
         addAndMakeVisible (b);
 
-    deleteButton.setTooltip ("Delete track");
-    deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
-
     armButton.setTooltip ("Arm for recording");
-    monitorButton.setTooltip ("Hear the input live: Auto (when armed), On, Off");
     soloButton.setTooltip ("Solo");
     muteButton.setTooltip ("Mute");
+    monitorButton.setTooltip ("Hear this input live: Auto (while armed), On, Off");
+    inputBox.setTooltip ("Which input of your audio interface this track records");
+
+    deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
 
     armButton.onClick = [this]
     {
@@ -41,18 +39,16 @@ TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
 
     monitorButton.onClick = [this]
     {
-        auto next = session.monitoring (index) == MonitorMode::automatic ? MonitorMode::on
-                  : session.monitoring (index) == MonitorMode::on        ? MonitorMode::off
-                                                                         : MonitorMode::automatic;
-        session.setMonitoring (index, next);
+        auto now = session.monitoring (index);
+        session.setMonitoring (index, now == MonitorMode::automatic ? MonitorMode::on
+                                    : now == MonitorMode::on        ? MonitorMode::off
+                                                                    : MonitorMode::automatic);
         refresh();
     };
 
     soloButton.onClick = [this] { if (auto* t = track()) t->setSolo (! t->isSolo (false)); refresh(); };
     muteButton.onClick = [this] { if (auto* t = track()) t->setMute (! t->isMuted (false)); refresh(); };
 
-    addAndMakeVisible (inputBox);
-    inputBox.setTooltip ("Which input of your audio interface this track records");
     inputBox.onChange = [this]
     {
         auto id = inputBox.getSelectedId();
@@ -60,16 +56,9 @@ TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
         refresh();
     };
 
-    addAndMakeVisible (volume);
-    volume.setRange (-60.0, 6.0, 0.1);
-    volume.setDoubleClickReturnValue (true, 0.0);
-    volume.setTooltip ("Track volume (double-click for 0 dB)");
-    volume.onValueChange = [this]
-    {
-        if (auto* t = track())
-            if (auto* vp = t->getVolumePlugin())
-                vp->setVolumeDb ((float) volume.getValue());
-    };
+    if (auto* t = track())
+        if (auto* lm = t->getLevelMeterPlugin())
+            meter.attach (&lm->measurer, lm);
 
     refresh();
 }
@@ -103,17 +92,17 @@ void TrackHeader::refresh()
     auto current = session.trackInput (index);
     inputBox.setSelectedId (current.isEmpty() ? 1 : listedInputs.indexOf (current) + 2, juce::dontSendNotification);
 
-    auto armed = session.isArmed (index);
-    armButton.setColour (juce::TextButton::buttonColourId, armed ? colours::record : colours::panelLight);
+    auto recording = session.isRecording();
+    armButton.setToggleState (session.isArmed (index), juce::dontSendNotification);
+    soloButton.setToggleState (t->isSolo (false), juce::dontSendNotification);
+    muteButton.setToggleState (t->isMuted (false), juce::dontSendNotification);
+    armButton.setEnabled (! recording);
+    inputBox.setEnabled (! recording);
+    deleteButton.setEnabled (! recording);
 
     auto mode = session.monitoring (index);
     monitorButton.setButtonText (mode == MonitorMode::automatic ? "Auto" : mode == MonitorMode::on ? "On" : "Off");
-
-    soloButton.setColour (juce::TextButton::buttonColourId, t->isSolo (false) ? colours::solo : colours::panelLight);
-    muteButton.setColour (juce::TextButton::buttonColourId, t->isMuted (false) ? colours::mute : colours::panelLight);
-
-    if (auto* vp = t->getVolumePlugin(); vp != nullptr && ! volume.isMouseButtonDown())
-        volume.setValue (vp->getVolumeDb(), juce::dontSendNotification);
+    monitorButton.setToggleState (mode == MonitorMode::on, juce::dontSendNotification);
 
     repaint();
 }
@@ -125,37 +114,37 @@ void TrackHeader::paint (juce::Graphics& g)
     if (auto* t = track())
     {
         g.setColour (t->getColour());
-        g.fillRect (0, 0, 5, getHeight());
+        g.fillRect (0, 0, 3, getHeight() - 1);
     }
 
-    g.setColour (colours::outline);
+    g.setColour (colours::line);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
-    g.drawVerticalLine (getWidth() - 1, 0.0f, (float) getHeight());
 }
 
 void TrackHeader::resized()
 {
-    auto r = getLocalBounds().reduced (10, 6).withTrimmedLeft (4);
+    auto r = getLocalBounds().withTrimmedLeft (3).withTrimmedBottom (1).reduced (10, 8).withTrimmedLeft (1);
 
-    auto top = r.removeFromTop (24);
-    deleteButton.setBounds (top.removeFromRight (22));
-    top.removeFromRight (4);
-    muteButton.setBounds (top.removeFromRight (26));
-    top.removeFromRight (4);
-    soloButton.setBounds (top.removeFromRight (26));
-    top.removeFromRight (4);
-    armButton.setBounds (top.removeFromRight (26));
+    auto top = r.removeFromTop (20);
+    deleteButton.setBounds (top.removeFromRight (20));
     top.removeFromRight (6);
-    nameLabel.setBounds (top);
 
-    r.removeFromTop (5);
-    auto mid = r.removeFromTop (24);
-    monitorButton.setBounds (mid.removeFromRight (52));
+    for (auto* b : { &muteButton, &soloButton, &armButton })
+    {
+        b->setBounds (top.removeFromRight (22));
+        top.removeFromRight (4);
+    }
+
+    nameLabel.setBounds (top.translated (-4, 0));
+
+    r.removeFromTop (8);
+    auto mid = r.removeFromTop (22);
+    monitorButton.setBounds (mid.removeFromRight (44));
     mid.removeFromRight (6);
     inputBox.setBounds (mid);
 
-    r.removeFromTop (4);
-    volume.setBounds (r.removeFromTop (20));
+    r.removeFromTop (9);
+    meter.setBounds (r.removeFromTop (4));
 }
 
 void TrackHeader::mouseUp (const juce::MouseEvent& e)
@@ -164,7 +153,8 @@ void TrackHeader::mouseUp (const juce::MouseEvent& e)
         return;
 
     juce::PopupMenu m;
-    m.addItem ("Delete track", [this] { if (onDeleteRequested) onDeleteRequested (index); });
+    m.addItem ("Rename", [this] { nameLabel.showEditor(); });
+    m.addItem ("Delete track", ! session.isRecording(), false, [this] { if (onDeleteRequested) onDeleteRequested (index); });
     m.showMenuAsync ({});
 }
 }

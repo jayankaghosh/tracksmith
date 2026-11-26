@@ -52,6 +52,23 @@ struct SessionTests : juce::UnitTest
             expectEquals (s->numTracks(), 1);
         }
 
+        beginTest ("master meter exists once");
+        {
+            auto folder = newFolder();
+            {
+                auto s = Session::open (engine, folder);
+                expect (s->masterMeter() != nullptr);
+                expect (s->masterMeter() == s->masterMeter());
+                s->save();
+            }
+            auto s = Session::open (engine, folder);
+            int meters = 0;
+            for (auto* p : s->edit().getMasterPluginList())
+                meters += dynamic_cast<te::LevelMeterPlugin*> (p) != nullptr ? 1 : 0;
+            expect (s->masterMeter() != nullptr);
+            expectEquals (meters, 1);
+        }
+
         beginTest ("delete one clip from a track");
         {
             auto s = Session::open (engine, newFolder());

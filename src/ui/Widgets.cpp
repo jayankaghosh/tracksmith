@@ -1,0 +1,264 @@
+#include "Widgets.h"
+
+namespace ts
+{
+namespace icons
+{
+    juce::Path toStart()
+    {
+        juce::Path p;
+        p.addRoundedRectangle (2.0f, 3.0f, 2.2f, 10.0f, 1.0f);
+        p.addTriangle (14.0f, 3.0f, 14.0f, 13.0f, 5.5f, 8.0f);
+        return p;
+    }
+
+    juce::Path stop()
+    {
+        juce::Path p;
+        p.addRoundedRectangle (3.5f, 3.5f, 9.0f, 9.0f, 1.5f);
+        return p;
+    }
+
+    juce::Path play()
+    {
+        juce::Path p;
+        p.startNewSubPath (4.5f, 2.6f);
+        p.lineTo (13.6f, 8.0f);
+        p.lineTo (4.5f, 13.4f);
+        p.closeSubPath();
+        return p.createPathWithRoundedCorners (1.2f);
+    }
+
+    juce::Path record()
+    {
+        juce::Path p;
+        p.addEllipse (3.0f, 3.0f, 10.0f, 10.0f);
+        return p;
+    }
+
+    juce::Path gear()
+    {
+        juce::Path p;
+        const auto c = juce::Point<float> (8.0f, 8.0f);
+
+        for (int i = 0; i < 8; ++i)
+        {
+            auto a = juce::MathConstants<float>::twoPi * i / 8.0f;
+            juce::Path tooth;
+            tooth.addRoundedRectangle (-1.4f, -7.2f, 2.8f, 3.4f, 0.8f);
+            p.addPath (tooth, juce::AffineTransform::rotation (a).translated (c));
+        }
+
+        p.addEllipse (2.9f, 2.9f, 10.2f, 10.2f);
+        juce::Path hole;
+        hole.addEllipse (5.6f, 5.6f, 4.8f, 4.8f);
+        p.addPath (hole);
+        p.setUsingNonZeroWinding (false);
+        return p;
+    }
+
+    juce::Path plus()
+    {
+        juce::Path p;
+        p.addRoundedRectangle (7.1f, 2.5f, 1.8f, 11.0f, 0.9f);
+        p.addRoundedRectangle (2.5f, 7.1f, 11.0f, 1.8f, 0.9f);
+        return p;
+    }
+
+    juce::Path cross()
+    {
+        juce::Path p;
+        p.addRoundedRectangle (7.2f, 2.5f, 1.6f, 11.0f, 0.8f);
+        p.applyTransform (juce::AffineTransform::rotation (juce::MathConstants<float>::pi / 4.0f, 8.0f, 8.0f));
+        juce::Path q;
+        q.addRoundedRectangle (7.2f, 2.5f, 1.6f, 11.0f, 0.8f);
+        q.applyTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::pi / 4.0f, 8.0f, 8.0f));
+        p.addPath (q);
+        return p;
+    }
+}
+
+//==============================================================================
+IconButton::IconButton (const juce::String& name, juce::Path i, Style s)
+    : juce::Button (name), icon (std::move (i)), style (s)
+{
+    setTooltip (name);
+}
+
+void IconButton::setIcon (juce::Path p)
+{
+    icon = std::move (p);
+    repaint();
+}
+
+void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat();
+    auto on = getToggleState();
+    juce::Colour bg = juce::Colours::transparentBlack, fg = colours::text;
+
+    switch (style)
+    {
+        case Style::primary: bg = juce::Colours::white; fg = colours::indigo; break;
+        case Style::record:  bg = on ? colours::record : juce::Colours::transparentBlack;
+                             fg = on ? juce::Colours::white : colours::record; break;
+        case Style::plain:   fg = on ? colours::accent : colours::text; break;
+    }
+
+    if (down)        bg = bg.isTransparent() ? colours::line2 : bg.darker (0.15f);
+    else if (over)   bg = bg.isTransparent() ? colours::raised2 : bg.brighter (0.08f);
+
+    if (! isEnabled())
+        fg = fg.withMultipliedAlpha (0.4f);
+
+    g.setColour (bg);
+    g.fillRoundedRectangle (r, 6.0f);
+
+    auto iconArea = r.withSizeKeepingCentre (14.0f, 14.0f);
+    g.setColour (fg);
+    g.fillPath (icon, juce::RectanglePlacement (juce::RectanglePlacement::centred)
+                          .getTransformToFit (juce::Rectangle<float> (0, 0, 16, 16), iconArea));
+}
+
+//==============================================================================
+Toggle::Toggle (const juce::String& text, juce::Colour on, juce::Colour onT)
+    : juce::Button (text), onColour (on), onText (onT)
+{
+}
+
+void Toggle::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    auto on = getToggleState();
+    auto bg = on ? onColour : (over ? colours::raised2 : colours::raised);
+
+    if (down)
+        bg = bg.brighter (0.1f);
+
+    g.setColour (bg);
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (on ? onColour : colours::line);
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    g.setColour (on ? onText : (isEnabled() ? colours::dim : colours::faint));
+    g.setFont (fonts::ui (10.0f, fonts::Weight::bold));
+    g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred);
+}
+
+//==============================================================================
+float meterProportion (float db)
+{
+    if (db <= -60.0f)
+        return 0.0f;
+
+    // -60..-18 dB uses the bottom 40%, -18..+3 dB the top 60%.
+    if (db < -18.0f)
+        return 0.4f * (db + 60.0f) / 42.0f;
+
+    return juce::jmin (1.0f, 0.4f + 0.6f * (db + 18.0f) / 21.0f);
+}
+
+LevelMeter::LevelMeter (Orientation o, int n) : orientation (o), numChannels (juce::jlimit (1, 2, n))
+{
+    setInterceptsMouseClicks (false, false);
+}
+
+LevelMeter::~LevelMeter()
+{
+    attach (nullptr, nullptr);
+}
+
+void LevelMeter::attach (te::LevelMeasurer* m, te::Plugin::Ptr owner)
+{
+    if (measurer != nullptr)
+        measurer->removeClient (client);
+
+    measurer = m;
+    ownerPlugin = std::move (owner);
+    levels[0] = levels[1] = -100.0f;
+
+    if (measurer != nullptr)
+    {
+        measurer->addClient (client);
+        startTimerHz (30);
+    }
+    else
+    {
+        stopTimer();
+    }
+
+    repaint();
+}
+
+void LevelMeter::timerCallback()
+{
+    bool changed = false;
+
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        auto incoming = client.getAndClearAudioLevel (ch).dB;
+        auto decayed = levels[ch] - 1.5f; // ~45 dB/s fall at 30 Hz
+        auto next = juce::jmax (incoming, decayed, -100.0f);
+
+        if (std::abs (next - levels[ch]) > 0.05f)
+        {
+            levels[ch] = next;
+            changed = true;
+        }
+    }
+
+    if (changed)
+        repaint();
+}
+
+void LevelMeter::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    auto horizontal = orientation == Orientation::horizontal;
+    auto gap = 2.0f;
+    auto laneSize = ((horizontal ? r.getHeight() : r.getWidth()) - gap * (numChannels - 1)) / numChannels;
+
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        auto lane = horizontal ? juce::Rectangle<float> (r.getX(), r.getY() + ch * (laneSize + gap), r.getWidth(), laneSize)
+                               : juce::Rectangle<float> (r.getX() + ch * (laneSize + gap), r.getY(), laneSize, r.getHeight());
+        g.setColour (horizontal ? colours::raised2 : colours::well);
+        g.fillRoundedRectangle (lane, 1.5f);
+
+        auto p = meterProportion (levels[ch]);
+
+        if (p <= 0.0f)
+            continue;
+
+        auto length = horizontal ? lane.getWidth() : lane.getHeight();
+        auto lit = length * p;
+        auto pLo = meterProportion (-12.0f), pHi = meterProportion (-3.0f);
+
+        auto segment = [&] (float from, float to, juce::Colour c)
+        {
+            if (lit <= from * length)
+                return;
+
+            auto a = from * length, b = juce::jmin (lit, to * length);
+            g.setColour (c);
+
+            if (horizontal)
+                g.fillRect (juce::Rectangle<float> (lane.getX() + a, lane.getY(), b - a, lane.getHeight()));
+            else
+                g.fillRect (juce::Rectangle<float> (lane.getX(), lane.getBottom() - b, lane.getWidth(), b - a));
+        };
+
+        segment (0.0f, pLo, colours::meterLo);
+        segment (pLo, pHi, colours::meterMid);
+        segment (pHi, 1.0f, colours::meterHi);
+
+        if (! horizontal)
+        {
+            // Segment the vertical meters like the logo's bars.
+            g.setColour (colours::well);
+
+            for (float yy = lane.getBottom() - 4.0f; yy > lane.getY(); yy -= 4.0f)
+                g.fillRect (lane.getX(), yy, lane.getWidth(), 1.0f);
+        }
+    }
+}
+}

@@ -29,6 +29,14 @@ struct FormatTests : juce::UnitTest
         expectEquals (chooseLowLatencyBufferSize ({ 256, 512, 1024 }), 256);
         expectEquals (chooseLowLatencyBufferSize ({}), 128);
 
+        beginTest ("bluetooth devices are spotted by name");
+        expect (isLikelyBluetooth ("Jayanka's AirPods Pro"));
+        expect (isLikelyBluetooth ("Beats Studio Buds"));
+        expect (isLikelyBluetooth ("WH-1000XM5 Bluetooth"));
+        expect (isLikelyBluetooth ("Galaxy Buds2"));
+        expect (! isLikelyBluetooth ("Scarlett 2i2 USB"));
+        expect (! isLikelyBluetooth ("MacBook Pro Speakers"));
+
         beginTest ("bars and beats at 120 bpm 4/4");
         expectEquals (formatBarsBeats (secs (0.0), 120.0, 4), juce::String ("1.1.000"));
         expectEquals (formatBarsBeats (secs (2.5), 120.0, 4), juce::String ("2.2.000"));
