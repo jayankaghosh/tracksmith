@@ -50,76 +50,81 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (colours::panel);
-        g.setFont (fonts::mono (10.5f, fonts::Weight::medium));
+        auto h = (float) getHeight();
 
         forEachGridLine (session, view, getWidth(), [&] (int x, bool isBar, int bar, double pxPerBar)
         {
             if (isBar)
             {
                 g.setColour (colours::line2);
-                g.drawVerticalLine (x, 0.0f, (float) getHeight());
+                g.drawVerticalLine (x, 0.0f, h);
 
                 auto every = pxPerBar >= 34.0 ? 1 : pxPerBar >= 17.0 ? 2 : pxPerBar >= 8.5 ? 4 : 8;
 
                 if ((bar - 1) % every == 0)
                 {
                     g.setColour (colours::dim);
-                    g.drawText (juce::String (bar), x + 5, 0, 40, getHeight(), juce::Justification::centredLeft);
+                    g.setFont (fonts::mono (11.0f, fonts::Weight::medium));
+                    g.drawText (juce::String (bar), x + 5, 2, 40, 16, juce::Justification::centredLeft);
                 }
             }
             else
             {
                 g.setColour (colours::line);
-                g.drawVerticalLine (x, (float) getHeight() - 6.0f, (float) getHeight());
+                g.drawVerticalLine (x, h - 5.0f, h);
             }
         });
 
-        // Loop region band
-        if (auto loop = session.loopRange(); loop.getLength() > te::TimeDuration())
-        {
-            auto x1 = view.timeToX (loop.getStart()), x2 = view.timeToX (loop.getEnd());
-            auto band = juce::Rectangle<float> ((float) x1, (float) getHeight() - 7.0f, (float) (x2 - x1), 5.0f);
-            g.setColour (session.looping() ? colours::accent : colours::line2);
-            g.fillRoundedRectangle (band, 2.5f);
-
-            if (session.punch())
-            {
-                g.setColour (colours::record);
-                g.fillRect ((float) x1, 0.0f, 1.5f, (float) getHeight());
-                g.fillRect ((float) x2 - 1.5f, 0.0f, 1.5f, (float) getHeight());
-            }
-        }
-
-        // Markers: a small accent flag with the name
+        // Markers: a dark chip with the name under the bar number, hanging from an accent tick.
         auto markers = session.markers();
 
         for (int i = 0; i < markers.size(); ++i)
         {
             auto x = view.timeToX (markers[i].first);
 
-            if (x < -100 || x > getWidth())
+            if (x < -140 || x > getWidth())
                 continue;
 
             auto label = markers[i].second;
-            auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (10.0f, fonts::Weight::semibold), label) + 12;
-            juce::Rectangle<float> flag ((float) x, 3.0f, (float) w, 14.0f);
+            auto font = fonts::ui (10.0f, fonts::Weight::semibold);
+            auto w = juce::GlyphArrangement::getStringWidthInt (font, label) + 12;
+            juce::Rectangle<float> chip ((float) x + 1.0f, 18.0f, (float) w, 13.0f);
+            g.setColour (colours::raised2);
+            g.fillRoundedRectangle (chip, 3.0f);
             g.setColour (colours::accent);
-            g.fillRoundedRectangle (flag, 3.0f);
-            g.fillRect ((float) x, 3.0f, 1.5f, (float) getHeight() - 3.0f);
-            g.setColour (juce::Colours::white);
-            g.setFont (fonts::ui (10.0f, fonts::Weight::semibold));
-            g.drawText (label, flag.withTrimmedLeft (5.0f), juce::Justification::centredLeft, false);
+            g.fillRect ((float) x, 17.0f, 1.5f, h - 17.0f);
+            g.setColour (colours::text);
+            g.setFont (font);
+            g.drawText (label, chip.withTrimmedLeft (5.0f), juce::Justification::centredLeft, false);
+        }
+
+        // Loop region: a violet bar along the bottom edge (grey when looping is off).
+        if (auto loop = session.loopRange(); loop.getLength() > te::TimeDuration())
+        {
+            auto x1 = view.timeToX (loop.getStart()), x2 = view.timeToX (loop.getEnd());
+            auto band = juce::Rectangle<float> ((float) x1, h - 4.0f, (float) (x2 - x1), 3.0f);
+            g.setColour (session.looping() ? colours::accent : colours::line2);
+            g.fillRoundedRectangle (band, 1.5f);
+
+            if (session.punch())
+            {
+                g.setColour (colours::record);
+                g.fillRect ((float) x1, 0.0f, 1.5f, h);
+                g.fillRect ((float) x2 - 1.5f, 0.0f, 1.5f, h);
+            }
         }
 
         auto px = view.timeToX (session.position());
 
-        if (px >= -6 && px <= getWidth() + 6)
+        if (px >= -8 && px <= getWidth() + 8)
         {
+            auto fx = (float) px + 0.5f;
             juce::Path p;
-            p.addTriangle ((float) px - 5.0f, 0.0f, (float) px + 5.0f, 0.0f, (float) px, 7.0f);
+            p.addTriangle (fx - 6.0f, h - 12.0f, fx + 6.0f, h - 12.0f, fx, h - 3.0f);
+            juce::DropShadow (colours::pink.withAlpha (0.6f), 8, {}).drawForPath (g, p);
             g.setColour (colours::pink);
             g.fillPath (p);
-            g.fillRect ((float) px, 0.0f, 1.0f, (float) getHeight());
+            g.fillRect (fx - 0.5f, h - 4.0f, 1.0f, 4.0f);
         }
 
         g.setColour (colours::line);
@@ -308,14 +313,46 @@ public:
             }
         }
 
+        if (rows > 0)
+        {
+            auto zone = dropZone().toFloat();
+            juce::Path outline, dashed;
+            outline.addRoundedRectangle (zone.reduced (0.5f), 6.0f);
+            const float dashes[] = { 4.0f, 4.0f };
+            juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, 2);
+            g.setColour (hoverDropZone ? colours::accent.withAlpha (0.08f) : juce::Colours::transparentBlack);
+            g.fillRoundedRectangle (zone, 6.0f);
+            g.setColour (hoverDropZone ? colours::accent : colours::line2);
+            g.fillPath (dashed);
+            g.setColour (hoverDropZone ? colours::text : colours::faint);
+            g.setFont (fonts::ui (12.0f, fonts::Weight::medium));
+            g.drawText ("+   Drop audio here or add a track", zone.toNearestInt().reduced (16, 0), juce::Justification::centredLeft);
+        }
+
         auto px = lane.getX() + view.timeToX (session.position());
 
         if (px >= lane.getX())
         {
+            // The playhead: a 1 px pink line with a soft glow around it.
+            auto fx = (float) px;
+            g.setColour (colours::pink.withAlpha (0.07f));
+            g.fillRect (fx - 4.0f, 0.0f, 9.0f, (float) getHeight());
+            g.setColour (colours::pink.withAlpha (0.14f));
+            g.fillRect (fx - 1.5f, 0.0f, 4.0f, (float) getHeight());
             g.setColour (colours::pink);
-            g.fillRect ((float) px, 0.0f, 1.0f, (float) getHeight());
+            g.fillRect (fx, 0.0f, 1.0f, (float) getHeight());
         }
     }
+
+    /** The dashed "drop audio or add a track" box under the last track. */
+    juce::Rectangle<int> dropZone() const
+    {
+        auto lane = getLocalBounds().withTrimmedLeft (TrackHeader::width);
+        return { lane.getX() + 10, session.numTracks() * trackHeight + 14, juce::jmax (0, lane.getWidth() - 20), 44 };
+    }
+
+    std::function<void()> onAddTrack;
+    bool hoverDropZone = false;
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
@@ -356,6 +393,15 @@ public:
 
     void mouseMove (const juce::MouseEvent& e) override
     {
+        auto overZone = session.numTracks() > 0 && dropZone().contains (e.getPosition());
+
+        if (overZone != hoverDropZone)
+        {
+            hoverDropZone = overZone;
+            setMouseCursor (overZone ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+            repaint();
+        }
+
         auto [clip, hit] = hitTest (e.getPosition());
         auto newHover = clip != nullptr ? clip->itemID : te::EditItemID();
 
@@ -379,6 +425,7 @@ public:
 
     void mouseExit (const juce::MouseEvent&) override
     {
+        hoverDropZone = false;
         hoverClip = {};
         repaint();
     }
@@ -387,6 +434,13 @@ public:
     {
         if (e.x < TrackHeader::width)
             return;
+
+        if (session.numTracks() > 0 && dropZone().contains (e.getPosition()) && ! e.mods.isPopupMenu())
+        {
+            if (onAddTrack)
+                onAddTrack();
+            return;
+        }
 
         auto [clip, hit] = hitTest (e.getPosition());
         auto trackIndex = e.y / trackHeight;
@@ -609,28 +663,40 @@ private:
         return entry.get();
     }
 
+    static constexpr int nameBarHeight = 16;
+
+    /** A recording: a dark body tinted with the track colour, a name bar, and a thin border
+        (white when selected). */
     static void paintClipBox (juce::Graphics& g, juce::Rectangle<int> box, juce::Colour c, const juce::String& name, bool selected)
     {
-        auto r = box.toFloat();
-        g.setColour (c.interpolatedWith (colours::panel, 0.84f));
-        g.fillRoundedRectangle (r, 5.0f);
+        auto r = box.toFloat().reduced (0.5f);
+        constexpr float radius = 4.0f;
+        g.setColour (c.interpolatedWith (colours::base, 0.84f));
+        g.fillRoundedRectangle (r, radius);
 
-        // Caption strip in the track colour
         {
             juce::Graphics::ScopedSaveState save (g);
-            juce::Path clip;
-            clip.addRoundedRectangle (r, 5.0f);
-            g.reduceClipRegion (clip);
-            g.setColour (c.interpolatedWith (juce::Colours::black, 0.3f));
-            g.fillRect (r.withHeight (16.0f));
+            juce::Path outline;
+            outline.addRoundedRectangle (r, radius);
+            g.reduceClipRegion (outline);
+            g.setColour (c.interpolatedWith (colours::base, 0.62f));
+            g.fillRect (r.withHeight ((float) nameBarHeight));
         }
 
-        g.setColour (selected ? juce::Colours::white : c.interpolatedWith (colours::panel, 0.45f));
-        g.drawRoundedRectangle (r.reduced (selected ? 1.0f : 0.5f), 5.0f, selected ? 1.5f : 1.0f);
+        if (selected)
+        {
+            g.setColour (juce::Colours::white);
+            g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.5f);
+        }
+        else
+        {
+            g.setColour (c.withAlpha (0.55f));
+            g.drawRoundedRectangle (r, radius, 1.0f);
+        }
 
-        g.setColour (juce::Colours::white);
+        g.setColour (juce::Colours::white.withAlpha (0.95f));
         g.setFont (fonts::ui (10.5f, fonts::Weight::semibold));
-        g.drawText (name, box.withHeight (16).reduced (6, 0), juce::Justification::centredLeft, true);
+        g.drawText (name, box.withHeight (nameBarHeight).reduced (7, 0), juce::Justification::centredLeft, true);
     }
 
     void paintClip (juce::Graphics& g, te::WaveAudioClip& clip, juce::Colour colour, juce::Rectangle<int> row)
@@ -650,19 +716,25 @@ private:
 
         if (auto* thumb = thumbnailFor (clip))
         {
-            auto visible = box.getIntersection (row).withTrimmedTop (17);
+            auto visible = box.getIntersection (row).withTrimmedTop (nameBarHeight + 1);
             auto t1 = view.xToTime (visible.getX() - row.getX());
             auto t2 = view.xToTime (visible.getRight() - row.getX());
             auto offset = pos.getOffset();
             te::TimeRange source { te::TimePosition() + (t1 - pos.getStart()) + offset,
                                    te::TimePosition() + (t2 - pos.getStart()) + offset };
 
-            g.setColour (colour);
-            thumb->drawChannels (g, visible.reduced (0, 3), source, clip.getGain());
+            // Two layers: a translucent outer peak and a denser core, so quiet and loud parts both read.
+            auto area = visible.reduced (0, 3);
+            g.setColour (colour.withAlpha (0.25f));
+            g.fillRect (area.withHeight (1).withY (area.getCentreY()));
+            g.setColour (colour.withAlpha (0.5f));
+            thumb->drawChannels (g, area, source, clip.getGain());
+            g.setColour (colour.brighter (0.15f));
+            thumb->drawChannels (g, area, source, clip.getGain() * 0.6f);
         }
 
         // Fades: shade the faded corner and draw the curve
-        auto body = box.withTrimmedTop (16).toFloat();
+        auto body = box.withTrimmedTop (nameBarHeight).toFloat();
         auto fin = (float) fadePixels (clip, true), fout = (float) fadePixels (clip, false);
 
         if (fin > 1.0f || fout > 1.0f)
@@ -752,7 +824,18 @@ ArrangeView::ArrangeView (Session& s, Selection& sel)
     viewport.setScrollBarsShown (true, false);
     viewport.setScrollBarThickness (10);
     addTrackButton.onClick = [this] { addTrack(); };
+
+    addAndMakeVisible (snapBox);
+    snapBox.getProperties().set ("chip", true);
+    snapBox.getProperties().set ("chipIcon", "grid");
+    snapBox.setWantsKeyboardFocus (false);
+    snapBox.setTooltip ("Snap recordings to the grid while dragging (G toggles, hold Option to drag freely)");
+    for (auto g : { GridSize::off, GridSize::bar, GridSize::beat, GridSize::half, GridSize::quarter, GridSize::eighth })
+        snapBox.addItem ("Snap " + gridName (g).toLowerCase(), (int) g + 1);
+    snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
+    snapBox.onChange = [this] { session.grid = (GridSize) (snapBox.getSelectedId() - 1); };
     lanes->onViewChanged = [this] { ruler->repaint(); lanes->repaint(); };
+    lanes->onAddTrack = [this] { addTrack(); };
     lanes->onContextMenu = [this] (te::Clip* c, int t, te::TimePosition time) { if (onContextMenu) onContextMenu (c, t, time); };
 
     rebuildHeaders();
@@ -942,7 +1025,7 @@ void ArrangeView::layoutRows()
 {
     auto width = viewport.getMaximumVisibleWidth();
     auto rows = session.numTracks();
-    lanes->setSize (juce::jmax (1, width), juce::jmax (viewport.getHeight(), rows * trackHeight));
+    lanes->setSize (juce::jmax (1, width), juce::jmax (viewport.getHeight(), rows * trackHeight + 72));
 
     for (int i = 0; i < headers.size(); ++i)
         headers[i]->setBounds (0, i * trackHeight, TrackHeader::width, trackHeight);
@@ -959,14 +1042,18 @@ void ArrangeView::paint (juce::Graphics& g)
     g.drawVerticalLine (TrackHeader::width - 1, 0.0f, (float) getHeight());
     g.setColour (colours::faint);
     g.setFont (fonts::caps());
-    g.drawText ("TRACKS", corner.reduced (12, 0), juce::Justification::centredLeft);
+    auto n = session.numTracks();
+    g.drawText (n == 1 ? juce::String ("1 TRACK") : juce::String (n) + " TRACKS", corner.reduced (14, 0), juce::Justification::centredLeft);
 }
 
 void ArrangeView::resized()
 {
     auto r = getLocalBounds();
     auto top = r.removeFromTop (rulerHeight);
-    addTrackButton.setBounds (top.removeFromLeft (TrackHeader::width).removeFromRight (34).reduced (5, 3));
+    auto corner = top.removeFromLeft (TrackHeader::width);
+    addTrackButton.setBounds (corner.removeFromRight (34).reduced (4, 5));
+    corner.removeFromRight (4);
+    snapBox.setBounds (corner.removeFromRight (96).withSizeKeepingCentre (96, 22));
     ruler->setBounds (top);
     viewport.setBounds (r);
     layoutRows();
@@ -975,7 +1062,13 @@ void ArrangeView::resized()
 void ArrangeView::timerCallback()
 {
     if (headers.size() != session.numTracks())
+    {
         rebuildHeaders();
+        repaint (0, 0, TrackHeader::width, rulerHeight);
+    }
+
+    if (snapBox.getSelectedId() != (int) session.grid + 1)
+        snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
 
     if (++framesSinceHeaderRefresh >= 6)
     {

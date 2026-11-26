@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Theme.h"
+#include "core/MeterDisplay.h"
 
 namespace ts
 {
@@ -46,8 +47,16 @@ public:
     PillToggle (const juce::String& text, juce::Path icon);
     void paintButton (juce::Graphics&, bool over, bool down) override;
 
+    /** Optional second value after the label, in mono ("1 bar"). */
+    void setDetail (const juce::String&);
+    /** Where the detail text sits, so a click there can open its own menu. */
+    juce::Rectangle<int> detailArea() const;
+    /** Width that fits the icon, label and detail. */
+    int idealWidth() const;
+
 private:
     juce::Path icon;
+    juce::String detail;
 };
 
 /** Small square text toggle used on tracks and strips (R, S, M). */
@@ -77,6 +86,9 @@ public:
     /** Highest level shown in the last frame, in dB. */
     float getPeakDb() const { return juce::jmax (levels[0], levels[1]); }
 
+    /** The held peak (1.5 s hold, then falling), across channels, in dB. */
+    float getHeldPeakDb() const { return juce::jmax (holds[0].value(), holds[1].value()); }
+
     void paint (juce::Graphics&) override;
 
 private:
@@ -88,6 +100,7 @@ private:
     te::Plugin::Ptr ownerPlugin;
     te::LevelMeasurer::Client client;
     float levels[2] { -100.0f, -100.0f };
+    PeakHold holds[2];
 };
 
 /** Maps dB to a 0..1 meter position (with more room near the top, like a console meter). */

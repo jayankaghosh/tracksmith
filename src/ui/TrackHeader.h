@@ -28,11 +28,14 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
     static constexpr int width = 240;
 
 private:
     void rebuildInputList();
+    void layoutChips();
     te::AudioTrack* track() const { return session.track (index); }
 
     Session& session;
@@ -48,5 +51,7 @@ private:
     juce::TextButton fxBadge;
     LevelMeter meter { LevelMeter::Orientation::horizontal, 1 };
     juce::StringArray listedInputs;
+    juce::Rectangle<int> chipRow, volumeArea;
+    juce::String volumeText;
 };
 }

@@ -24,7 +24,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
-    static constexpr int height = 52;
+    static constexpr int height = 56;
 
 private:
     void timerCallback() override;
@@ -38,21 +38,22 @@ private:
                loopButton { "Loop (L). Drag across the ruler to set the loop.", icons::loop() },
                punchButton { "Punch in/out (P): record only inside the loop region", icons::punch() };
     PillToggle hearYourself { "Hear yourself", icons::headphones() };
-    juce::TextButton tapButton { "Tap" };
-    IconButton metronomeButton { "Metronome (K). Right-click for volume.", icons::metronome() };
-    juce::ComboBox countInBox;
-    juce::ComboBox snapBox;
+    PillToggle clickPill { "Click", icons::metronome() };
+    juce::TextButton tapButton { "TAP" };
+    LevelMeter outputMeter { LevelMeter::Orientation::vertical, 2 };
     juce::Array<double> tapTimes;
     double dragStartBpm = 0.0;
     bool draggingTempo = false;
 
     juce::String getTooltip() override;
     void showTimeSignatureMenu();
+    void showClickMenu();
     void editTempoAsText();
 
-    juce::Rectangle<int> brandArea, transportGroup, lcdArea, tempoArea, timeSigArea, statusArea, cpuArea, lufsArea;
-    juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText, latencyText;
+    juce::Rectangle<int> brandArea, transportGroup, displayArea, barCell, clockCell, tempoArea, timeSigArea, statusArea, lufsArea;
+    juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText, deviceName, latencyText;
     float cpu = 0.0f;
+    int pausedCount = 0;
     LiveLoudness loudness;
     juce::String lufsTooltip;
     bool unsaved = false, countingIn = false;

@@ -30,6 +30,16 @@ namespace colours
     inline const juce::Colour meterMid { 0xffff4fa3 };
     inline const juce::Colour meterHi  { 0xffff9f43 };
     inline const juce::Colour faderCap { 0xffd9d7e3 };
+    inline const juce::Colour teal     { 0xff3ddcc0 };   // reverb send
+    inline const juce::Colour amber    { 0xffffb648 };   // delay send
+
+    /** One colour per effect category, for the library dots. */
+    inline juce::Colour categoryColour (int index)
+    {
+        static const juce::Colour palette[] = { juce::Colour (0xff3ddcc0), juce::Colour (0xff4aa3ff), juce::Colour (0xffffb648),
+                                                juce::Colour (0xffc678dd), juce::Colour (0xffff7a59), juce::Colour (0xffa3e635) };
+        return palette[(size_t) index % std::size (palette)];
+    }
 
     // Legacy names used across the UI
     inline const juce::Colour background = base;
@@ -70,6 +80,9 @@ public:
     Theme();
 
     juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override;
+
+    /** Components marked with the "chip" property draw as small chips (the track input). */
+    static bool isChip (const juce::Component&);
 
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;

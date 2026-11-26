@@ -4,7 +4,7 @@ namespace ts
 {
 namespace
 {
-    constexpr int stripWidth = 92, masterWidth = 120, gap = 6;
+    constexpr int stripWidth = 104, masterWidth = 168, gap = 8;
 
     /** Fader travel: dB to 0..1 so 0 dB sits a bit below the top, like a console. */
     double faderPosFromDb (double db)  { return db <= -60.0 ? 0.0 : std::pow ((db + 60.0) / 66.0, 2.2); }
@@ -30,6 +30,7 @@ public:
         pan.setRange (-1.0, 1.0, 0.01);
         pan.setDoubleClickReturnValue (true, 0.0);
         pan.setTooltip ("Pan (double-click to centre)");
+        pan.getProperties().set ("bipolar", true);
         pan.setValue (vp != nullptr ? vp->getPan() : 0.0, juce::dontSendNotification);
         pan.onValueChange = [this] { if (auto* v = volumePlugin()) v->setPan ((float) pan.getValue()); };
 
@@ -43,6 +44,7 @@ public:
                 k.setRange (-60.0, 6.0, 0.1);
                 k.setDoubleClickReturnValue (true, -60.0);
                 k.setTooltip (bus == 0 ? "Reverb send (double-click for off)" : "Delay send (double-click for off)");
+                k.getProperties().set ("arcColour", (juce::int64) (bus == 0 ? colours::teal : colours::amber).getARGB());
                 k.setValue (juce::jmax (-60.0f, session.sendLevel (index, bus)), juce::dontSendNotification);
                 k.onValueChange = [this, bus]
                 {
@@ -133,80 +135,141 @@ public:
         if (auto* v = volumePlugin(); v != nullptr && ! fader.isMouseButtonDown())
             fader.setValue (faderPosFromDb (v->getVolumeDb()), juce::dontSendNotification);
 
+        updateReadouts();
+
         repaint();
+    }
+
+    juce::Colour stripColour() const
+    {
+        if (isMaster()) return colours::accent;
+        if (bus() >= 0) return colours::line2.brighter (0.2f);
+        return session.track (index) != nullptr ? session.track (index)->getColour() : colours::dim;
+    }
+
+    juce::String stripName() const
+    {
+        if (isMaster()) return "Master";
+        if (bus() == 0) return "Reverb";
+        if (bus() == 1) return "Delay";
+        return session.track (index) != nullptr ? session.track (index)->getName() : juce::String();
     }
 
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (0.5f);
+        constexpr float radius = 8.0f;
         g.setColour (colours::raised);
-        g.fillRoundedRectangle (r, 7.0f);
-        g.setColour (isMaster() ? colours::line2 : colours::line);
-        g.drawRoundedRectangle (r, 7.0f, 1.0f);
+        g.fillRoundedRectangle (r, radius);
 
-        auto inner = getLocalBounds().reduced (7);
-        auto title = inner.removeFromTop (16);
-        auto colour = isMaster() ? juce::Colours::white : bus() >= 0 ? colours::accent
-                    : (session.track (index) != nullptr ? session.track (index)->getColour() : colours::dim);
-        g.setColour (colour);
-        g.fillRoundedRectangle (title.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat(), 2.0f);
-        title.removeFromLeft (6);
+        // Colour cap along the top edge
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path outline;
+            outline.addRoundedRectangle (r, radius);
+            g.reduceClipRegion (outline);
+            g.setColour (stripColour());
+            g.fillRect (r.withHeight (3.0f));
+        }
+
+        g.setColour (isMaster() ? colours::accent.withAlpha (0.45f) : colours::line);
+        g.drawRoundedRectangle (r, radius, 1.0f);
+
         g.setColour (colours::text);
-        g.setFont (fonts::ui (11.0f, fonts::Weight::semibold));
-        g.drawText (isMaster() ? juce::String ("Master") : bus() == 0 ? juce::String ("Reverb") : bus() == 1 ? juce::String ("Delay")
-                    : (session.track (index) != nullptr ? session.track (index)->getName() : juce::String()),
-                    title, juce::Justification::centredLeft, true);
+        g.setFont (fonts::ui (12.0f, fonts::Weight::semibold));
+        g.drawText (stripName(), titleRow, juce::Justification::centredLeft, true);
 
-        // "Pan" caption beside the knob
+        // Caps labels under the knobs
         g.setColour (colours::faint);
-        g.setFont (fonts::ui (9.5f));
-        g.drawText ("Pan", panRow.withWidth (24), juce::Justification::centredLeft);
+        g.setFont (fonts::caps (8.0f));
+        auto label = [&] (juce::Slider& k, const char* text)
+        {
+            g.drawText (text, k.getBounds().withY (k.getBottom() + 1).withHeight (11).expanded (8, 0), juce::Justification::centredTop);
+        };
+        label (pan, "PAN");
 
         if (isTrack())
         {
-            g.drawText ("Rv", sendRow.withWidth (16), juce::Justification::centredLeft);
-            g.drawText ("Dl", sendRow.withTrimmedLeft (sendRow.getWidth() / 2 + 2).withWidth (16), juce::Justification::centredLeft);
+            label (sends[0], "REV");
+            label (sends[1], "DLY");
+        }
+
+        if (isMaster())
+        {
+            auto info = readoutArea;
+            g.setColour (colours::text);
+            g.setFont (fonts::mono (20.0f));
+            g.drawText (lufsText, info.removeFromTop (24), juce::Justification::bottomLeft);
+            g.setColour (colours::faint);
+            g.setFont (fonts::caps (8.0f));
+            g.drawText ("LUFS  " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + "  PEAK " + peakText,
+                        info.removeFromTop (14), juce::Justification::centredLeft);
         }
 
         // dB scale beside the fader
         g.setFont (fonts::mono (8.5f, fonts::Weight::medium));
+        g.setColour (colours::faint);
 
         for (auto db : { 6.0, 0.0, -6.0, -12.0, -24.0, -48.0 })
         {
             auto y = fader.getY() + fader.getHeight() - 6 - (int) ((fader.getHeight() - 12) * faderPosFromDb (db));
             g.drawText (db > 0 ? "+" + juce::String ((int) db) : juce::String ((int) db),
-                        scaleArea.withY (y - 5).withHeight (10), juce::Justification::centredRight);
+                        scaleArea.withY (y - 5).withHeight (10), juce::Justification::centredLeft);
         }
 
+        auto db = dbFromFaderPos (fader.getValue());
         g.setColour (colours::dim);
-        g.setFont (fonts::mono (10.0f));
-        g.drawText (dbText (dbFromFaderPos (fader.getValue())), footer, juce::Justification::centredLeft);
+        g.setFont (fonts::mono (11.0f, fonts::Weight::medium));
+        g.drawText (dbText (db).upToLastOccurrenceOf (" dB", false, false), footer, juce::Justification::centredLeft);
+        g.setColour (colours::faint);
+        g.setFont (fonts::mono (10.0f, fonts::Weight::medium));
+        g.drawText ("dB", footer, juce::Justification::centredRight);
     }
 
     void resized() override
     {
-        auto inner = getLocalBounds().reduced (7);
-        inner.removeFromTop (20);
-        panRow = inner.removeFromTop (24);
-        pan.setBounds (panRow.withTrimmedLeft (26).removeFromLeft (24));
+        auto inner = getLocalBounds().reduced (10, 8).withTrimmedTop (3);
+        titleRow = inner.removeFromTop (20);
+
+        if (isTrack())
+            arm.setBounds (titleRow.removeFromRight (18).withSizeKeepingCentre (18, 18));
+
+        inner.removeFromTop (6);
+        auto knobs = inner.removeFromTop (26);
+        constexpr int knob = 26, spacing = 3;
+        pan.setBounds (knobs.removeFromLeft (knob));
 
         if (isTrack())
         {
-            sendRow = inner.removeFromTop (22);
-            auto half = sendRow.getWidth() / 2;
-            sends[0].setBounds (sendRow.getX() + 14, sendRow.getY() + 1, 20, 20);
-            sends[1].setBounds (sendRow.getX() + half + 16, sendRow.getY() + 1, 20, 20);
+            knobs.removeFromLeft (spacing);
+            sends[0].setBounds (knobs.removeFromLeft (knob));
+            knobs.removeFromLeft (spacing);
+            sends[1].setBounds (knobs.removeFromLeft (knob));
         }
-        inner.removeFromTop (4);
-        footer = inner.removeFromBottom (18);
 
-        if (isTrack())
-            arm.setBounds (footer.removeFromRight (20).withSizeKeepingCentre (20, 16));
+        if (isMaster())
+            readoutArea = knobs.withTrimmedLeft (14).withY (knobs.getY() - 4).withHeight (40);
 
-        meter.setBounds (inner.removeFromRight (18).reduced (0, 4));
-        inner.removeFromRight (2);
+        inner.removeFromTop (18);
+        footer = inner.removeFromBottom (16);
+        inner.removeFromBottom (4);
+
+        meter.setBounds (inner.removeFromRight (isMaster() ? 16 : 13).reduced (0, 4));
+        inner.removeFromRight (4);
         scaleArea = inner.removeFromLeft (20);
         fader.setBounds (inner);
+    }
+
+    void updateReadouts()
+    {
+        if (! isMaster())
+            return;
+
+        auto l = session.loudness();
+        auto dash = juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));
+        lufsText = std::isfinite (l.shortTerm) && l.shortTerm > -70.0 ? juce::String (l.shortTerm, 1) : dash;
+        auto peak = meter.getHeldPeakDb();
+        peakText = peak > -99.0f ? juce::String (peak, 1) : dash;
     }
 
 private:
@@ -215,7 +278,8 @@ private:
     juce::Slider pan, fader;
     LevelMeter meter { LevelMeter::Orientation::vertical, 2 };
     Toggle arm { "R", colours::record };
-    juce::Rectangle<int> panRow, sendRow, scaleArea, footer;
+    juce::Rectangle<int> titleRow, scaleArea, footer, readoutArea;
+    juce::String lufsText, peakText;
     std::array<juce::Slider, 2> sends;
 };
 

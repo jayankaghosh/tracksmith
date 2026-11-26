@@ -192,11 +192,45 @@ PillToggle::PillToggle (const juce::String& text, juce::Path i) : juce::Button (
     setClickingTogglesState (true);
 }
 
+void PillToggle::setDetail (const juce::String& d)
+{
+    if (d != detail)
+    {
+        detail = d;
+        repaint();
+    }
+}
+
+namespace
+{
+    juce::Font pillFont()        { return fonts::ui (11.5f, fonts::Weight::semibold); }
+    juce::Font pillDetailFont()  { return fonts::mono (11.0f, fonts::Weight::medium); }
+}
+
+int PillToggle::idealWidth() const
+{
+    auto w = 12 + 14 + 6 + juce::GlyphArrangement::getStringWidthInt (pillFont(), getButtonText()) + 14;
+
+    if (detail.isNotEmpty())
+        w += 18 + juce::GlyphArrangement::getStringWidthInt (pillDetailFont(), detail);
+
+    return w;
+}
+
+juce::Rectangle<int> PillToggle::detailArea() const
+{
+    if (detail.isEmpty())
+        return {};
+
+    auto w = juce::GlyphArrangement::getStringWidthInt (pillDetailFont(), detail) + 18;
+    return getLocalBounds().removeFromRight (w);
+}
+
 void PillToggle::paintButton (juce::Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
     auto on = getToggleState();
-    auto bg = on ? colours::accent.withAlpha (0.18f) : (over ? colours::raised2 : colours::raised);
+    auto bg = on ? colours::accent.withAlpha (0.16f) : (over ? colours::raised2 : colours::raised);
 
     if (down)
         bg = bg.brighter (0.1f);
@@ -206,14 +240,24 @@ void PillToggle::paintButton (juce::Graphics& g, bool over, bool down)
     g.setColour (on ? colours::accent : colours::line);
     g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
 
-    auto content = getLocalBounds().reduced (10, 0);
+    auto content = getLocalBounds().reduced (12, 0);
     auto iconArea = content.removeFromLeft (14).withSizeKeepingCentre (14, 14).toFloat();
-    g.setColour (on ? colours::accent : colours::dim);
+    g.setColour (on ? colours::accent.brighter (0.3f) : colours::dim);
     g.fillPath (icon, juce::RectanglePlacement (juce::RectanglePlacement::centred)
                           .getTransformToFit (juce::Rectangle<float> (0, 0, 16, 16), iconArea));
     content.removeFromLeft (6);
+
+    if (detail.isNotEmpty())
+    {
+        auto d = detailArea().withTrimmedRight (12);
+        g.setColour (on ? colours::dim : colours::faint);
+        g.setFont (pillDetailFont());
+        g.drawText (detail, d, juce::Justification::centredRight);
+        content.setRight (d.getX() - 6);
+    }
+
     g.setColour (on ? colours::text : colours::dim);
-    g.setFont (fonts::ui (11.5f, fonts::Weight::semibold));
+    g.setFont (pillFont());
     g.drawText (getButtonText(), content, juce::Justification::centredLeft);
 }
 
@@ -226,19 +270,33 @@ Toggle::Toggle (const juce::String& text, juce::Colour on, juce::Colour onT)
 
 void Toggle::paintButton (juce::Graphics& g, bool over, bool down)
 {
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    auto size = (float) juce::jmin (getWidth(), getHeight()) - 1.0f;
+    auto r = getLocalBounds().toFloat().withSizeKeepingCentre (size, size);
     auto on = getToggleState();
-    auto bg = on ? onColour : (over ? colours::raised2 : colours::raised);
 
-    if (down)
-        bg = bg.brighter (0.1f);
+    if (on)
+    {
+        // Lit: a solid circle; record also glows, since it is the one state that must never be missed.
+        if (onColour == colours::record)
+        {
+            juce::Path p;
+            p.addEllipse (r);
+            juce::DropShadow (onColour.withAlpha (0.7f), 8, {}).drawForPath (g, p);
+        }
 
-    g.setColour (bg);
-    g.fillRoundedRectangle (r, 5.0f);
-    g.setColour (on ? onColour : colours::line);
-    g.drawRoundedRectangle (r, 5.0f, 1.0f);
-    g.setColour (on ? onText : (isEnabled() ? colours::dim : colours::faint));
-    g.setFont (fonts::ui (10.0f, fonts::Weight::bold));
+        g.setColour (down ? onColour.darker (0.15f) : onColour);
+        g.fillEllipse (r);
+    }
+    else
+    {
+        g.setColour (down ? colours::line2 : over ? colours::raised2 : juce::Colours::transparentBlack);
+        g.fillEllipse (r);
+        g.setColour (over ? colours::faint : colours::line2);
+        g.drawEllipse (r.reduced (0.5f), 1.0f);
+    }
+
+    g.setColour (on ? onText : (isEnabled() ? (over ? colours::text : colours::dim) : colours::faint));
+    g.setFont (fonts::ui (9.5f, fonts::Weight::bold));
     g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred);
 }
 
@@ -297,7 +355,10 @@ void LevelMeter::timerCallback()
         auto decayed = levels[ch] - 1.5f; // ~45 dB/s fall at 30 Hz
         auto next = juce::jmax (incoming, decayed, -100.0f);
 
-        if (std::abs (next - levels[ch]) > 0.05f)
+        auto heldBefore = holds[ch].value();
+        holds[ch].push (next, juce::Time::getMillisecondCounterHiRes() / 1000.0);
+
+        if (std::abs (next - levels[ch]) > 0.05f || std::abs (holds[ch].value() - heldBefore) > 0.05f)
         {
             levels[ch] = next;
             changed = true;
@@ -323,6 +384,14 @@ void LevelMeter::paint (juce::Graphics& g)
         g.fillRoundedRectangle (lane, 1.5f);
 
         auto p = meterProportion (levels[ch]);
+
+        // Peak-hold tick on the vertical meters
+        if (! horizontal)
+            if (auto held = meterProportion (holds[ch].value()); held > 0.0f)
+            {
+                g.setColour (holds[ch].value() > -0.1f ? colours::record : colours::text.withAlpha (0.85f));
+                g.fillRect (lane.getX(), lane.getBottom() - lane.getHeight() * held - 1.0f, lane.getWidth(), 1.5f);
+            }
 
         if (p <= 0.0f)
             continue;
