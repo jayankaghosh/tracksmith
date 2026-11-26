@@ -71,6 +71,14 @@ inline AudioInfo readInfo (const juce::File& f)
     return info;
 }
 
+/** Cuts a file down to the given number of bytes. */
+inline void truncateFile (const juce::File& f, juce::int64 newSize)
+{
+    juce::FileOutputStream out (f);
+    out.setPosition (newSize);
+    out.truncate();
+}
+
 /** One engine shared by all tests (creating many engines is slow). */
 inline std::unique_ptr<tracktion::Engine>& engineHolder()
 {

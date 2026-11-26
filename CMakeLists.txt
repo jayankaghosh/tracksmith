@@ -22,6 +22,9 @@ set(TS_CORE_SOURCES
     src/core/Session.cpp
     src/core/Format.cpp
     src/core/DeviceWatcher.cpp
+    src/core/WavRepair.cpp
+    src/core/Recovery.cpp
+    src/core/Autosaver.cpp
     src/core/Permissions_other.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/Permissions_mac.mm>
 )

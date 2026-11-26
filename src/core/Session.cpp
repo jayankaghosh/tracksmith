@@ -55,11 +55,17 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
 }
 
 Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
-    : projectFolder (f), editPtr (std::move (e))
+    : projectFolder (f), editPtr (std::move (e)), watchedState (editPtr->state)
 {
+    // Tracktion tidies the state up while loading; only changes after that count.
+    editPtr->dispatchPendingUpdatesSynchronously();
+    watchedState.addListener (this);
 }
 
-Session::~Session() = default;
+Session::~Session()
+{
+    watchedState.removeListener (this);
+}
 
 //==============================================================================
 int Session::numTracks() const
@@ -306,11 +312,12 @@ bool Session::save()
         return false;
 
     editPtr->resetChangedStatus();
+    dirty = false;
     return true;
 }
 
 bool Session::hasUnsavedChanges() const
 {
-    return editPtr->hasChangedSinceSaved();
+    return dirty;
 }
 }

@@ -7,13 +7,13 @@ namespace ts
 namespace te = tracktion;
 
 /** One open song. The UI goes through this for every change to the song. */
-class Session
+class Session : private juce::ValueTree::Listener
 {
 public:
     /** Opens the song in the folder, creating an empty one if it has no edit file yet. */
     static std::unique_ptr<Session> open (te::Engine&, const ProjectFolder&);
 
-    ~Session();
+    ~Session() override;
 
     te::Edit& edit()                        { return *editPtr; }
     const ProjectFolder& folder() const     { return projectFolder; }
@@ -75,8 +75,15 @@ private:
     bool anyTrackArmed() const;
     void stopTransport();
 
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { dirty = true; }
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override             { dirty = true; }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override      { dirty = true; }
+    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override              { dirty = true; }
+
     ProjectFolder projectFolder;
     std::unique_ptr<te::Edit> editPtr;
+    juce::ValueTree watchedState;
+    bool dirty = false;
 
     JUCE_DECLARE_NON_COPYABLE (Session)
 };
