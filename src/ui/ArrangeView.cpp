@@ -198,12 +198,41 @@ public:
             onViewChanged();
     }
 
+    //==============================================================================
+    // Mouse editing: click selects, drag moves (also onto other tracks), edges trim,
+    // corner handles fade. Snapped to the grid unless Option is held. Escape cancels a drag.
+
+    enum class Hit { none, body, trimStart, trimEnd, fadeIn, fadeOut };
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        auto [clip, hit] = hitTest (e.getPosition());
+        auto newHover = clip != nullptr ? clip->itemID : te::EditItemID();
+
+        if (newHover != hoverClip)
+        {
+            hoverClip = newHover;
+            repaint();
+        }
+
+        setMouseCursor (hit == Hit::trimStart || hit == Hit::trimEnd ? juce::MouseCursor::LeftRightResizeCursor
+                        : hit == Hit::fadeIn || hit == Hit::fadeOut  ? juce::MouseCursor::CrosshairCursor
+                        : hit == Hit::body                          ? juce::MouseCursor::DraggingHandCursor
+                                                                     : juce::MouseCursor::NormalCursor);
+    }
+
+    void mouseExit (const juce::MouseEvent&) override
+    {
+        hoverClip = {};
+        repaint();
+    }
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (e.x < TrackHeader::width)
             return;
 
-        auto* clip = clipAt (e.getPosition());
+        auto [clip, hit] = hitTest (e.getPosition());
         auto trackIndex = e.y / trackHeight;
 
         if (clip != nullptr)
@@ -217,24 +246,106 @@ public:
 
         if (e.mods.isPopupMenu())
         {
-            if (clip != nullptr)
-            {
-                juce::PopupMenu m;
-                m.addItem ("Delete recording", ! session.isRecording(), false, [this]
-                {
-                    if (auto* c = te::findClipForID (session.edit(), selection.selectedClip()))
-                        session.deleteClip (c);
-
-                    selection.selectTrack (selection.selectedTrack());
-                });
-                m.showMenuAsync ({});
-            }
+            if (onContextMenu)
+                onContextMenu (clip, trackIndex, view.xToTime (e.x - TrackHeader::width));
             return;
         }
 
         if (clip == nullptr)
+        {
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
+            return;
+        }
+
+        if (session.isRecording())
+            return;
+
+        // Cmd + Option drag copies the recording and drags the copy.
+        if (hit == Hit::body && e.mods.isCommandDown() && e.mods.isAltDown())
+        {
+            session.beginGesture ("Duplicate");
+            if (auto* copy = session.duplicateClip (*clip))
+            {
+                copy->setStart (clip->getPosition().getStart(), false, true);
+                clip = copy;
+                selection.selectClip (clip->itemID, trackIndex);
+            }
+        }
+        else
+        {
+            session.beginGesture (hit == Hit::body ? "Move recording" : hit == Hit::fadeIn || hit == Hit::fadeOut ? "Fade" : "Trim recording");
+        }
+
+        auto* ac = dynamic_cast<te::AudioClipBase*> (clip);
+        drag = { clip->itemID, hit, view.xToTime (e.x - TrackHeader::width) - clip->getPosition().getStart(),
+                 ac != nullptr ? ac->getFadeIn() : te::TimeDuration(), ac != nullptr ? ac->getFadeOut() : te::TimeDuration() };
+        setWantsKeyboardFocus (true);
+        grabKeyboardFocus();
     }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (drag.clip == te::EditItemID())
+            return;
+
+        auto* clip = te::findClipForID (session.edit(), drag.clip);
+
+        if (clip == nullptr)
+            return;
+
+        auto free = e.mods.isAltDown() && ! (drag.hit == Hit::body && e.mods.isCommandDown());
+        auto time = view.xToTime (e.x - TrackHeader::width);
+        auto snapped = [&] (te::TimePosition t) { return free ? te::TimePosition::fromSeconds (juce::jmax (0.0, t.inSeconds())) : session.snap (t); };
+        auto pos = clip->getPosition();
+
+        switch (drag.hit)
+        {
+            case Hit::body:
+            {
+                auto toTrack = juce::jlimit (0, juce::jmax (0, session.numTracks() - 1), e.y / trackHeight);
+                session.moveClip (*clip, snapped (time - drag.grabOffset), toTrack);
+                selection.selectClip (clip->itemID, toTrack);
+                break;
+            }
+            case Hit::trimStart:  session.trimClipStart (*clip, snapped (time)); break;
+            case Hit::trimEnd:    session.trimClipEnd (*clip, snapped (time)); break;
+            case Hit::fadeIn:     session.setClipFades (*clip, time - pos.getStart(), dynamic_cast<te::AudioClipBase&> (*clip).getFadeOut()); break;
+            case Hit::fadeOut:    session.setClipFades (*clip, dynamic_cast<te::AudioClipBase&> (*clip).getFadeIn(), pos.getEnd() - time); break;
+            case Hit::none:       break;
+        }
+
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (drag.clip != te::EditItemID())
+            session.endGesture();
+
+        drag = {};
+        setWantsKeyboardFocus (false);
+    }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (auto [clip, hit] = hitTest (e.getPosition()); clip != nullptr)
+            session.setPosition (clip->getPosition().getStart());
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey && drag.clip != te::EditItemID())
+        {
+            session.cancelGesture();
+            drag = {};
+            repaint();
+            return true;
+        }
+
+        return false;
+    }
+
+    std::function<void (te::Clip*, int trackIndex, te::TimePosition)> onContextMenu;
 
     /** Drops cached waveforms for recordings that no longer exist. */
     void pruneThumbnails()
@@ -253,20 +364,61 @@ public:
     std::function<void()> onViewChanged;
 
 private:
-    te::Clip* clipAt (juce::Point<int> p)
+    struct DragState
     {
-        auto* t = session.track (p.y / trackHeight);
+        te::EditItemID clip;
+        Hit hit = Hit::none;
+        te::TimeDuration grabOffset;
+        te::TimeDuration startFadeIn, startFadeOut;
+    };
 
-        if (t == nullptr)
-            return nullptr;
+    static constexpr int edgeGrab = 6, handleSize = 9;
 
-        auto time = view.xToTime (p.x - TrackHeader::width);
+    juce::Rectangle<int> clipBox (te::Clip& clip, int trackIndex) const
+    {
+        auto pos = clip.getPosition();
+        auto x1 = TrackHeader::width + view.timeToX (pos.getStart());
+        auto x2 = TrackHeader::width + view.timeToX (pos.getEnd());
+        return juce::Rectangle<int>::leftTopRightBottom (x1, trackIndex * trackHeight + 5, juce::jmax (x1 + 2, x2), (trackIndex + 1) * trackHeight - 6);
+    }
+
+    std::pair<te::Clip*, Hit> hitTest (juce::Point<int> p)
+    {
+        auto trackIndex = p.y / trackHeight;
+        auto* t = session.track (trackIndex);
+
+        if (t == nullptr || p.x < TrackHeader::width)
+            return { nullptr, Hit::none };
 
         for (auto* c : t->getClips())
-            if (c->getPosition().time.contains (time))
-                return c;
+        {
+            auto box = clipBox (*c, trackIndex);
 
-        return nullptr;
+            if (! box.expanded (2, 0).contains (p))
+                continue;
+
+            auto canFade = dynamic_cast<te::AudioClipBase*> (c) != nullptr && box.getWidth() > 4 * handleSize;
+
+            if (canFade && p.y < box.getY() + handleSize + 2)
+            {
+                if (p.x < box.getX() + handleSize + 2 + fadePixels (*c, true))   return { c, Hit::fadeIn };
+                if (p.x > box.getRight() - handleSize - 2 - fadePixels (*c, false)) return { c, Hit::fadeOut };
+            }
+
+            if (p.x < box.getX() + edgeGrab)     return { c, Hit::trimStart };
+            if (p.x > box.getRight() - edgeGrab) return { c, Hit::trimEnd };
+            return { c, Hit::body };
+        }
+
+        return { nullptr, Hit::none };
+    }
+
+    int fadePixels (te::Clip& c, bool in) const
+    {
+        if (auto* ac = dynamic_cast<te::AudioClipBase*> (&c))
+            return juce::roundToInt ((in ? ac->getFadeIn() : ac->getFadeOut()).inSeconds() * view.pixelsPerSecond);
+
+        return 0;
     }
 
     te::SmartThumbnail* thumbnailFor (te::WaveAudioClip& clip)
@@ -332,6 +484,34 @@ private:
             g.setColour (colour);
             thumb->drawChannels (g, visible.reduced (0, 3), source, clip.getGain());
         }
+
+        // Fades: shade the faded corner and draw the curve
+        auto body = box.withTrimmedTop (16).toFloat();
+        auto fin = (float) fadePixels (clip, true), fout = (float) fadePixels (clip, false);
+
+        if (fin > 1.0f || fout > 1.0f)
+        {
+            g.setColour (colours::base.withAlpha (0.55f));
+            juce::Path shade;
+
+            if (fin > 1.0f)
+                shade.addTriangle (body.getX(), body.getY(), body.getX() + fin, body.getY(), body.getX(), body.getBottom());
+            if (fout > 1.0f)
+                shade.addTriangle (body.getRight() - fout, body.getY(), body.getRight(), body.getY(), body.getRight(), body.getBottom());
+
+            g.fillPath (shade);
+            g.setColour (juce::Colours::white.withAlpha (0.7f));
+            if (fin > 1.0f)  g.drawLine (body.getX(), body.getBottom(), body.getX() + fin, body.getY(), 1.0f);
+            if (fout > 1.0f) g.drawLine (body.getRight() - fout, body.getY(), body.getRight(), body.getBottom(), 1.0f);
+        }
+
+        // Fade handles on hover or selection
+        if ((clip.itemID == hoverClip || clip.itemID == selection.selectedClip()) && box.getWidth() > 4 * handleSize)
+        {
+            g.setColour (juce::Colours::white);
+            g.fillRoundedRectangle ((float) box.getX() + fin + 2.0f, (float) box.getY() + 3.0f, (float) handleSize - 3, (float) handleSize - 3, 1.5f);
+            g.fillRoundedRectangle ((float) box.getRight() - fout - handleSize + 1.0f, (float) box.getY() + 3.0f, (float) handleSize - 3, (float) handleSize - 3, 1.5f);
+        }
     }
 
     void paintRecording (juce::Graphics& g, te::AudioTrack& track, juce::Rectangle<int> row)
@@ -371,6 +551,8 @@ private:
     Session& session;
     Selection& selection;
     TimelineView& view;
+    DragState drag;
+    te::EditItemID hoverClip;
     std::map<juce::String, std::unique_ptr<te::SmartThumbnail>> thumbnails;
 };
 
@@ -389,6 +571,7 @@ ArrangeView::ArrangeView (Session& s, Selection& sel)
     viewport.setScrollBarThickness (10);
     addTrackButton.onClick = [this] { addTrack(); };
     lanes->onViewChanged = [this] { ruler->repaint(); lanes->repaint(); };
+    lanes->onContextMenu = [this] (te::Clip* c, int t, te::TimePosition time) { if (onContextMenu) onContextMenu (c, t, time); };
 
     rebuildHeaders();
     startTimerHz (30);

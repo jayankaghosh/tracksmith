@@ -155,6 +155,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
     addAndMakeVisible (*transport);
 
     arrange = std::make_unique<ArrangeView> (*session, selection);
+    arrange->onContextMenu = [this] (te::Clip* c, int t, te::TimePosition time) { showContextMenu (c, t, time); };
     arrange->onArmWithoutInput = [this] (int)
     {
         banner.show ("Pick an input for this track first (the box under its name).");
@@ -316,6 +317,55 @@ void MainComponent::resized()
         arrange->setBounds (r);
 }
 
+te::Clip* MainComponent::selectedClip() const
+{
+    if (session == nullptr || ! selection.hasClip())
+        return nullptr;
+
+    return te::findClipForID (session->edit(), selection.selectedClip());
+}
+
+te::Clip* MainComponent::clipForPlayheadEdit() const
+{
+    if (auto* c = selectedClip())
+        return c;
+
+    if (session != nullptr)
+        if (auto* t = session->track (selection.selectedTrack()))
+            for (auto* c : t->getClips())
+                if (c->getPosition().time.contains (session->position()))
+                    return c;
+
+    return nullptr;
+}
+
+void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePosition)
+{
+    juce::PopupMenu m;
+
+    if (clip != nullptr)
+    {
+        m.addCommandItem (&commandManager, commands::splitAtPlayhead);
+        m.addCommandItem (&commandManager, commands::duplicate);
+        m.addSeparator();
+        m.addCommandItem (&commandManager, commands::deleteSelection, "Delete recording");
+    }
+    else if (trackIndex < session->numTracks())
+    {
+        m.addCommandItem (&commandManager, commands::muteTrack);
+        m.addCommandItem (&commandManager, commands::soloTrack);
+        m.addCommandItem (&commandManager, commands::armTrack);
+        m.addSeparator();
+        m.addCommandItem (&commandManager, commands::deleteSelection, "Delete track");
+    }
+    else
+    {
+        m.addCommandItem (&commandManager, commands::addTrack);
+    }
+
+    m.showMenuAsync ({});
+}
+
 bool MainComponent::isTyping() const
 {
     return dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr;
@@ -372,6 +422,16 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case commands::armTrack:
             info.setActive (track != nullptr && ! recording);
             info.setTicked (track != nullptr && session->isArmed (selection.selectedTrack())); break;
+        case commands::undo:
+            info.setActive (hasSong && ! recording && session->canUndo()); break;
+        case commands::redo:
+            info.setActive (hasSong && ! recording && session->canRedo()); break;
+        case commands::splitAtPlayhead:
+            info.setActive (hasSong && ! recording && clipForPlayheadEdit() != nullptr); break;
+        case commands::duplicate: case commands::nudgeLeft: case commands::nudgeRight:
+            info.setActive (hasSong && ! recording && selectedClip() != nullptr); break;
+        case commands::toggleSnap:
+            info.setActive (hasSong); info.setTicked (hasSong && session->grid != GridSize::off); break;
         default:
             info.setActive (false); break; // arrives with later tasks
     }
@@ -400,6 +460,35 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::toStart:          session->setPosition ({}); break;
         case commands::zoomIn:           arrange->zoom (1.5); break;
         case commands::zoomOut:          arrange->zoom (1.0 / 1.5); break;
+
+        case commands::undo:   session->undo(); break;
+        case commands::redo:   session->redo(); break;
+
+        case commands::splitAtPlayhead:
+            if (auto* c = clipForPlayheadEdit())
+                if (auto* right = session->splitClip (*c, session->position()))
+                    selection.selectClip (right->itemID, index);
+            break;
+
+        case commands::duplicate:
+            if (auto* c = selectedClip())
+                if (auto* copy = session->duplicateClip (*c))
+                    selection.selectClip (copy->itemID, index);
+            break;
+
+        case commands::nudgeLeft: case commands::nudgeRight:
+            if (auto* c = selectedClip())
+            {
+                auto step = session->gridStepNow();
+                auto start = c->getPosition().getStart();
+                session->moveClip (*c, info.commandID == commands::nudgeLeft ? start - step : start + step, index);
+            }
+            break;
+
+        case commands::toggleSnap:
+            session->grid = session->grid == GridSize::off ? GridSize::beat : GridSize::off;
+            banner.show (session->grid == GridSize::off ? "Snap off: recordings move freely." : "Snap on: recordings snap to the beat.");
+            break;
 
         case commands::selectPrevTrack:
             selection.selectTrack (juce::jlimit (0, session->numTracks() - 1, index < 0 ? 0 : index - 1)); break;

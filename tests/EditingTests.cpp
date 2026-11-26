@@ -138,6 +138,24 @@ struct EditingTests : juce::UnitTest
             }
         }
 
+        beginTest ("a drag gesture is one undo step and can be cancelled");
+        {
+            auto s = newSession();
+            s->beginGesture ("Move recording");
+            for (auto t : { 0.2, 0.4, 0.6 })
+                s->moveClip (first (*s), at (t), 0);
+            s->endGesture();
+            expectWithinAbsoluteError (start (first (*s)), 0.6, 1e-6);
+            s->undo();
+            expectWithinAbsoluteError (start (first (*s)), 0.0, 1e-6);
+
+            s->beginGesture ("Move recording");
+            s->moveClip (first (*s), at (1.5), 1);
+            s->cancelGesture();
+            expectEquals (s->track (0)->getClips().size(), 2);
+            expectWithinAbsoluteError (start (first (*s)), 0.0, 1e-6);
+        }
+
         beginTest ("each edit is one undo step");
         {
             auto s = newSession();

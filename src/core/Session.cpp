@@ -140,8 +140,29 @@ bool Session::beginEdit (const juce::String& name)
     if (isRecording())
         return false;
 
-    editPtr->getUndoManager().beginNewTransaction (name);
+    if (! inGesture)
+        editPtr->getUndoManager().beginNewTransaction (name);
+
     return true;
+}
+
+void Session::beginGesture (const juce::String& name)
+{
+    editPtr->getUndoManager().beginNewTransaction (name);
+    inGesture = true;
+}
+
+void Session::endGesture()
+{
+    inGesture = false;
+}
+
+void Session::cancelGesture()
+{
+    if (inGesture)
+        editPtr->getUndoManager().undoCurrentTransactionOnly();
+
+    inGesture = false;
 }
 
 int Session::indexOf (const te::Track* t) const

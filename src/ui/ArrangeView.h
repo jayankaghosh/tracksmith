@@ -18,6 +18,9 @@ public:
 
     std::function<void (int trackIndex)> onArmWithoutInput;
 
+    /** Right-click on a recording (clip may be null for empty lane space). */
+    std::function<void (te::Clip*, int trackIndex, te::TimePosition)> onContextMenu;
+
     /** Adds a track with the next colour and the next free input. */
     void addTrack();
 

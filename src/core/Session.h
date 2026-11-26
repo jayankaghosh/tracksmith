@@ -59,6 +59,12 @@ public:
     /** Fade lengths, each clamped to half the clip. */
     bool setClipFades (te::Clip&, te::TimeDuration fadeIn, te::TimeDuration fadeOut);
 
+    /** Groups every edit until endGesture() into one undo step (e.g. a mouse drag). */
+    void beginGesture (const juce::String& name);
+    void endGesture();
+    /** Reverts everything done since beginGesture(). */
+    void cancelGesture();
+
     void undo();
     void redo();
     bool canUndo() const;
@@ -162,6 +168,7 @@ private:
     juce::ValueTree watchedState;
     bool dirty = false;
     bool liveMonitoringOn = false;
+    bool inGesture = false;
 
     JUCE_DECLARE_NON_COPYABLE (Session)
 };

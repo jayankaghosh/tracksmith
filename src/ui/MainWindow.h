@@ -50,6 +50,10 @@ private:
     void showAudioSettings();
     void record();
     void deleteSelection();
+    te::Clip* selectedClip() const;
+    /** The selected recording, or the one under the playhead on the selected track. */
+    te::Clip* clipForPlayheadEdit() const;
+    void showContextMenu (te::Clip*, int trackIndex, te::TimePosition);
     bool isTyping() const;
 
     /** Asks macOS for audio input access if needed (reopening the device once granted), then runs `then`. */
