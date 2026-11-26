@@ -6,7 +6,7 @@ juce::Array<juce::CommandID> all()
 {
     juce::Array<juce::CommandID> ids;
 
-    for (int i = newSong; i <= measureLatency; ++i)
+    for (int i = newSong; i <= moveBy; ++i)
         ids.add (i);
 
     return ids;
@@ -41,6 +41,9 @@ void describe (juce::CommandID id, juce::ApplicationCommandInfo& info)
         case duplicate:        set ("Duplicate", "Edit", { KP ('d', cmd, 0) }); break;
         case nudgeLeft:        set ("Nudge Left", "Edit", { KP (KP::leftKey, 0, 0) }); break;
         case nudgeRight:       set ("Nudge Right", "Edit", { KP (KP::rightKey, 0, 0) }); break;
+        case nudgeLeftFine:    set ("Nudge Left 1 ms", "Edit", { KP (KP::leftKey, juce::ModifierKeys::altModifier, 0) }); break;
+        case nudgeRightFine:   set ("Nudge Right 1 ms", "Edit", { KP (KP::rightKey, juce::ModifierKeys::altModifier, 0) }); break;
+        case moveBy:           set ("Move By...", "Edit"); break;
         case addMarker:        set ("Add Marker", "Edit", { KP ('m', shift, 0) }); break;
 
         case selectPrevTrack:  set ("Select Previous Track", "Track", { KP (KP::upKey, 0, 0) }); break;

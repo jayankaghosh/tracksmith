@@ -24,6 +24,7 @@ private:
     std::function<void (const juce::String&)> showMessage;
     juce::ComboBox outputBox, inputBox;
     juce::TextButton startButton { "Measure" }, applyButton { "Apply" };
+    juce::Label offsetCaption, offsetValue;
     std::unique_ptr<LatencyProbe> probe;
     juce::String status { "Connect one of the two ways below, then press Measure." };
     std::optional<int> measured;

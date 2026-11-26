@@ -11,7 +11,8 @@ namespace te = tracktion;
 class Session : private juce::ValueTree::Listener,
                 private te::TransportControl::Listener,
                 private juce::AsyncUpdater,
-                private juce::Timer
+                private juce::Timer,
+                private juce::ChangeListener
 {
 public:
     /** Opens the song in the folder, creating an empty one if it has no edit file yet. */
@@ -108,6 +109,11 @@ public:
         Returns how many were added. */
     int keepUnreferencedRecordings (const std::vector<RecordedFile>&);
 
+    /** Extra correction applied to every new recording, in ms (positive = earlier), on top of the
+        delay the interface reports. Set by typing it or by measuring; clamped to -500..500 and remembered. */
+    void setRecordingOffsetMs (double ms);
+    double recordingOffsetMs() const;
+
     /** Recordings made in Tracksmith (not imported files). */
     int recordedTakeCount() const;
     /** Moves every recorded take by delta (negative = earlier), in one undo step. */
@@ -125,9 +131,13 @@ public:
     bool canRedo() const;
 
     /** Snap grid used by the editing UI. */
-    GridSize grid = GridSize::beat;
+    GridSize grid = GridSize::off;
     te::TimePosition snap (te::TimePosition) const;
     te::TimeDuration gridStepNow() const;
+    /** Arrow-key nudge: one grid step (10 ms with snap off); fine is always 1 ms. */
+    te::TimeDuration nudgeStep (bool fine) const;
+    /** Moves a clip by an exact amount (one undo step), never before 0. */
+    bool moveClipBy (te::Clip&, te::TimeDuration delta);
 
     /** The level meter on the song's master output (added once, then saved with the song). */
     te::LevelMeterPlugin* masterMeter();
@@ -224,6 +234,7 @@ private:
     // te::TransportControl::Listener
     void recordingStopped (te::SyncPoint, bool discardRecordings) override;
     void handleAsyncUpdate() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     /** Pauses playback once it passes the end of the last recording (not while recording or looping,
         and not on an empty song with the metronome on, so you can practise to the click). */

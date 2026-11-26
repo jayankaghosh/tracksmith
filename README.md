@@ -28,11 +28,11 @@ Milestones 1 and 2 are in place.
 - Any audio interface; each input channel is its own mono input; one armed track per input.
 - "Hear yourself" switch for live monitoring; 128-sample buffer by default; Bluetooth devices flagged.
 - Metronome (never in exports), count-in, loop recording with takes, punch in/out.
-- Latency calibration (Audio > Measure Latency) with a loopback cable or headphones against a mic; corrects new takes and can shift older ones.
+- Latency calibration (Audio > Measure Latency) with a loopback cable or headphones against a mic, or type a Recording offset in Audio Settings; corrects new takes and can shift older ones.
 - Never lose a take: autosave, crash recovery, and recording stops safely with a reason if the interface, an input or the disk fails.
 
 **Editing**
-- Drag recordings left/right or onto other tracks, trim edges, drag fade handles; snap to grid (hold Option to move freely).
+- Drag recordings left/right or onto other tracks (free by default, Shift for fine moves, snap selector for the grid), trim edges, drag fade handles; Move By... for an exact number of milliseconds.
 - Split, duplicate, nudge, clip gain, fades, takes, all undoable.
 - Tempo (drag, type or tap), time signature, markers, drag-and-drop import, a tuner on every track.
 
@@ -44,7 +44,8 @@ Milestones 1 and 2 are in place.
 | Return / Home | To start | L | Loop |
 | P | Punch in/out | K | Metronome |
 | Delete | Delete selected recording or track | S | Split at playhead |
-| Cmd+D | Duplicate | Left / Right | Nudge |
+| Cmd+D | Duplicate | Left / Right | Nudge (10 ms, or one grid step with snap on) |
+| Option+Left / Right | Nudge 1 ms | Shift+drag | Fine drag |
 | Up / Down | Select track | M / Shift+S / A | Mute / solo / arm track |
 | G | Snap on/off | Shift+M | Add marker |
 | Cmd+Z / Cmd+Shift+Z | Undo / redo | Cmd+T | Add track |

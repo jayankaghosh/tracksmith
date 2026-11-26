@@ -277,6 +277,8 @@ void MainComponent::showAudioSettings()
     auto* panel = new AudioSettingsPanel (engine);
     juce::Component::SafePointer<MainComponent> safe (this);
     panel->onMeasureLatency = [safe] { if (safe != nullptr) safe->showCalibration(); };
+    panel->getOffsetMs = [safe] { return safe != nullptr && safe->session != nullptr ? safe->session->recordingOffsetMs() : 0.0; };
+    panel->setOffsetMs = [safe] (double ms) { if (safe != nullptr && safe->session != nullptr) safe->session->setRecordingOffsetMs (ms); };
     o.content.setOwned (panel);
     o.dialogTitle = "Audio Settings";
     o.dialogBackgroundColour = colours::panel;
@@ -399,6 +401,7 @@ void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePos
         m.addSectionHeader (clip->getName());
         m.addCommandItem (&commandManager, commands::splitAtPlayhead);
         m.addCommandItem (&commandManager, commands::duplicate);
+        m.addCommandItem (&commandManager, commands::moveBy);
 
         if (ac != nullptr)
         {
@@ -550,6 +553,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case commands::splitAtPlayhead:
             info.setActive (hasSong && ! recording && clipForPlayheadEdit() != nullptr); break;
         case commands::duplicate: case commands::nudgeLeft: case commands::nudgeRight:
+        case commands::nudgeLeftFine: case commands::nudgeRightFine: case commands::moveBy:
             info.setActive (hasSong && ! recording && selectedClip() != nullptr); break;
         case commands::toggleSnap:
             info.setActive (hasSong); info.setTicked (hasSong && session->grid != GridSize::off); break;
@@ -613,12 +617,33 @@ bool MainComponent::perform (const InvocationInfo& info)
                     selection.selectClip (copy->itemID, index);
             break;
 
-        case commands::nudgeLeft: case commands::nudgeRight:
+        case commands::nudgeLeft: case commands::nudgeRight: case commands::nudgeLeftFine: case commands::nudgeRightFine:
             if (auto* c = selectedClip())
             {
-                auto step = session->gridStepNow();
-                auto start = c->getPosition().getStart();
-                session->moveClip (*c, info.commandID == commands::nudgeLeft ? start - step : start + step, index);
+                auto fine = info.commandID == commands::nudgeLeftFine || info.commandID == commands::nudgeRightFine;
+                auto left = info.commandID == commands::nudgeLeft || info.commandID == commands::nudgeLeftFine;
+                auto step = session->nudgeStep (fine);
+                session->moveClipBy (*c, left ? te::TimeDuration() - step : step);
+            }
+            break;
+
+        case commands::moveBy:
+            if (auto* c = selectedClip())
+            {
+                auto* w = new juce::AlertWindow ("Move recording", "Milliseconds to move (negative = earlier):", juce::MessageBoxIconType::NoIcon);
+                w->addTextEditor ("ms", "0");
+                w->addButton ("Move", 1, juce::KeyPress (juce::KeyPress::returnKey));
+                w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+                juce::Component::SafePointer<MainComponent> safe (this);
+                auto id = c->itemID;
+                w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, id] (int r)
+                {
+                    if (safe == nullptr || safe->session == nullptr || r != 1)
+                        return;
+
+                    if (auto* clip = te::findClipForID (safe->session->edit(), id))
+                        safe->session->moveClipBy (*clip, te::TimeDuration::fromSeconds (w->getTextEditorContents ("ms").getDoubleValue() / 1000.0));
+                }), true);
             }
             break;
 
@@ -715,7 +740,9 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         m.addSeparator();
         for (auto id : { commands::splitAtPlayhead, commands::duplicate, commands::deleteSelection }) add (id);
         m.addSeparator();
-        for (auto id : { commands::nudgeLeft, commands::nudgeRight, commands::addMarker }) add (id);
+        for (auto id : { commands::nudgeLeft, commands::nudgeRight, commands::nudgeLeftFine, commands::nudgeRightFine, commands::moveBy }) add (id);
+        m.addSeparator();
+        add (commands::addMarker);
         return m;
     }
 

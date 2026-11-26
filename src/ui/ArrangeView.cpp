@@ -406,7 +406,8 @@ public:
 
         auto* ac = dynamic_cast<te::AudioClipBase*> (clip);
         drag = { clip->itemID, hit, view.xToTime (e.x - TrackHeader::width) - clip->getPosition().getStart(),
-                 ac != nullptr ? ac->getFadeIn() : te::TimeDuration(), ac != nullptr ? ac->getFadeOut() : te::TimeDuration() };
+                 ac != nullptr ? ac->getFadeIn() : te::TimeDuration(), ac != nullptr ? ac->getFadeOut() : te::TimeDuration(),
+                 clip->getPosition().getStart() };
         setWantsKeyboardFocus (true);
         grabKeyboardFocus();
     }
@@ -431,7 +432,10 @@ public:
             case Hit::body:
             {
                 auto toTrack = juce::jlimit (0, juce::jmax (0, session.numTracks() - 1), e.y / trackHeight);
-                session.moveClip (*clip, snapped (time - drag.grabOffset), toTrack);
+                // Shift: ten times finer, for lining takes up by a few milliseconds.
+                auto scale = e.mods.isShiftDown() ? 0.1 : 1.0;
+                auto moved = te::TimeDuration::fromSeconds (e.getDistanceFromDragStartX() * scale / view.pixelsPerSecond);
+                session.moveClip (*clip, snapped (drag.startOfClip + moved), toTrack);
                 selection.selectClip (clip->itemID, toTrack);
                 break;
             }
@@ -498,6 +502,7 @@ private:
         Hit hit = Hit::none;
         te::TimeDuration grabOffset;
         te::TimeDuration startFadeIn, startFadeOut;
+        te::TimePosition startOfClip;
     };
 
     static constexpr int edgeGrab = 6, handleSize = 9;

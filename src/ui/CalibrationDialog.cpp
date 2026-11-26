@@ -26,12 +26,24 @@ CalibrationDialog::CalibrationDialog (Session& s, std::function<void (const juce
     for (auto* c : std::initializer_list<juce::Component*> { &outputBox, &inputBox, &startButton, &applyButton })
         addAndMakeVisible (c);
 
+    addAndMakeVisible (offsetCaption);
+    addAndMakeVisible (offsetValue);
+    offsetCaption.setText ("Recording offset (ms earlier)", juce::dontSendNotification);
+    offsetValue.setEditable (true, true);
+    offsetValue.setJustificationType (juce::Justification::centredRight);
+    offsetValue.setColour (juce::Label::backgroundColourId, colours::well);
+    offsetValue.setColour (juce::Label::outlineColourId, colours::line);
+    offsetValue.setFont (fonts::mono (13.0f));
+    offsetValue.setText (juce::String (session.recordingOffsetMs(), 1), juce::dontSendNotification);
+    offsetValue.setTooltip ("Filled in by measuring. You can also type your own value and press Apply.");
+    offsetValue.onTextChange = [this] { applyButton.setEnabled (true); };
+
     startButton.onClick = [this] { startMeasuring(); };
     applyButton.onClick = [this] { apply(); };
     applyButton.setEnabled (false);
     startButton.setEnabled (device != nullptr);
 
-    setSize (460, 360);
+    setSize (480, 370);
 }
 
 int CalibrationDialog::positionOf (int deviceChannel, const juce::BigInteger& active)
@@ -100,6 +112,7 @@ void CalibrationDialog::startMeasuring()
             safe->status = "Measured " + formatLatency (*result, rate) + ". Your interface reports " + formatLatency (reported, rate)
                          + ", so Tracksmith will correct the other " + formatLatency (*result - reported, rate) + ".";
             safe->applyButton.setEnabled (true);
+            safe->offsetValue.setText (juce::String ((*result - reported) * 1000.0 / rate, 1), juce::dontSendNotification);
         }
         else
         {
@@ -113,16 +126,16 @@ void CalibrationDialog::startMeasuring()
 
 void CalibrationDialog::apply()
 {
-    if (! measured)
-        return;
-
     auto& dm = session.engine().getDeviceManager();
     auto* device = dm.deviceManager.getCurrentAudioDevice();
-    auto previousMs = dm.getWaveInputDevices().empty() ? 0.0 : dm.getWaveInputDevices().front()->getRecordAdjustmentMs();
+    auto previousMs = session.recordingOffsetMs();
 
-    session.applyMeasuredLatency (device != nullptr ? device->getName() : juce::String(), *measured);
+    // The offset field holds the measured correction, or whatever the user typed over it.
+    if (measured)
+        session.applyMeasuredLatency (device != nullptr ? device->getName() : juce::String(), *measured);
 
-    auto newMs = dm.getWaveInputDevices().empty() ? 0.0 : dm.getWaveInputDevices().front()->getRecordAdjustmentMs();
+    session.setRecordingOffsetMs (offsetValue.getText().retainCharacters ("-0123456789.").getDoubleValue());
+    auto newMs = session.recordingOffsetMs();
     auto shiftMs = newMs - previousMs;
     auto takes = session.recordedTakeCount();
 
@@ -186,6 +199,10 @@ void CalibrationDialog::resized()
     r.removeFromTop (14);
     startButton.setBounds (r.removeFromTop (30).removeFromLeft (120));
     r.removeFromTop (22 + 78 + 14);
-    applyButton.setBounds (r.removeFromTop (30).removeFromRight (120));
+    auto row = r.removeFromTop (30);
+    applyButton.setBounds (row.removeFromRight (120));
+    row.removeFromRight (12);
+    offsetValue.setBounds (row.removeFromRight (70).reduced (0, 3));
+    offsetCaption.setBounds (row);
 }
 }

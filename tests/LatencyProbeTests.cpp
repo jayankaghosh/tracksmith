@@ -108,6 +108,26 @@ struct LatencyProbeTests : juce::UnitTest
                 expectWithinAbsoluteError (d->getRecordAdjustmentMs(), 0.0, 0.01);
         }
 
+        beginTest ("a typed recording offset is applied and remembered");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (test::engine(), f);
+            auto& dm = test::engine().getDeviceManager();
+
+            s->setRecordingOffsetMs (12.5);
+            expectWithinAbsoluteError (s->recordingOffsetMs(), 12.5, 1e-9);
+            for (auto* d : dm.getWaveInputDevices())
+                expectWithinAbsoluteError (d->getRecordAdjustmentMs(), 12.5, 0.01);
+
+            s->setRecordingOffsetMs (900.0);
+            expectWithinAbsoluteError (s->recordingOffsetMs(), 500.0, 1e-9, "clamped to what Tracktion allows");
+
+            s->setRecordingOffsetMs (0.0);
+            for (auto* d : dm.getWaveInputDevices())
+                expectWithinAbsoluteError (d->getRecordAdjustmentMs(), 0.0, 0.01);
+        }
+
         beginTest ("older takes can be shifted earlier in one step");
         {
             ProjectFolder f;

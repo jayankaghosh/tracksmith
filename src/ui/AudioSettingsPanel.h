@@ -17,6 +17,10 @@ public:
     void resized() override;
 
     std::function<void()> onMeasureLatency;
+    std::function<double()> getOffsetMs;
+    std::function<void (double)> setOffsetMs;
+
+    void visibilityChanged() override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -26,5 +30,6 @@ private:
     juce::AudioDeviceSelectorComponent selector;
     juce::Label latencyLabel;
     juce::TextButton measureButton { "Measure latency..." };
+    juce::Label offsetCaption, offsetValue, offsetUnit;
 };
 }

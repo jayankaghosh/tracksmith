@@ -62,6 +62,8 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     editPtr->dispatchPendingUpdatesSynchronously();
     watchedState.addListener (this);
     setLiveMonitoring (false); // the app turns it on if the user asked to hear themselves
+    setRecordingOffsetMs (recordingOffsetMs());  // inputs may be new since it was set
+    editPtr->engine.getDeviceManager().addChangeListener (this);
     editPtr->getTransport().addListener (this);
     editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&deviceStopGuard);
 }
@@ -77,6 +79,7 @@ bool Session::isSongContent (const juce::ValueTree& v)
 
 Session::~Session()
 {
+    editPtr->engine.getDeviceManager().removeChangeListener (this);
     editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&deviceStopGuard);
     editPtr->getTransport().removeListener (this);
     cancelPendingUpdate();
@@ -419,14 +422,28 @@ void Session::applyMeasuredLatency (const juce::String& deviceName, int roundTri
     auto& dm = editPtr->engine.getDeviceManager();
     auto* device = dm.deviceManager.getCurrentAudioDevice();
     auto rate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
-    auto extraMs = (roundTripSamples - dm.getRecordAdjustmentSamples()) * 1000.0 / rate;
-
-    for (auto* d : dm.getWaveInputDevices())
-        d->setRecordAdjustmentMs (extraMs);
+    setRecordingOffsetMs ((roundTripSamples - dm.getRecordAdjustmentSamples()) * 1000.0 / rate);
 
     auto store = latencyStore (editPtr->engine);
     store->setValue (deviceName, roundTripSamples);
     store->saveIfNeeded();
+}
+
+void Session::setRecordingOffsetMs (double ms)
+{
+    ms = juce::jlimit (-500.0, 500.0, ms);
+
+    for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        d->setRecordAdjustmentMs (ms);
+
+    auto store = latencyStore (editPtr->engine);
+    store->setValue ("recordingOffsetMs", ms);
+    store->saveIfNeeded();
+}
+
+double Session::recordingOffsetMs() const
+{
+    return latencyStore (editPtr->engine)->getDoubleValue ("recordingOffsetMs", 0.0);
 }
 
 std::optional<int> Session::measuredLatency (const juce::String& deviceName) const
@@ -541,6 +558,17 @@ te::TimePosition Session::snap (te::TimePosition t) const
 {
     auto& ts = editPtr->tempoSequence;
     return snapToGrid (t, grid, ts.getBpmAt (t), ts.getTimeSigAt (t).numerator.get());
+}
+
+te::TimeDuration Session::nudgeStep (bool fine) const
+{
+    return fine ? te::TimeDuration::fromSeconds (0.001) : gridStepNow();
+}
+
+bool Session::moveClipBy (te::Clip& clip, te::TimeDuration delta)
+{
+    auto index = indexOf (clip.getTrack());
+    return moveClip (clip, clip.getPosition().getStart() + delta, index);
 }
 
 te::TimeDuration Session::gridStepNow() const
@@ -829,6 +857,16 @@ bool Session::anyTrackArmed() const
             return true;
 
     return false;
+}
+
+void Session::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    // Inputs are recreated when the interface changes; give them the same offset and monitoring.
+    auto offset = recordingOffsetMs();
+
+    for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        if (std::abs (d->getRecordAdjustmentMs() - offset) > 0.001)
+            d->setRecordAdjustmentMs (offset);
 }
 
 void Session::setLiveMonitoring (bool on)
