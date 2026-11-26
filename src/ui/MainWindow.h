@@ -37,6 +37,9 @@ public:
 
     juce::ApplicationCommandManager& getCommandManager() { return commandManager; }
 
+    /** The open song, if any (the snapshot tool uses it to render dialogs). */
+    Session* currentSession() const { return session.get(); }
+
     // ApplicationCommandTarget
     juce::ApplicationCommandTarget* getNextCommandTarget() override { return nullptr; }
     void getAllCommands (juce::Array<juce::CommandID>&) override;
@@ -54,6 +57,7 @@ private:
     void openSongDialog();
     void showAudioSettings();
     void showCalibration();
+    void showExport();
     void record();
     void deleteSelection();
     te::Clip* selectedClip() const;

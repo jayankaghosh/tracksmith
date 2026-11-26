@@ -76,6 +76,31 @@ struct ExportTests : juce::UnitTest
             expect (test::allFinite (out) && out.getMagnitude (0, out.getNumSamples()) == 0.0f);
         }
 
+        beginTest ("presets cover video, sharing, mastering and archiving");
+        {
+            auto& presets = exportPresets();
+            expectEquals ((int) presets.size(), 4);
+            if (presets.size() == 4)
+            {
+                auto& video = presets[0].settings;
+                expect (presets[0].name.containsIgnoreCase ("Instagram"));
+                expect (video.format == ExportSettings::Format::wav && video.bitDepth == 24 && video.sampleRate == 48000.0 && video.normalise);
+                auto& share = presets[1].settings;
+                expect (share.format == ExportSettings::Format::mp3 && share.mp3Kbps == 320 && share.normalise);
+                auto& master = presets[2].settings;
+                expect (master.format == ExportSettings::Format::wav && ! master.normalise);
+                auto& lossless = presets[3].settings;
+                expect (lossless.format == ExportSettings::Format::flac && lossless.bitDepth == 24);
+                for (auto& p : presets)
+                    expectEquals (p.settings.targetLufs, -14.0);
+            }
+
+            auto s = songWith ({ { "Guitar", 220.0 } });
+            auto d = defaultExportSettings (*s);
+            expect (d.destination == s->folder().root.getChildFile ("Exports").getChildFile (s->folder().name() + ".wav"),
+                    d.destination.getFullPathName());
+        }
+
         beginTest ("file names are made safe");
         expectEquals (safeFileName ("Verse 1: take/2"), juce::String ("Verse 1- take-2"));
         expectEquals (safeFileName ("  ..hidden?  "), juce::String ("hidden-"));

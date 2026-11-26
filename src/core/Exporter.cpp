@@ -9,6 +9,40 @@ juce::String ExportSettings::extensionFor (Format f)
     return f == Format::mp3 ? ".mp3" : f == Format::flac ? ".flac" : ".wav";
 }
 
+const std::vector<ExportPreset>& exportPresets()
+{
+    static const std::vector<ExportPreset> presets = []
+    {
+        auto make = [] (ExportSettings::Format f, int bits, int kbps, bool normalise)
+        {
+            ExportSettings s;
+            s.format = f; s.bitDepth = bits; s.mp3Kbps = kbps; s.normalise = normalise; s.sampleRate = 48000.0;
+            return s;
+        };
+
+        return std::vector<ExportPreset> {
+            { "For video and Instagram", "WAV, 48 kHz, 24-bit, at -14 LUFS: drop it into your video editor",
+              make (ExportSettings::Format::wav, 24, 320, true) },
+            { "To send to people", "MP3, 320 kbps, at -14 LUFS: small enough for messages and email",
+              make (ExportSettings::Format::mp3, 24, 320, true) },
+            { "Master", "WAV, 48 kHz, 24-bit, exactly as you mixed it (no loudness change)",
+              make (ExportSettings::Format::wav, 24, 320, false) },
+            { "Lossless", "FLAC, 48 kHz, 24-bit, at -14 LUFS: full quality in a smaller file",
+              make (ExportSettings::Format::flac, 24, 320, true) },
+        };
+    }();
+
+    return presets;
+}
+
+ExportSettings defaultExportSettings (const Session& session)
+{
+    auto s = exportPresets().front().settings;
+    s.destination = session.folder().root.getChildFile ("Exports")
+                        .getChildFile (safeFileName (session.folder().name()) + ExportSettings::extensionFor (s.format));
+    return s;
+}
+
 juce::String safeFileName (const juce::String& name)
 {
     auto s = name;

@@ -24,6 +24,19 @@ struct ExportSettings
     static juce::String extensionFor (Format);
 };
 
+/** Ready-made settings for the usual jobs. */
+struct ExportPreset
+{
+    juce::String name, description;
+    ExportSettings settings;
+};
+
+/** "For video and Instagram", "To send to people", "Master", "Lossless". */
+const std::vector<ExportPreset>& exportPresets();
+
+/** The first preset, saving to "<song folder>/Exports/<song name>.<ext>". */
+ExportSettings defaultExportSettings (const Session&);
+
 struct ExportResult
 {
     bool ok = false;
