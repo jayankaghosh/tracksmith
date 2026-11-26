@@ -21,8 +21,8 @@ struct EffectDsp3bTests : juce::UnitTest
 
     void runTest() override
     {
-        beginTest ("the catalogue has all 29 effects");
-        expectEquals ((int) effects::catalogue().size(), 29);
+        beginTest ("the catalogue has all 30 effects");
+        expectEquals ((int) effects::catalogue().size(), 30);
 
         beginTest ("filter low-pass removes highs steeply");
         {

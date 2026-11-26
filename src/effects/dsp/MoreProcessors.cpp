@@ -986,6 +986,173 @@ namespace
     //==============================================================================
     /** Pitch shift without changing speed (Signalsmith Stretch). The dry signal is delayed by the
         same amount so mixing the two never comb-filters. */
+    //==============================================================================
+    /** Noise reduction by spectral subtraction. Each frequency's noise floor is followed
+        automatically (it drops at once to a quieter level and creeps up slowly), so steady hiss and
+        hum are learned without a "learn" step, while notes held for seconds stay well above it.
+        Gains are smoothed across time and neighbouring frequencies so what is left of the noise
+        does not warble. Delay: one FFT frame. */
+    struct NoiseReductionProcessor : Processor
+    {
+        enum { reduction, sensitivity };
+
+        void prepare (double rate, int, int) override
+        {
+            sr = rate;
+            order = rate > 60000.0 ? 12 : 11;
+            size = 1 << order;
+            hop = size / 4;
+            bins = size / 2 + 1;
+            fft = std::make_unique<juce::dsp::FFT> (order);
+            window.resize ((size_t) size);
+
+            for (int i = 0; i < size; ++i)   // sqrt-Hann for analysis and synthesis: their product sums to 2 at 75% overlap
+                window[(size_t) i] = (float) std::sqrt (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / size));
+
+            frame.assign ((size_t) size * 2, 0.0f);
+
+            for (auto& c : chans)
+            {
+                c.in.assign ((size_t) size, 0.0f);
+                c.acc.assign ((size_t) size, 0.0f);
+                c.out.assign ((size_t) hop, 0.0f);
+                c.power.assign ((size_t) bins, 0.0f);
+                c.slow.assign ((size_t) bins, 0.0f);
+                c.noise.assign ((size_t) bins, 0.0f);
+                c.gain.assign ((size_t) bins, 1.0f);
+            }
+
+            raw.assign ((size_t) bins, 0.0f);
+            // The floor creeps up by 1.5 dB a second, so it can follow noise that gets louder.
+            risePerHop = std::pow (10.0f, 0.15f * (float) hop / (float) sr);
+            warmUpFrames = juce::jmax (1, (int) (0.4 * sr / hop));
+            reset();
+        }
+
+        void reset() override
+        {
+            for (auto& c : chans)
+            {
+                std::fill (c.in.begin(), c.in.end(), 0.0f);
+                std::fill (c.acc.begin(), c.acc.end(), 0.0f);
+                std::fill (c.out.begin(), c.out.end(), 0.0f);
+                std::fill (c.power.begin(), c.power.end(), 0.0f);
+                std::fill (c.slow.begin(), c.slow.end(), 0.0f);
+                std::fill (c.noise.begin(), c.noise.end(), 0.0f);
+                std::fill (c.gain.begin(), c.gain.end(), 1.0f);
+                c.learned = false;
+                c.frames = 0;
+            }
+
+            filled = size - hop;
+            outPos = 0;
+        }
+
+        double latencySeconds() const override { return (size - 1) / sr; }
+
+        void process (juce::AudioBuffer<float>& buf, int start, int n, const float* p, const ProcessContext&) override
+        {
+            juce::ScopedNoDenormals noDenormals;
+            auto floorGain = juce::Decibels::decibelsToGain (-p[reduction]);
+            auto overSubtract = 1.5f + 0.06f * p[sensitivity];
+            auto numCh = channelsOf (buf);
+
+            for (int i = 0; i < n; ++i)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    chans[(size_t) ch].in[(size_t) filled] = buf.getSample (juce::jmin (ch, numCh - 1), start + i);
+
+                if (++filled == size)
+                {
+                    for (int ch = 0; ch < numCh; ++ch)
+                        processFrame (chans[(size_t) ch], floorGain, overSubtract);
+
+                    filled = size - hop;
+                    outPos = 0;
+                }
+
+                for (int ch = 0; ch < numCh; ++ch)
+                    buf.setSample (ch, start + i, chans[(size_t) ch].out[(size_t) outPos]);
+
+                ++outPos;
+            }
+        }
+
+    private:
+        struct Channel
+        {
+            std::vector<float> in, acc, out, power, slow, noise, gain;
+            bool learned = false;
+            int frames = 0;
+        };
+
+        void processFrame (Channel& c, float floorGain, float overSubtract)
+        {
+            for (int i = 0; i < size; ++i)
+                frame[(size_t) i] = c.in[(size_t) i] * window[(size_t) i];
+
+            std::fill (frame.begin() + size, frame.end(), 0.0f);
+            fft->performRealOnlyForwardTransform (frame.data());
+
+            for (int k = 0; k < bins; ++k)
+            {
+                auto re = frame[(size_t) (2 * k)], im = frame[(size_t) (2 * k + 1)];
+                auto pw = re * re + im * im;
+                auto& smooth = c.power[(size_t) k];
+                smooth = c.learned ? 0.7f * smooth + 0.3f * pw : pw;
+
+                // The floor follows a much steadier copy of the level (about 0.2 s), so it lands near
+                // the noise's average rather than on its lowest dips.
+                auto& steady = c.slow[(size_t) k];
+                steady = c.learned ? 0.95f * steady + 0.05f * pw : pw;
+
+                // For the first moments the floor simply follows; after that it tracks the quietest level.
+                auto& nf = c.noise[(size_t) k];
+                nf = c.frames < warmUpFrames || steady < nf ? steady : nf * risePerHop;
+
+                raw[(size_t) k] = smooth > 1.0e-20f ? juce::jlimit (floorGain, 1.0f, 1.0f - overSubtract * nf / smooth) : floorGain;
+            }
+
+            c.learned = true;
+            c.frames = juce::jmin (c.frames + 1, warmUpFrames);
+
+            for (int k = 0; k < bins; ++k)
+            {
+                // Average with the neighbours, then open quickly and close gently.
+                auto g = (raw[(size_t) juce::jmax (0, k - 1)] + 2.0f * raw[(size_t) k] + raw[(size_t) juce::jmin (bins - 1, k + 1)]) * 0.25f;
+                auto& held = c.gain[(size_t) k];
+                held = g > held ? 0.3f * held + 0.7f * g : 0.75f * held + 0.25f * g;
+                frame[(size_t) (2 * k)] *= held;
+                frame[(size_t) (2 * k + 1)] *= held;
+
+                // The inverse transform reads the mirrored (negative-frequency) half as well.
+                if (k > 0 && k < bins - 1)
+                {
+                    frame[(size_t) (2 * (size - k))] *= held;
+                    frame[(size_t) (2 * (size - k) + 1)] *= held;
+                }
+            }
+
+            fft->performRealOnlyInverseTransform (frame.data());
+
+            for (int i = 0; i < size; ++i)
+                c.acc[(size_t) i] += frame[(size_t) i] * window[(size_t) i] * 0.5f;
+
+            std::copy (c.acc.begin(), c.acc.begin() + hop, c.out.begin());
+            std::copy (c.acc.begin() + hop, c.acc.end(), c.acc.begin());
+            std::fill (c.acc.end() - hop, c.acc.end(), 0.0f);
+            std::copy (c.in.begin() + hop, c.in.end(), c.in.begin());
+        }
+
+        double sr = 48000.0;
+        int order = 11, size = 2048, hop = 512, bins = 1025, filled = 0, outPos = 0;
+        float risePerHop = 1.0f;
+        int warmUpFrames = 40;
+        std::unique_ptr<juce::dsp::FFT> fft;
+        std::vector<float> window, frame, raw;
+        std::array<Channel, 2> chans;
+    };
+
     struct PitchProcessor : Processor
     {
         enum { semitones, cents, mix };
@@ -1081,6 +1248,7 @@ std::function<std::unique_ptr<Processor>()> makeMoreProcessor (const juce::Strin
     if (id == "distortion")  return factory<DistortionProcessor>();
     if (id == "bitcrusher")  return factory<BitcrusherProcessor>();
     if (id == "pitch")       return factory<PitchProcessor>();
+    if (id == "denoise")     return factory<NoiseReductionProcessor>();
     return {};
 }
 }

@@ -38,10 +38,10 @@ Milestones 1 to 4 are in place.
 
 **Mixing and effects**
 - Mixer with a strip per track, Reverb and Delay send buses and their return strips, and the master. New songs get a master limiter.
-- 29 built-in effects with 65 ready-made presets, in six groups:
+- 30 built-in effects with 68 ready-made presets, in six groups:
   - Space: Reverb, Convolution Reverb (room, hall, plate, spring), Delay, Ping-Pong Delay, Tape Echo
   - Tone: EQ, Tilt EQ, Filter with sweep, Auto-Wah
-  - Dynamics: Compressor, Limiter, Noise Gate, De-esser, Transient Shaper, Multiband Compressor
+  - Dynamics: Compressor, Limiter, Noise Gate, Noise Reduction, De-esser, Transient Shaper, Multiband Compressor
   - Modulation: Chorus, Flanger, Phaser, Tremolo, Vibrato, Rotary Speaker, Stereo Widener
   - Drive & Amp: Overdrive, Amp + Cab, Tape, Distortion / Fuzz, Bitcrusher
   - Pitch & Utility: Pitch Shifter, Utility
