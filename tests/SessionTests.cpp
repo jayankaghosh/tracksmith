@@ -1,0 +1,85 @@
+#include "TestHelpers.h"
+#include "core/Session.h"
+
+namespace te = tracktion;
+
+namespace ts
+{
+struct SessionTests : juce::UnitTest
+{
+    SessionTests() : juce::UnitTest ("Session", "Tracksmith") {}
+
+    static ProjectFolder newFolder()
+    {
+        ProjectFolder f;
+        ProjectFolder::create (test::tempDir(), "Song", f);
+        return f;
+    }
+
+    void runTest() override
+    {
+        auto& engine = test::engine();
+
+        beginTest ("new session is empty");
+        {
+            auto s = Session::open (engine, newFolder());
+            expect (s != nullptr);
+            expectEquals (s->numTracks(), 0);
+        }
+
+        beginTest ("tracks persist");
+        {
+            auto folder = newFolder();
+            {
+                auto s = Session::open (engine, folder);
+                expect (s->addTrack ("Guitar") != nullptr);
+                expect (s->save());
+            }
+            auto s = Session::open (engine, folder);
+            expectEquals (s->numTracks(), 1);
+            expectEquals (s->track (0)->getName(), juce::String ("Guitar"));
+        }
+
+        beginTest ("import copies into Audio");
+        {
+            auto src = test::writeSineWav (test::tempDir().getChildFile ("sine.wav"), 2.0, 440.0, 48000.0);
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            auto* clip = s->importAudio (0, src, te::TimePosition());
+            expect (clip != nullptr);
+            expectEquals (s->folder().audioDir().getNumberOfChildFiles (juce::File::findFiles), 1);
+            expectWithinAbsoluteError (clip->getPosition().getLength().inSeconds(), 2.0, 0.001);
+            expect (clip->getOriginalFile().isAChildOf (s->folder().audioDir()), clip->getOriginalFile().getFullPathName() + " vs " + s->folder().audioDir().getFullPathName());
+        }
+
+        beginTest ("clip audio is found again after reopening");
+        {
+            auto folder = newFolder();
+            auto src = test::writeSineWav (test::tempDir().getChildFile ("riff.wav"), 1.0, 330.0, 48000.0);
+            {
+                auto s = Session::open (engine, folder);
+                s->addTrack ("Guitar");
+                s->importAudio (0, src, te::TimePosition());
+                s->save();
+            }
+            auto s = Session::open (engine, folder);
+            auto clips = s->track (0)->getClips();
+            expectEquals (clips.size(), 1);
+            if (auto* wc = dynamic_cast<te::WaveAudioClip*> (clips.getFirst()))
+                expect (wc->getOriginalFile() == folder.audioDir().getChildFile ("riff.wav"),
+                        wc->getOriginalFile().getFullPathName());
+        }
+
+        beginTest ("import of a file already in Audio does not copy");
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            auto src = test::writeSineWav (s->folder().audioDir().getChildFile ("take.wav"), 1.0, 220.0, 48000.0);
+            expect (s->importAudio (0, src, te::TimePosition()) != nullptr);
+            expectEquals (s->folder().audioDir().getNumberOfChildFiles (juce::File::findFiles), 1);
+        }
+    }
+};
+
+static SessionTests sessionTests;
+}

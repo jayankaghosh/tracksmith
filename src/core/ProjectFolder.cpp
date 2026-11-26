@@ -1,0 +1,49 @@
+#include "ProjectFolder.h"
+
+namespace ts
+{
+juce::String ProjectFolder::sanitiseName (const juce::String& name)
+{
+    auto cleaned = name.replaceCharacters ("/\\:*?\"<>|", "---------")
+                       .removeCharacters ("\r\n\t")
+                       .trim();
+
+    while (cleaned.startsWithChar ('.'))
+        cleaned = cleaned.substring (1).trimStart();
+
+    return cleaned.isEmpty() ? juce::String ("Untitled") : cleaned;
+}
+
+juce::Result ProjectFolder::create (const juce::File& parentDir, const juce::String& name, ProjectFolder& out)
+{
+    auto root = parentDir.getChildFile (sanitiseName (name) + folderExtension);
+
+    if (root.exists())
+        return juce::Result::fail ("A song called \"" + root.getFileNameWithoutExtension() + "\" already exists.");
+
+    if (auto r = root.createDirectory(); r.failed())
+        return r;
+
+    ProjectFolder f { root };
+
+    if (auto r = f.audioDir().createDirectory(); r.failed())
+        return r;
+
+    out = f;
+    return juce::Result::ok();
+}
+
+juce::Result ProjectFolder::open (const juce::File& root, ProjectFolder& out)
+{
+    if (! root.isDirectory() || ! root.getFileName().endsWithIgnoreCase (folderExtension))
+        return juce::Result::fail (root.getFullPathName() + " is not a Tracksmith song folder.");
+
+    ProjectFolder f { root };
+
+    if (auto r = f.audioDir().createDirectory(); r.failed())
+        return r;
+
+    out = f;
+    return juce::Result::ok();
+}
+}

@@ -1,4 +1,5 @@
 #include <JuceHeader.h>
+#include "core/EngineSetup.h"
 
 namespace te = tracktion;
 
@@ -13,7 +14,7 @@ public:
 
     void initialise (const juce::String&) override
     {
-        engine = std::make_unique<te::Engine> ("Tracksmith");
+        engine = createEngine ("Tracksmith");
         window = std::make_unique<MainWindow> (getApplicationName());
     }
 

@@ -18,6 +18,8 @@ add_subdirectory(libs/tracktion_engine/modules)
 
 # Sources shared by the app and the tests
 set(TS_CORE_SOURCES
+    src/core/ProjectFolder.cpp
+    src/core/Session.cpp
 )
 
 set(TS_UI_SOURCES

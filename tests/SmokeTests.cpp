@@ -1,4 +1,4 @@
-#include <JuceHeader.h>
+#include "TestHelpers.h"
 
 namespace te = tracktion;
 
@@ -11,7 +11,7 @@ struct SmokeTests : juce::UnitTest
     void runTest() override
     {
         beginTest ("Engine starts");
-        te::Engine engine { "TracksmithTests" };
+        auto& engine = test::engine();
         expect (engine.getDeviceManager().getNumWaveOutDevices() >= 0);
     }
 };

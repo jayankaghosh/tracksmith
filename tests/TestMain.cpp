@@ -1,4 +1,4 @@
-#include <JuceHeader.h>
+#include "TestHelpers.h"
 
 int main (int argc, char** argv)
 {
@@ -11,6 +11,8 @@ int main (int argc, char** argv)
         runner.runTestsInCategory (argv[1]);
     else
         runner.runTestsInCategory ("Tracksmith");
+
+    ts::test::engineHolder().reset();
 
     int failures = 0;
 
