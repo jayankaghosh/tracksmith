@@ -26,6 +26,11 @@ set(TS_CORE_SOURCES
     src/core/PitchDetector.cpp
     src/core/InputTap.cpp
     src/core/LatencyProbe.cpp
+    src/effects/Effect.cpp
+    src/effects/Registry.cpp
+    src/effects/CoreEffects.cpp
+    src/effects/MoreEffects.cpp
+    src/effects/Processors.cpp
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
     src/core/Recovery.cpp

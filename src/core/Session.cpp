@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "WavRepair.h"
+#include "effects/Effect.h"
 
 namespace ts
 {
@@ -63,6 +64,7 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     watchedState.addListener (this);
     setLiveMonitoring (false); // the app turns it on if the user asked to hear themselves
     setRecordingOffsetMs (recordingOffsetMs());  // inputs may be new since it was set
+    updateEffectTempo();
     editPtr->engine.getDeviceManager().addChangeListener (this);
     editPtr->getTransport().addListener (this);
     editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&deviceStopGuard);
@@ -293,6 +295,7 @@ bool Session::setTempo (double bpm)
     for (auto& [clip, pos] : positions)
         clip->setPosition (pos);
 
+    updateEffectTempo();
     return true;
 }
 
@@ -575,6 +578,163 @@ te::TimeDuration Session::gridStepNow() const
 {
     auto& ts = editPtr->tempoSequence;
     return gridStep (grid, ts.getBpmAt (position()), ts.getTimeSigAt (position()).numerator.get());
+}
+
+//==============================================================================
+te::PluginList* Session::chainFor (int trackIndex) const
+{
+    if (trackIndex < 0)
+        return &editPtr->getMasterPluginList();
+
+    if (auto* t = track (trackIndex))
+        return &t->pluginList;
+
+    return nullptr;
+}
+
+bool Session::isUserEffect (te::Plugin* p)
+{
+    // Everything except the engine's own volume, meter and send/return plumbing.
+    return p != nullptr
+        && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr
+        && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
+        && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr
+        && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr;
+}
+
+juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
+{
+    juce::Array<te::Plugin*> out;
+
+    if (auto* list = chainFor (trackIndex))
+        for (auto* p : *list)
+            if (isUserEffect (p))
+                out.add (p);
+
+    return out;
+}
+
+te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, int position)
+{
+    auto* list = chainFor (trackIndex);
+
+    if (list == nullptr || effects::find (effectId) == nullptr || ! beginEdit ("Add effect"))
+        return nullptr;
+
+    auto plugin = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {});
+
+    if (plugin == nullptr)
+        return nullptr;
+
+    // User effects go before the engine's volume/pan and meter, so the fader and meter see their output.
+    auto existing = effectsOn (trackIndex);
+    int index = list->size();
+
+    for (int i = 0; i < list->size(); ++i)
+        if (! isUserEffect ((*list)[i]))
+        {
+            index = i;
+            break;
+        }
+
+    if (juce::isPositiveAndBelow (position, existing.size()))
+        index = list->indexOf (existing[position]);
+    else if (! existing.isEmpty())
+        index = juce::jmin (index, list->indexOf (existing.getLast()) + 1);
+
+    list->insertPlugin (plugin, index, nullptr);
+
+    if (auto* fx = dynamic_cast<Effect*> (plugin.get()))
+        fx->setBpm (editPtr->tempoSequence.getBpmAt ({}));
+
+    return plugin.get();
+}
+
+bool Session::removeEffect (te::Plugin& plugin)
+{
+    if (! isUserEffect (&plugin) || ! beginEdit ("Remove effect"))
+        return false;
+
+    plugin.deleteFromParent();
+    return true;
+}
+
+bool Session::moveEffect (te::Plugin& plugin, int newPosition)
+{
+    auto* list = plugin.getOwnerList();
+
+    if (list == nullptr || ! isUserEffect (&plugin) || ! beginEdit ("Move effect"))
+        return false;
+
+    juce::Array<te::Plugin*> chain;
+
+    for (auto* p : *list)
+        if (isUserEffect (p))
+            chain.add (p);
+
+    newPosition = juce::jlimit (0, chain.size() - 1, newPosition);
+
+    if (chain.indexOf (&plugin) == newPosition)
+        return true;
+
+    te::Plugin::Ptr keep (&plugin);
+    auto state = plugin.state;
+    auto parent = state.getParent();
+    chain.removeFirstMatchingValue (&plugin);
+    auto targetIndex = newPosition < chain.size() ? parent.indexOf (chain[newPosition]->state)
+                                                  : parent.indexOf (chain.getLast()->state) + 1;
+    parent.moveChild (parent.indexOf (state), targetIndex > parent.indexOf (state) ? targetIndex - 1 : targetIndex,
+                      &editPtr->getUndoManager());
+    return true;
+}
+
+bool Session::setEffectBypassed (te::Plugin& plugin, bool bypassed)
+{
+    if (! beginEdit (bypassed ? "Bypass effect" : "Enable effect"))
+        return false;
+
+    plugin.setEnabled (! bypassed);
+    return true;
+}
+
+bool Session::applyPreset (te::Plugin& plugin, const juce::String& presetName)
+{
+    auto* fx = dynamic_cast<Effect*> (&plugin);
+
+    if (fx == nullptr)
+        return false;
+
+    for (auto& preset : fx->info().presets)
+    {
+        if (preset.name != presetName)
+            continue;
+
+        if (! beginEdit ("Preset"))
+            return false;
+
+        // Start from the defaults so presets don't inherit earlier tweaks.
+        for (auto& spec : fx->info().params)
+            if (auto param = plugin.getAutomatableParameterByID (spec.id))
+                param->setParameter (spec.def, juce::sendNotification);
+
+        for (auto& [id, value] : preset.values)
+            if (auto param = plugin.getAutomatableParameterByID (id))
+                param->setParameter (value, juce::sendNotification);
+
+        fx->setPresetName (presetName, &editPtr->getUndoManager());
+        return true;
+    }
+
+    return false;
+}
+
+void Session::updateEffectTempo()
+{
+    auto bpm = editPtr->tempoSequence.getBpmAt ({});
+
+    for (auto* p : te::getAllPlugins (*editPtr, false))
+        if (auto* fx = dynamic_cast<Effect*> (p))
+            fx->setBpm (bpm);
 }
 
 te::LevelMeterPlugin* Session::masterMeter()

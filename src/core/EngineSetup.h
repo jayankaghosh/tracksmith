@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "effects/Registry.h"
 
 namespace ts
 {
@@ -56,7 +57,9 @@ struct TracksmithUIBehaviour : te::UIBehaviour
 /** Creates the one engine the app (or the test runner) uses. */
 inline std::unique_ptr<te::Engine> createEngine (const juce::String& name)
 {
-    return std::make_unique<te::Engine> (name, std::make_unique<TracksmithUIBehaviour>(),
-                                        std::make_unique<TracksmithBehaviour>());
+    auto engine = std::make_unique<te::Engine> (name, std::make_unique<TracksmithUIBehaviour>(),
+                                                std::make_unique<TracksmithBehaviour>());
+    effects::registerAll (*engine);
+    return engine;
 }
 }

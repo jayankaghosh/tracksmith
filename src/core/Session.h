@@ -139,6 +139,19 @@ public:
     /** Moves a clip by an exact amount (one undo step), never before 0. */
     bool moveClipBy (te::Clip&, te::TimeDuration delta);
 
+    //==============================================================================
+    // Effect chains. trackIndex -1 means the master. Each change is one undo step and is
+    // refused while recording (changing the audio graph mid-take must not end it).
+
+    /** Adds an effect (at position, or at the end of the chain); returns nullptr if it can't. */
+    te::Plugin* addEffect (int trackIndex, const juce::String& effectId, int position = -1);
+    bool removeEffect (te::Plugin&);
+    bool moveEffect (te::Plugin&, int newPosition);
+    bool setEffectBypassed (te::Plugin&, bool bypassed);
+    bool applyPreset (te::Plugin&, const juce::String& presetName);
+    /** The user's effects on a track (or the master), in order. */
+    juce::Array<te::Plugin*> effectsOn (int trackIndex) const;
+
     /** The level meter on the song's master output (added once, then saved with the song). */
     te::LevelMeterPlugin* masterMeter();
 
@@ -207,6 +220,9 @@ private:
     bool beginEdit (const juce::String& name);
     int indexOf (const te::Track*) const;
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
+    te::PluginList* chainFor (int trackIndex) const;
+    static bool isUserEffect (te::Plugin*);
+    void updateEffectTempo();
     void stopTransport();
     void stopRecordingBecause (const juce::String& reason);
     void checkRecordingHealth();
