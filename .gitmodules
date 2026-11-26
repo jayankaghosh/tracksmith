@@ -7,3 +7,9 @@
 [submodule "libs/signalsmith-linear"]
 	path = libs/signalsmith-linear
 	url = https://github.com/Signalsmith-Audio/linear.git
+[submodule "libs/libebur128"]
+	path = libs/libebur128
+	url = https://github.com/jiixyj/libebur128.git
+[submodule "libs/lame"]
+	path = libs/lame
+	url = https://github.com/rbrito/lame.git

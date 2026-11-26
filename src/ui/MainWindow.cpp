@@ -2,6 +2,7 @@
 #include "AudioSettingsPanel.h"
 #include "TunerView.h"
 #include "CalibrationDialog.h"
+#include "ExportDialog.h"
 #include "Theme.h"
 #include "core/Permissions.h"
 #include "core/Recovery.h"
@@ -341,6 +342,27 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
 
         showBottomTab (true);
     }
+    else if (! key.startsWith ("chain:"))
+    {
+        banner.show ("That chain is full. Remove an effect to make room.");
+    }
+}
+
+void MainComponent::showExport()
+{
+    if (session == nullptr || session->isRecording())
+        return;
+
+    if (session->isPlaying())
+        session->stop();
+
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new ExportDialog (*session));
+    o.dialogTitle = "Export";
+    o.dialogBackgroundColour = colours::panel;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.launchAsync();
 }
 
 void MainComponent::showCalibration()
@@ -603,7 +625,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (! recording); break;
         case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
-        case commands::addTrack:
+        case commands::addTrack: case commands::exportSong:
             info.setActive (hasSong && ! recording); break;
         case commands::deleteSelection:
             info.setActive (hasSong && ! recording && selection.hasTrack()); break;
@@ -678,6 +700,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::togglePlay:       session->togglePlay(); break;
         case commands::record:           record(); break;
         case commands::toStart:          session->setPosition ({}); arrange->revealPlayhead(); break;
+        case commands::exportSong:       showExport(); break;
         case commands::toEnd:            session->setPosition (te::TimePosition() + session->length()); arrange->revealPlayhead(); break;
         case commands::zoomIn:           arrange->zoom (1.5); break;
         case commands::zoomOut:          arrange->zoom (1.0 / 1.5); break;
@@ -810,7 +833,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         m.addSeparator();
         for (auto id : { commands::save, commands::revealSong }) add (id);
         m.addSeparator();
-        add (commands::importAudio);
+        for (auto id : { commands::importAudio, commands::exportSong }) add (id);
         return m;
     }
 

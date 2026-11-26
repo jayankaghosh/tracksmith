@@ -21,7 +21,7 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 
 ## Status
 
-Milestones 1, 2 and 3 are in place.
+Milestones 1 to 4 are in place.
 
 **Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
@@ -50,6 +50,12 @@ Milestones 1, 2 and 3 are in place.
 - Low-latency mode: while recording, effects that would delay what you hear are paused and come back when you stop.
 - Pitch shifting uses Signalsmith Stretch (MIT).
 
+**Export**
+- File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).
+- Presets: For video and Instagram, To send to people, Master, Lossless.
+- Loudness normalising to -14 LUFS with true peaks under -1 dB (EBU R128 / ITU-R BS.1770 via libebur128); a live LUFS readout in the top bar.
+- MP3 encoding uses LAME (LGPL).
+
 **Shortcuts**
 
 | Key | Action | Key | Action |
@@ -65,11 +71,12 @@ Milestones 1, 2 and 3 are in place.
 | G | Snap on/off | Shift+M | Add marker |
 | Cmd+Z / Cmd+Shift+Z | Undo / redo | Cmd+T | Add track |
 | Cmd+I | Import audio | Cmd+= / Cmd+- | Zoom |
+| Cmd+E | Export | | |
 | Cmd+, | Audio settings | Cmd+N / Cmd+O / Cmd+S | New / open / save |
 
 Playback pauses by itself after the last recording.
 
-Next milestones: VST3/AU plugins, drum generator, export (with loudness for Instagram and streaming), automation and packaging.
+Next milestones: a refreshed interface, the drum generator, VST3/AU plugins, automation and packaging.
 
 To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`.
 
@@ -77,4 +84,4 @@ To check the interface without launching the app: `./build/TracksmithSnapshot_ar
 
 ## Licence
 
-GPLv3. See `LICENSE`. Built on JUCE, Tracktion Engine and Signalsmith Stretch.
+GPLv3. See `LICENSE`. Built on JUCE, Tracktion Engine, Signalsmith Stretch, libebur128 and LAME.

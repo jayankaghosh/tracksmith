@@ -53,8 +53,14 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
         return {};
 
     if (isNew)
+    {
         if (auto lim = edit->getPluginCache().createNewPlugin (effects::pluginTypeFor ("limiter"), {}))
             edit->getMasterPluginList().insertPlugin (lim, 0, nullptr);
+
+        // The limiter already keeps peaks under -1 dB; Tracktion's -3 dB master default would only waste headroom.
+        if (auto vol = edit->getMasterVolumePlugin())
+            vol->setVolumeDb (0.0f);
+    }
 
     edit->resetChangedStatus();
 
@@ -66,6 +72,7 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
 {
     // Every song has its Reverb and Delay buses; adding them while loading isn't a user change.
     ensureSendBuses();
+    ensureLoudnessMeter();
     editPtr->getUndoManager().clearUndoHistory();
 
     // Tracktion tidies the state up while loading; only changes after that count.
@@ -714,7 +721,8 @@ bool Session::isUserEffect (te::Plugin* p)
         && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr
         && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
         && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr
-        && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr;
+        && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr
+        && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr;
 }
 
 juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
@@ -733,7 +741,15 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
 {
     auto* list = chainFor (trackIndex);
 
-    if (list == nullptr || effects::find (effectId) == nullptr || ! beginEdit ("Add effect"))
+    if (list == nullptr || effects::find (effectId) == nullptr)
+        return nullptr;
+
+    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
+
+    if (list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack))
+        return nullptr;   // the chain is full
+
+    if (! beginEdit ("Add effect"))
         return nullptr;
 
     auto plugin = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {});
@@ -758,6 +774,10 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
         index = juce::jmin (index, list->indexOf (existing.getLast()) + 1);
 
     list->insertPlugin (plugin, index, nullptr);
+
+    // Tracktion turns plugins away when a chain is full.
+    if (! list->contains (plugin.get()))
+        return nullptr;
 
     if (auto* fx = dynamic_cast<Effect*> (plugin.get()))
         fx->setBpm (editPtr->tempoSequence.getBpmAt ({}));
@@ -887,6 +907,46 @@ void Session::updateEffectTempo()
             fx->setBpm (bpm);
 }
 
+LoudnessMeterPlugin* Session::loudnessMeter() const
+{
+    for (auto* p : editPtr->getMasterPluginList())
+        if (auto* m = dynamic_cast<LoudnessMeterPlugin*> (p))
+            return m;
+
+    return nullptr;
+}
+
+void Session::ensureLoudnessMeter()
+{
+    if (loudnessMeter() == nullptr)
+        editPtr->getMasterPluginList().insertPlugin (editPtr->getPluginCache().createNewPlugin (LoudnessMeterPlugin::xmlTypeName, {}), -1, nullptr);
+}
+
+LiveLoudness Session::loudness()
+{
+    LiveLoudness l;
+
+    if (auto* m = loudnessMeter())
+        l = m->collect();
+
+    // The meter sits before the master fader in Tracktion's graph; add the fader so it reads what you hear.
+    if (auto vol = editPtr->getMasterVolumePlugin())
+    {
+        auto db = (double) vol->getVolumeDb();
+        l.momentary += db;
+        l.shortTerm += db;
+        l.integrated += db;
+    }
+
+    return l;
+}
+
+void Session::resetLoudness()
+{
+    if (auto* m = loudnessMeter())
+        m->resetIntegrated();
+}
+
 te::LevelMeterPlugin* Session::masterMeter()
 {
     auto& list = editPtr->getMasterPluginList();
@@ -967,6 +1027,9 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 //==============================================================================
 void Session::play()
 {
+    if (! editPtr->getTransport().isPlaying())
+        resetLoudness();   // integrated loudness covers this play-through
+
     editPtr->getTransport().play (false);
     startTimerHz (20);
 }
@@ -1050,6 +1113,48 @@ bool Session::renderTo (const juce::File& wavFile, double sampleRate, te::TimeDu
 
     wavFile.deleteFile();
     return te::Renderer::renderToFile ("Render", params) != juce::File();
+}
+
+bool Session::renderRange (te::TimeRange range, double sampleRate, juce::AudioBuffer<float>& out,
+                           const juce::Array<te::Track*>* tracks, bool masterPlugins)
+{
+    if (range.getLength() <= te::TimeDuration() || sampleRate <= 0.0)
+        return false;
+
+    auto temp = juce::File::createTempFile (".wav");
+    te::Renderer::Parameters params (*editPtr);
+    params.destFile = temp;
+    params.audioFormat = editPtr->engine.getAudioFileFormatManager().getWavFormat();
+    params.bitDepth = 32;
+    params.sampleRateForAudio = sampleRate;
+    params.time = range;
+    params.tracksToDo = te::toBitSet (tracks != nullptr ? *tracks : te::getAllTracks (*editPtr));
+    params.usePlugins = true;
+    params.useMasterPlugins = masterPlugins;
+    params.checkNodesForAudio = false;   // a track with nothing on it renders as silence, not an error
+
+    auto rendered = te::Renderer::renderToFile ("Export", params);
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (rendered != juce::File() ? formats.createReaderFor (temp) : nullptr);
+    auto ok = reader != nullptr;
+
+    if (ok)
+    {
+        auto wanted = (int) std::lround (range.getLength().inSeconds() * sampleRate);
+        out.setSize (2, wanted);
+        out.clear();
+        auto n = (int) juce::jmin ((juce::int64) wanted, reader->lengthInSamples);
+        reader->read (&out, 0, n, 0, true, reader->numChannels > 1);
+
+        if (reader->numChannels == 1)
+            out.copyFrom (1, 0, out, 0, 0, n);
+    }
+
+    reader.reset();
+    temp.deleteFile();
+    return ok;
 }
 
 //==============================================================================

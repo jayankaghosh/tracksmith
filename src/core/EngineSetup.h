@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "effects/Registry.h"
+#include "core/LoudnessMeter.h"
 
 namespace ts
 {
@@ -23,6 +24,15 @@ struct TracksmithBehaviour : te::EngineBehaviour
     }
 
     bool autoInitialiseDeviceManager() override { return openAudioDevice; }
+
+    /** Room for real chains: Tracktion's defaults allow only 4 plugins on the master. */
+    te::EditLimits getEditLimits() override
+    {
+        te::EditLimits limits;
+        limits.maxPluginsOnTrack = 32;
+        limits.maxNumMasterPlugins = 24;
+        return limits;
+    }
 
     /** Every input channel is its own mono input (a guitar on input 2 records on its own),
         outputs stay in stereo pairs. */
@@ -66,6 +76,7 @@ inline std::unique_ptr<te::Engine> createEngine (const juce::String& name, bool 
     auto engine = std::make_unique<te::Engine> (name, std::make_unique<TracksmithUIBehaviour>(),
                                                 std::make_unique<TracksmithBehaviour> (openAudioDevice));
     effects::registerAll (*engine);
+    engine->getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
     return engine;
 }
 }

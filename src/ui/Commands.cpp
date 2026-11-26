@@ -6,7 +6,7 @@ juce::Array<juce::CommandID> all()
 {
     juce::Array<juce::CommandID> ids;
 
-    for (int i = newSong; i <= lowLatency; ++i)
+    for (int i = newSong; i <= exportSong; ++i)
         ids.add (i);
 
     return ids;
@@ -66,6 +66,7 @@ void describe (juce::CommandID id, juce::ApplicationCommandInfo& info)
         case zoomIn:           set ("Zoom In", "View", { KP ('=', cmd, 0) }); break;
         case zoomOut:          set ("Zoom Out", "View", { KP ('-', cmd, 0) }); break;
 
+        case exportSong:       set ("Export...", "File", { KP ('e', cmd, 0) }); break;
         case audioSettings:    set ("Audio Settings...", "Audio", { KP (',', cmd, 0) }); break;
         case measureLatency:   set ("Measure Latency...", "Audio"); break;
         default: break;

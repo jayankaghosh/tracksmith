@@ -4,6 +4,7 @@
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
 #include "ui/MainWindow.h"
+#include "ui/ExportDialog.h"
 #include "ui/Theme.h"
 
 int main (int argc, char** argv)
@@ -29,7 +30,7 @@ int main (int argc, char** argv)
     properties.setStorageParameters (options);
     properties.getUserSettings()->setValue ("lastSong", juce::File (argv[1]).getFullPathName());
 
-    auto engine = ts::createEngine ("TracksmithSnapshot");
+    auto engine = ts::createEngine ("TracksmithSnapshot", false); // never the real interface (microphone permission)
     int width = argc > 4 ? juce::String (argv[3]).getIntValue() : 1280;
     int height = argc > 4 ? juce::String (argv[4]).getIntValue() : 800;
 
@@ -44,7 +45,16 @@ int main (int argc, char** argv)
         for (int i = 0; i < 30; ++i)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
 
-        auto image = content->createComponentSnapshot (content->getLocalBounds(), true, 2.0f);
+        juce::Component* shot = content.get();
+        std::unique_ptr<ts::ExportDialog> exportDialog;
+
+        if (juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_EXPORT", {}).isNotEmpty() && content->currentSession() != nullptr)
+        {
+            exportDialog = std::make_unique<ts::ExportDialog> (*content->currentSession());
+            shot = exportDialog.get();
+        }
+
+        auto image = shot->createComponentSnapshot (shot->getLocalBounds(), true, 2.0f);
         juce::File out (argv[2]);
         out.deleteFile();
         juce::FileOutputStream stream (out);
