@@ -39,21 +39,6 @@ namespace
         return (float) (2.0 * (x - std::floor (x)) - 1.0);
     }
 
-    float drums (double t)
-    {
-        auto inBeat = std::fmod (t, beat), inEighth = std::fmod (t, beat * 0.5);
-        auto beatIndex = (int) (t / beat) % 4;
-        float s = 0.0f;
-
-        if (beatIndex == 0 || beatIndex == 2)    // kick
-            s += 0.9f * (float) (std::exp (-inBeat * 18.0) * std::sin (2.0 * juce::MathConstants<double>::pi * (50.0 + 90.0 * std::exp (-inBeat * 30.0)) * inBeat));
-        else                                      // snare
-            s += 0.55f * (float) std::exp (-inBeat * 22.0) * noise (t);
-
-        s += 0.18f * (float) std::exp (-inEighth * 60.0) * noise (t + 1.0); // hats
-        return s;
-    }
-
     float bass (double t)
     {
         static const double notes[] = { 55.0, 55.0, 65.4, 49.0 };
@@ -105,8 +90,7 @@ juce::File buildDemoSong (te::Engine& engine, const juce::File& parentDir)
 
     auto audio = folder.audioDir();
     struct Part { const char* file; double seconds; Voice voice; };
-    const Part parts[] = { { "drums.wav",   bar * 4.0,  drums },
-                           { "bass.wav",    bar * 8.0,  bass },
+    const Part parts[] = { { "bass.wav",    bar * 8.0,  bass },
                            { "guitar.wav",  bar * 12.0, guitar },
                            { "vocal.wav",   bar * 7.5,  singer (220.0, 6.0, 2.0) },
                            { "harmony.wav", bar * 4.0,  singer (277.0, 3.5, 0.5) } };
@@ -125,7 +109,7 @@ juce::File buildDemoSong (te::Engine& engine, const juce::File& parentDir)
     const int colourIndex[] = { 3, 2, 0, 1, 4 };
 
     for (int i = 0; i < 5; ++i)
-        if (auto* t = session->addTrack (names[i]))
+        if (auto* t = i == 0 ? session->addDrumTrack (names[i]) : session->addTrack (names[i]))
             t->setColour (colours::trackColour (colourIndex[i]));
 
     auto at = [] (double bars) { return te::TimePosition::fromSeconds (bars * bar); };
@@ -139,10 +123,8 @@ juce::File buildDemoSong (te::Engine& engine, const juce::File& parentDir)
         return (te::Clip*) nullptr;
     };
 
-    place (0, "drums.wav", 0, "Rock groove");
-    place (0, "drums.wav", 4, "Rock groove");
-    place (0, "drums.wav", 8, "Rock groove");
-    place (0, "drums.wav", 12, "Rock groove fill");
+    for (int phrase = 0; phrase < 4; ++phrase)
+        session->addDrumStyle (0, "rock", at (phrase * 4.0), 4);
     place (1, "bass.wav", 0, "Bass take 3");
     place (1, "bass.wav", 8, "Bass take 3");
 

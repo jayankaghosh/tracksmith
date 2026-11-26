@@ -21,7 +21,7 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 
 ## Status
 
-Milestones 1 to 4 are in place.
+Milestones 1 to 5 are in place.
 
 **Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
@@ -50,6 +50,12 @@ Milestones 1 to 4 are in place.
 - Low-latency mode: while recording, effects that would delay what you hear are paused and come back when you stop.
 - Pitch shifting uses Signalsmith Stretch (MIT).
 
+**Drums**
+- Drum tracks play pattern clips on the timeline (track menu > Add drum track, or the Drums tab on the right).
+- Twelve styles, each with a groove, a variation and a fill: Rock, Pop, Funk, Hip-hop, R&B, Reggae, Ballad, Shuffle / Blues, Metal, Bossa nova, House, Lo-fi. Double-click one to add four bars at the playhead (groove, groove, variation, fill), or drag it onto the timeline. Patterns fit the song's time signature and keep their beats when the tempo changes.
+- The Drums tab at the bottom is a step editor: 16 or 32 steps per bar, click or drag to add hits, right-click (or Shift-click) for accent, soft and ghost hits, 1 to 8 bars, swing and humanize. Click a sound's name to hear it. Making a pattern clip longer repeats it.
+- Kits made in code: Classic machine, Electronic, Studio (an acoustic-style kit, also synthesised; no sampled kit is bundled yet); or any folder of WAV/AIFF/FLAC files as a kit (named kick, snare, hat, open hat, tom, crash, ride...), which is how to use real acoustic drum samples. The kit plays through the track's effects and mixer strip and adds no delay.
+
 **Export**
 - File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).
 - Presets: For video and Instagram, To send to people, Master, Lossless.
@@ -76,11 +82,11 @@ Milestones 1 to 4 are in place.
 
 Playback pauses by itself after the last recording.
 
-Next milestones: a refreshed interface, the drum generator, VST3/AU plugins, automation and packaging.
+Next milestones: VST3/AU plugins, automation and packaging.
 
 To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`.
 
-To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png`.
+To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png` (or `--demo` for a generated five-track song).
 
 ## Licence
 

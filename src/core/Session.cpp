@@ -1,4 +1,6 @@
 #include "Session.h"
+#include "drums/DrumKitPlugin.h"
+#include "drums/DrumStyles.h"
 #include "WavRepair.h"
 #include "effects/Effect.h"
 
@@ -141,6 +143,191 @@ juce::String Session::cleanTrackName (const juce::String& name)
     return cleaned.isEmpty() ? juce::String ("Track") : cleaned;
 }
 
+//==============================================================================
+namespace
+{
+    const juce::Identifier drumPatternId ("tracksmithDrumPattern");
+    const juce::Identifier drumSeedId ("tracksmithDrumSeed");
+}
+
+te::AudioTrack* Session::addDrumTrack (const juce::String& name)
+{
+    if (! beginEdit ("Add drum track"))
+        return nullptr;
+
+    auto* t = addTrack (name, false);
+
+    if (t == nullptr)
+        return nullptr;
+
+    if (auto kit = editPtr->getPluginCache().createNewPlugin (DrumKitPlugin::xmlTypeName, {}))
+        t->pluginList.insertPlugin (kit, 0, nullptr);
+
+    return t;
+}
+
+bool Session::isDrumTrack (const te::AudioTrack* t)
+{
+    if (t != nullptr)
+        for (auto* p : t->pluginList)
+            if (dynamic_cast<DrumKitPlugin*> (p) != nullptr)
+                return true;
+
+    return false;
+}
+
+bool Session::isDrumTrack (int trackIndex) const    { return isDrumTrack (track (trackIndex)); }
+
+int Session::trackIndexOf (const te::Clip& c) const
+{
+    return indexOf (c.getTrack());
+}
+
+DrumKitPlugin* Session::drumKit (int trackIndex) const
+{
+    if (auto* t = track (trackIndex))
+        for (auto* p : t->pluginList)
+            if (auto* kit = dynamic_cast<DrumKitPlugin*> (p))
+                return kit;
+
+    return nullptr;
+}
+
+bool Session::setDrumKit (int trackIndex, const juce::String& kitId)
+{
+    auto* kit = drumKit (trackIndex);
+
+    if (kit == nullptr || ! beginEdit ("Change drum kit"))
+        return false;
+
+    kit->setKit (kitId);
+    return true;
+}
+
+te::Clip* Session::addDrumClip (int trackIndex, const DrumPattern& pattern, te::TimePosition start, const juce::String& name)
+{
+    auto* t = track (trackIndex);
+
+    if (! isDrumTrack (t) || ! beginEdit ("Add drum pattern"))
+        return nullptr;
+
+    auto& tempo = editPtr->tempoSequence;
+    auto end = tempo.toTime (tempo.toBeats (start) + te::BeatDuration::fromBeats (pattern.lengthBeats()));
+    auto clip = t->insertMIDIClip (name, { start, end }, nullptr);
+
+    if (clip == nullptr)
+        return nullptr;
+
+    clip->state.setProperty (drumPatternId, pattern.toString(), &editPtr->getUndoManager());
+    // The humanize seed lives on the clip, so copies and split halves keep the same feel.
+    clip->state.setProperty (drumSeedId, juce::Random::getSystemRandom().nextInt (0x7fffffff), &editPtr->getUndoManager());
+    writeDrumNotes (*clip);
+    return clip.get();
+}
+
+te::Clip* Session::addDrumStyle (int trackIndex, const juce::String& styleId, te::TimePosition start, int bars)
+{
+    auto* style = findDrumStyle (styleId);
+
+    if (style == nullptr)
+        return nullptr;
+
+    auto beatsPerBar = editPtr->tempoSequence.getTimeSigAt (start).numerator.get();
+    return addDrumClip (trackIndex, drumPhrase (*style, bars, beatsPerBar), start, style->name);
+}
+
+te::Clip* Session::addDrumStyleOnNewTrack (const juce::String& styleId, te::TimePosition start, int bars)
+{
+    if (findDrumStyle (styleId) == nullptr || isRecording())
+        return nullptr;
+
+    beginGesture ("Add drums");
+    te::Clip* clip = nullptr;
+
+    if (addDrumTrack() != nullptr)
+        clip = addDrumStyle (numTracks() - 1, styleId, start, bars);
+
+    endGesture();
+    return clip;
+}
+
+te::TimePosition Session::nextFreeBar (int trackIndex, te::TimePosition near) const
+{
+    auto& tempo = editPtr->tempoSequence;
+    auto bar = [&] (te::TimePosition t, bool up)
+    {
+        auto beats = tempo.toBeats (t).inBeats();
+        auto bpb = (double) tempo.getTimeSigAt (t).numerator.get();
+        auto bars = beats / bpb;
+        return tempo.toTime (te::BeatPosition::fromBeats ((up ? std::ceil (bars - 1.0e-6) : std::floor (bars + 1.0e-6)) * bpb));
+    };
+
+    auto start = bar (near, false);
+    auto* t = track (trackIndex);
+
+    // Past any pattern covering this point. Each step moves strictly forward, so this ends.
+    for (int guard = 0; t != nullptr && guard < 100000; ++guard)
+    {
+        te::Clip* covering = nullptr;
+
+        for (auto* c : t->getClips())
+            if (c->getPosition().time.contains (start))
+                covering = c;
+
+        if (covering == nullptr)
+            break;
+
+        auto end = covering->getPosition().getEnd();
+        auto next = juce::jmax (bar (end, true), end);   // a hair past a bar line still counts as that bar
+        start = next > start ? next : end;
+    }
+
+    return start;
+}
+
+bool Session::isDrumClip (const te::Clip& c)
+{
+    return c.state.hasProperty (drumPatternId);
+}
+
+std::optional<DrumPattern> Session::drumPattern (const te::Clip& c) const
+{
+    if (dynamic_cast<const te::MidiClip*> (&c) == nullptr || ! c.state.hasProperty (drumPatternId))
+        return std::nullopt;
+
+    return DrumPattern::fromString (c.state[drumPatternId].toString());
+}
+
+bool Session::setDrumPattern (te::Clip& c, const DrumPattern& pattern)
+{
+    if (! drumPattern (c).has_value() || ! beginEdit ("Edit drum pattern"))
+        return false;
+
+    c.state.setProperty (drumPatternId, pattern.toString(), &editPtr->getUndoManager());
+    writeDrumNotes (c);
+    return true;
+}
+
+void Session::writeDrumNotes (te::Clip& c)
+{
+    auto* mc = dynamic_cast<te::MidiClip*> (&c);
+    auto pattern = drumPattern (c);
+
+    if (mc == nullptr || ! pattern.has_value())
+        return;
+
+    // Notes are in beats from the clip's content start; cover everything up to the clip's end.
+    auto* um = &editPtr->getUndoManager();
+    auto& seq = mc->getSequence();
+    seq.clear (um);
+    auto totalBeats = mc->getContentBeatAtTime (mc->getPosition().getEnd()).inBeats();
+    auto seed = mc->state.hasProperty (drumSeedId) ? (int) mc->state[drumSeedId] : (int) (mc->itemID.getRawID() & 0x7fffffff);
+
+    for (auto& n : pattern->notes (totalBeats, seed))
+        seq.addNote (drumNoteFor (n.voice), te::BeatPosition::fromBeats (n.beat), te::BeatDuration::fromBeats (n.lengthBeats),
+                     n.velocity, 0, um);
+}
+
 te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
 {
     // User tracks go after the last user track, before the hidden return tracks.
@@ -202,6 +389,14 @@ void Session::beginGesture (const juce::String& name)
 
 void Session::endGesture()
 {
+    // Still inside the gesture's undo step.
+    for (auto id : drumsToRewrite)
+        for (auto* t : userTracks())
+            for (auto* c : t->getClips())
+                if (c->itemID == id)
+                    writeDrumNotes (*c);
+
+    drumsToRewrite.clear();
     gestureOpen = false;
 }
 
@@ -210,6 +405,7 @@ void Session::cancelGesture()
     if (gestureOpen)
         editPtr->getUndoManager().undoCurrentTransactionOnly();
 
+    drumsToRewrite.clear();
     gestureOpen = false;
 }
 
@@ -222,7 +418,8 @@ bool Session::moveClip (te::Clip& clip, te::TimePosition newStart, int toTrackIn
 {
     auto* target = track (toTrackIndex);
 
-    if (target == nullptr || ! beginEdit ("Move recording"))
+    // Patterns only play on drum tracks, and recordings don't belong on them.
+    if (target == nullptr || drumPattern (clip).has_value() != isDrumTrack (target) || ! beginEdit ("Move recording"))
         return false;
 
     if (clip.getClipTrack() != target && ! clip.moveTo (*target))
@@ -254,10 +451,28 @@ bool Session::trimClipEnd (te::Clip& clip, te::TimePosition newEnd)
 
     auto pos = clip.getPosition();
     auto latest = pos.getStart() + clip.getMaximumLength() - pos.getOffset();
+
+    if (drumPattern (clip).has_value())
+    {
+        // Patterns repeat to fill any length; keep that to 64 bars.
+        auto& tempo = editPtr->tempoSequence;
+        auto bpb = tempo.getTimeSigAt (pos.getStart()).numerator.get();
+        latest = juce::jmin (latest, tempo.toTime (tempo.toBeats (pos.getStart()) + te::BeatDuration::fromBeats (64.0 * bpb)));
+    }
     auto earliest = pos.getStart() + te::TimeDuration::fromSeconds (minClipSeconds);
     auto end = te::TimePosition::fromSeconds (juce::jlimit (earliest.inSeconds(), latest.inSeconds(), newEnd.inSeconds()));
 
     clip.setEnd (end, true);
+
+    // A longer pattern clip repeats its pattern. While dragging, the notes are written once at the end.
+    if (drumPattern (clip).has_value())
+    {
+        if (gestureOpen)
+            drumsToRewrite.addIfNotAlreadyThere (clip.itemID);
+        else
+            writeDrumNotes (clip);
+    }
+
     return true;
 }
 
@@ -323,11 +538,25 @@ bool Session::setTempo (double bpm)
         return false;
 
     // Recorded audio stays where it was played; Tracktion would otherwise move clips with the bars.
+    // Drum patterns do the opposite: they keep their bars and beats, so they speed up or slow down.
     std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> positions;
+    std::vector<std::pair<te::Clip::Ptr, std::array<double, 3>>> drumBeats;   // start, end, content beat at start
+    auto& tempoSeq = editPtr->tempoSequence;
 
     for (auto* t : te::getAudioTracks (*editPtr))
         for (auto* c : t->getClips())
-            positions.emplace_back (c, c->getPosition());
+        {
+            if (drumPattern (*c).has_value())
+            {
+                auto pos = c->getPosition();
+                drumBeats.push_back ({ c, { tempoSeq.toBeats (pos.getStart()).inBeats(), tempoSeq.toBeats (pos.getEnd()).inBeats(),
+                                            c->getContentBeatAtTime (pos.getStart()).inBeats() } });
+            }
+            else
+            {
+                positions.emplace_back (c, c->getPosition());
+            }
+        }
 
     for (auto* m : editPtr->getMarkerManager().getMarkers())
         positions.emplace_back (m, m->getPosition());
@@ -336,6 +565,14 @@ bool Session::setTempo (double bpm)
 
     for (auto& [clip, pos] : positions)
         clip->setPosition (pos);
+
+    for (auto& [clip, beats] : drumBeats)
+    {
+        auto start = tempoSeq.toTime (te::BeatPosition::fromBeats (beats[0]));
+        auto end = tempoSeq.toTime (te::BeatPosition::fromBeats (beats[1]));
+        auto contentStart = tempoSeq.toTime (te::BeatPosition::fromBeats (beats[0] - beats[2]));
+        clip->setPosition ({ { start, end }, start - contentStart });
+    }
 
     updateEffectTempo();
     return true;
@@ -722,7 +959,8 @@ bool Session::isUserEffect (te::Plugin* p)
         && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
         && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr
         && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr
-        && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr;
+        && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr
+        && dynamic_cast<DrumKitPlugin*> (p) == nullptr;
 }
 
 juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
@@ -772,6 +1010,11 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
         index = list->indexOf (existing[position]);
     else if (! existing.isEmpty())
         index = juce::jmin (index, list->indexOf (existing.getLast()) + 1);
+
+    // On a drum track the kit makes the sound, so effects always come after it.
+    for (int i = 0; i < list->size(); ++i)
+        if (dynamic_cast<DrumKitPlugin*> ((*list)[i]) != nullptr)
+            index = juce::jmax (index, i + 1);
 
     list->insertPlugin (plugin, index, nullptr);
 

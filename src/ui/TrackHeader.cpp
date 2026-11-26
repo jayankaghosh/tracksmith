@@ -1,4 +1,6 @@
 #include "TrackHeader.h"
+#include "DrumPanel.h"
+#include "drums/DrumKitPlugin.h"
 
 namespace ts
 {
@@ -25,6 +27,14 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
 
     deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
     tunerButton.onClick = [this] { if (onTunerRequested) onTunerRequested (index, tunerButton); };
+    addChildComponent (kitChip);
+    kitChip.getProperties().set ("chip", true);
+    kitChip.setColour (juce::TextButton::buttonColourId, colours::raised2);
+    kitChip.setColour (juce::TextButton::textColourOffId, colours::dim);
+    kitChip.setWantsKeyboardFocus (false);
+    kitChip.setTooltip ("This drum track's kit");
+    kitChip.onClick = [this] { drumui::showKitMenu (session, index, kitChip); };
+
     addChildComponent (fxBadge);
     fxBadge.setWantsKeyboardFocus (false);
     fxBadge.setTooltip ("Show this track's effects");
@@ -105,7 +115,17 @@ void TrackHeader::refresh()
     fxBadge.setVisible (effectCount > 0);
     deleteButton.setEnabled (! recording);
     updateHover();
-    tunerButton.setVisible (current.isNotEmpty());
+
+    // Drum tracks play patterns: no input to pick and nothing to record; the kit shows instead.
+    auto drum = session.isDrumTrack (index);
+    inputBox.setVisible (! drum);
+    armButton.setVisible (! drum);
+    kitChip.setVisible (drum);
+
+    if (auto* kit = session.drumKit (index))
+        if (auto name = kitDisplayName (kit->getKit()); kitChip.getButtonText() != name)
+            kitChip.setButtonText (name);
+    tunerButton.setVisible (current.isNotEmpty() && ! session.isDrumTrack (index));
 
     if (auto* v = t->getVolumePlugin())
     {
@@ -201,8 +221,17 @@ void TrackHeader::layoutChips()
 {
     auto row = chipRow;
     auto font = fonts::ui (11.0f, fonts::Weight::medium);
-    auto inputWidth = juce::jlimit (60, 118, juce::GlyphArrangement::getStringWidthInt (font, inputBox.getText()) + 26);
-    inputBox.setBounds (row.removeFromLeft (inputWidth));
+    if (kitChip.isVisible())
+    {
+        auto kitWidth = juce::jlimit (60, 118, juce::GlyphArrangement::getStringWidthInt (fonts::mono (10.5f), kitChip.getButtonText()) + 18);
+        kitChip.setBounds (row.removeFromLeft (kitWidth));
+    }
+    else
+    {
+        auto inputWidth = juce::jlimit (60, 118, juce::GlyphArrangement::getStringWidthInt (font, inputBox.getText()) + 26);
+        inputBox.setBounds (row.removeFromLeft (inputWidth));
+    }
+
     row.removeFromLeft (6);
 
     if (fxBadge.isVisible())

@@ -24,7 +24,7 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     addAndMakeVisible (sidePanel);
     sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
 
-    for (auto* tab : { &mixerTab, &effectsTab })
+    for (auto* tab : { &mixerTab, &effectsTab, &drumsTab })
     {
         addAndMakeVisible (tab);
         tab->setClickingTogglesState (true);
@@ -34,8 +34,9 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     }
 
     mixerTab.setToggleState (true, juce::dontSendNotification);
-    mixerTab.onClick = [this] { showBottomTab (false); };
-    effectsTab.onClick = [this] { showBottomTab (true); };
+    mixerTab.onClick = [this] { showBottomTab (mixerPage); };
+    effectsTab.onClick = [this] { showBottomTab (effectsPage); };
+    drumsTab.onClick = [this] { showBottomTab (drumsPage); };
 
     addChildComponent (banner);
 
@@ -77,6 +78,9 @@ MainComponent::~MainComponent()
     if (session != nullptr)
         session->stop();
 
+    sidePanel.setTabContent (2, nullptr);
+    drumLibrary = nullptr;
+    stepEditor = nullptr;
     rack = nullptr;
     mixer = nullptr;
     arrange = nullptr;
@@ -142,6 +146,9 @@ void MainComponent::openSong (const ProjectFolder& folder)
         saveSong (true);
     }
 
+    sidePanel.setTabContent (2, nullptr);
+    drumLibrary = nullptr;
+    stepEditor = nullptr;
     rack = nullptr;
     mixer = nullptr;
     arrange = nullptr;
@@ -207,10 +214,23 @@ void MainComponent::openSong (const ProjectFolder& folder)
     rack = std::make_unique<EffectsRack> (*session, selection);
     rack->onMessage = [this] (const juce::String& m) { banner.show (m); };
     addChildComponent (*rack);
-    showBottomTab (effectsTab.getToggleState());
+
+    stepEditor = std::make_unique<StepEditor> (*session, selection);
+    stepEditor->onAddDrumTrack = [this] { drumui::targetDrumTrack (*session, selection, true); };
+    stepEditor->onDrumClipChosen = [this] { showBottomTab (drumsPage); };
+    addChildComponent (*stepEditor);
+
+    drumLibrary = std::make_unique<DrumLibrary> (*session, selection);
+    drumLibrary->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    drumLibrary->onPatternAdded = [this] { showBottomTab (drumsPage); };
+    sidePanel.setTabContent (2, drumLibrary.get());
+
+    showBottomTab (bottomPage);
 
     arrange->onEffectDropped = [this] (const juce::String& key, int trackIndex) { addFromLibrary (key, trackIndex); };
-    arrange->onShowEffects = [this] (int trackIndex) { selection.selectTrack (trackIndex); effectsTab.setToggleState (true, juce::sendNotification); };
+    arrange->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    arrange->onDrumsAdded = [this] { showBottomTab (drumsPage); };
+    arrange->onShowEffects = [this] (int trackIndex) { selection.selectTrack (trackIndex); showBottomTab (effectsPage); };
 
     properties.getUserSettings()->setValue (lastSongKey, folder.root.getFullPathName());
     properties.saveIfNeeded();
@@ -313,12 +333,15 @@ void MainComponent::showAudioSettings()
     o.launchAsync();
 }
 
-void MainComponent::showBottomTab (bool effects)
+void MainComponent::showBottomTab (int page)
 {
-    if (mixer != nullptr) mixer->setVisible (! effects);
-    if (rack != nullptr)  rack->setVisible (effects);
-    effectsTab.setToggleState (effects, juce::dontSendNotification);
-    mixerTab.setToggleState (! effects, juce::dontSendNotification);
+    bottomPage = page;
+    if (mixer != nullptr)      mixer->setVisible (page == mixerPage);
+    if (rack != nullptr)       rack->setVisible (page == effectsPage);
+    if (stepEditor != nullptr) stepEditor->setVisible (page == drumsPage);
+    mixerTab.setToggleState (page == mixerPage, juce::dontSendNotification);
+    effectsTab.setToggleState (page == effectsPage, juce::dontSendNotification);
+    drumsTab.setToggleState (page == drumsPage, juce::dontSendNotification);
 }
 
 void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
@@ -340,7 +363,7 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
         if (trackIndex >= 0)
             selection.selectTrack (trackIndex);
 
-        showBottomTab (true);
+        showBottomTab (effectsPage);
     }
     else if (! key.startsWith ("chain:"))
     {
@@ -435,9 +458,12 @@ void MainComponent::resized()
     mixerTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
     tabs.removeFromLeft (4);
     effectsTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
+    tabs.removeFromLeft (4);
+    drumsTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
 
-    if (mixer != nullptr) mixer->setBounds (bottom);
-    if (rack != nullptr)  rack->setBounds (bottom);
+    if (mixer != nullptr)      mixer->setBounds (bottom);
+    if (rack != nullptr)       rack->setBounds (bottom);
+    if (stepEditor != nullptr) stepEditor->setBounds (bottom);
 
     sidePanel.setBounds (r.removeFromRight (SidePanel::width));
 
@@ -568,6 +594,15 @@ void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePos
     else
     {
         m.addCommandItem (&commandManager, commands::addTrack);
+        m.addItem (juce::PopupMenu::Item ("Add drum track").setEnabled (! session->isRecording()).setAction ([this]
+        {
+            if (auto* t = session->addDrumTrack())
+            {
+                t->setColour (colours::trackColour (3));
+                selection.selectTrack (session->numTracks() - 1);
+                showBottomTab (drumsPage);
+            }
+        }));
         m.addCommandItem (&commandManager, commands::importAudio);
         m.addCommandItem (&commandManager, commands::addMarker);
     }

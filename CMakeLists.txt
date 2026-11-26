@@ -30,6 +30,10 @@ set(TS_CORE_SOURCES
     src/core/Exporter.cpp
     src/core/LoudnessMeter.cpp
     src/core/LatencyProbe.cpp
+    src/drums/DrumPattern.cpp
+    src/drums/DrumStyles.cpp
+    src/drums/DrumKit.cpp
+    src/drums/DrumKitPlugin.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -48,6 +52,7 @@ set(TS_UI_SOURCES
     src/ui/AudioSettingsPanel.cpp
     src/ui/DeviceBanner.cpp
     src/ui/Theme.cpp
+    src/ui/DrumPanel.cpp
     src/ui/Commands.cpp
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp
