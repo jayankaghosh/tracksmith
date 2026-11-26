@@ -39,7 +39,11 @@ public:
     void initialise (const te::PluginInitialisationInfo&) override;
     void deinitialise() override {}
     void reset() override;
-    BusLayout getBusses() const override                    { return BusLayout::singlePassThrough(); }
+    /** Stereo in and out: Tracktion then feeds a mono recording to both sides, so a voice stays centred. */
+    BusLayout getBusses() const override
+    {
+        return BusLayout::singleInOut (te::ChannelConfiguration::stereo(), te::ChannelConfiguration::stereo());
+    }
     double getLatencySeconds() override;
     void applyToBuffer (const te::PluginRenderContext&) override;
     void restorePluginStateFromValueTree (const juce::ValueTree&) override;
