@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
+#include "core/Format.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -23,6 +24,7 @@ public:
 
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         engine = createEngine ("Tracksmith");
+        useLowLatencyBufferOnce();
         window = std::make_unique<MainWindow> (*engine, properties);
     }
 
@@ -40,6 +42,30 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
+    /** Earlier builds (and CoreAudio's default) opened devices at 512 samples, which is clearly
+        audible when monitoring. Drop to a low buffer once; after that the user's choice stands. */
+    void useLowLatencyBufferOnce()
+    {
+        auto* settings = properties.getUserSettings();
+
+        if (settings->getBoolValue ("lowLatencyBufferApplied"))
+            return;
+
+        auto& dm = engine->getDeviceManager().deviceManager;
+
+        if (auto* device = dm.getCurrentAudioDevice())
+        {
+            auto setup = dm.getAudioDeviceSetup();
+            setup.bufferSize = chooseLowLatencyBufferSize (device->getAvailableBufferSizes());
+
+            if (setup.bufferSize < device->getCurrentBufferSizeSamples())
+                dm.setAudioDeviceSetup (setup, true);
+
+            settings->setValue ("lowLatencyBufferApplied", true);
+            properties.saveIfNeeded();
+        }
+    }
+
     Theme theme;
     juce::ApplicationProperties properties;
     std::unique_ptr<te::Engine> engine;

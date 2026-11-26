@@ -16,6 +16,30 @@ struct TracksmithBehaviour : te::EngineBehaviour
     }
 
     bool autoInitialiseDeviceManager() override { return true; }
+
+    /** Every input channel is its own mono input (a guitar on input 2 records on its own),
+        outputs stay in stereo pairs. */
+    bool isDescriptionOfWaveDevicesSupported() override { return true; }
+
+    void describeWaveDevices (std::vector<te::WaveDeviceDescription>& out, juce::AudioIODevice& device, bool isInput) override
+    {
+        auto names = isInput ? device.getInputChannelNames() : device.getOutputChannelNames();
+
+        if (isInput)
+        {
+            for (int i = 0; i < names.size(); ++i)
+                out.push_back (te::WaveDeviceDescription::withNumChannels ("In " + juce::String (i + 1) + " - " + names[i].trim(),
+                                                                           (uint32_t) i, 1, true));
+            return;
+        }
+
+        for (int i = 0; i < names.size(); i += 2)
+        {
+            auto pair = i + 1 < names.size();
+            out.push_back (te::WaveDeviceDescription::withNumChannels ("Out " + juce::String (i + 1) + (pair ? "+" + juce::String (i + 2) : juce::String()),
+                                                                       (uint32_t) i, pair ? 2u : 1u, true));
+        }
+    }
 };
 
 /** UI hooks the engine calls. Long tasks (rendering) run to completion on the calling

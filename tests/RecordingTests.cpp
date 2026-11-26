@@ -82,6 +82,7 @@ struct RecordingTests : juce::UnitTest
             player.process (input);
 
             s->toggleRecord();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
             expect (! s->isRecording());
             expectEquals (stoppedCalls, 1);
 
@@ -96,6 +97,80 @@ struct RecordingTests : juce::UnitTest
                 expectWithinAbsoluteError (info.seconds, 1.0, 0.05);
                 expect (info.peak > 0.3f, juce::String (info.peak));
             }
+        }
+
+        beginTest ("device restarting mid-take keeps the take");
+        {
+            // What an unplug or an audio-settings change does to the device.
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+
+            int stoppedCalls = 0;
+            s->onRecordingStopped = [&] { ++stoppedCalls; };
+
+            s->toggleRecord();
+            auto input = sine (2, 48000, 48000.0);
+            player.process (input);
+
+            auto& dm = engine.getDeviceManager().deviceManager;
+            dm.closeAudioDevice();
+            dm.restartLastAudioDevice();
+
+            for (int i = 0; i < 20; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+            expect (! s->isRecording());
+            expectEquals (stoppedCalls, 1);
+            auto clips = s->track (0)->getClips();
+            expectEquals (clips.size(), 1);
+
+            if (auto* wc = dynamic_cast<te::WaveAudioClip*> (clips.getFirst()))
+            {
+                expect (wc->getOriginalFile().existsAsFile(), "take file must still exist");
+                expectWithinAbsoluteError (test::readInfo (wc->getOriginalFile()).seconds, 1.0, 0.1);
+            }
+        }
+
+        beginTest ("each interface channel is its own mono input");
+        {
+            auto s = newSession();
+            auto inputs = s->availableInputs();
+            expectEquals (inputs.size(), 2, inputs.joinIntoString (", "));
+        }
+
+        beginTest ("seeking, deleting a track or changing its input is refused while recording");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->toggleRecord();
+            auto in1 = sine (2, 24000, 48000.0);
+            player.process (in1);
+
+            s->setPosition (te::TimePosition::fromSeconds (10.0));
+            s->deleteTrack (0);
+            s->setTrackInput (0, {});
+            s->setArmed (0, false);
+
+            expect (s->isRecording(), "the take keeps going");
+            expectEquals (s->numTracks(), 1);
+            expectEquals (s->trackInput (0), s->availableInputs()[0]);
+
+            s->toggleRecord();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            expectEquals (s->track (0)->getClips().size(), 1);
+        }
+
+        beginTest ("track names can't contain path separators");
+        {
+            auto s = newSession();
+            auto* t = s->addTrack ("AC/DC: Vox\\Harm");
+            expectEquals (t->getName(), juce::String ("AC-DC- Vox-Harm"));
+            s->renameTrack (0, "Lead/Rhythm");
+            expectEquals (s->track (0)->getName(), juce::String ("Lead-Rhythm"));
         }
 
         beginTest ("record does nothing with no armed track");

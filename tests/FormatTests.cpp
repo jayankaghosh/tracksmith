@@ -18,6 +18,17 @@ struct FormatTests : juce::UnitTest
         expectEquals (formatLatency (0, 48000.0), juce::String ("0.0 ms"));
         expectEquals (formatLatency (128, 0.0), juce::String ("-"));
 
+        beginTest ("round trip latency counts each buffer once");
+        // CoreAudio's reported input/output latencies already include the buffer.
+        expectEquals (roundTripLatencySamples (200, 180, 128), 380);
+        expectEquals (roundTripLatencySamples (0, 0, 128), 256);
+
+        beginTest ("low latency buffer choice");
+        expectEquals (chooseLowLatencyBufferSize ({ 32, 64, 128, 256, 512 }), 128);
+        expectEquals (chooseLowLatencyBufferSize ({ 96, 192, 480 }), 96);
+        expectEquals (chooseLowLatencyBufferSize ({ 256, 512, 1024 }), 256);
+        expectEquals (chooseLowLatencyBufferSize ({}), 128);
+
         beginTest ("bars and beats at 120 bpm 4/4");
         expectEquals (formatBarsBeats (secs (0.0), 120.0, 4), juce::String ("1.1.000"));
         expectEquals (formatBarsBeats (secs (2.5), 120.0, 4), juce::String ("2.2.000"));

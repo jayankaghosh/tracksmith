@@ -10,6 +10,35 @@ juce::String formatLatency (int samples, double sampleRate)
     return juce::String (1000.0 * samples / sampleRate, 1) + " ms";
 }
 
+int roundTripLatencySamples (int inputLatency, int outputLatency, int bufferSize)
+{
+    return juce::jmax (inputLatency, bufferSize) + juce::jmax (outputLatency, bufferSize);
+}
+
+int chooseLowLatencyBufferSize (const juce::Array<int>& available)
+{
+    constexpr int target = 128;
+
+    if (available.isEmpty())
+        return target;
+
+    int best = -1;
+
+    for (auto size : available)
+        if (size <= target)
+            best = juce::jmax (best, size);
+
+    if (best > 0)
+        return best;
+
+    auto smallest = available.getFirst();
+
+    for (auto size : available)
+        smallest = juce::jmin (smallest, size);
+
+    return smallest;
+}
+
 juce::String formatBarsBeats (te::TimePosition t, double bpm, int beatsPerBar)
 {
     constexpr int ticksPerBeat = 960;

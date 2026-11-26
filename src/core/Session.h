@@ -7,7 +7,9 @@ namespace ts
 namespace te = tracktion;
 
 /** One open song. The UI goes through this for every change to the song. */
-class Session : private juce::ValueTree::Listener
+class Session : private juce::ValueTree::Listener,
+                private te::TransportControl::Listener,
+                private juce::AsyncUpdater
 {
 public:
     /** Opens the song in the folder, creating an empty one if it has no edit file yet. */
@@ -22,9 +24,13 @@ public:
     //==============================================================================
     int numTracks() const;
     te::AudioTrack* track (int index) const;
+    /** Adds a track; path separators in the name are replaced so recordings land in Audio/. */
     te::AudioTrack* addTrack (const juce::String& name);
+    void renameTrack (int index, const juce::String& name);
+    static juce::String cleanTrackName (const juce::String&);
 
-    /** Removes the track (its recordings stay in the Audio folder). Out-of-range indexes are ignored. */
+    /** Removes the track (its recordings stay in the Audio folder). Out-of-range indexes and
+        calls while recording are ignored. */
     void deleteTrack (int index);
 
     /** Places an audio file on a track. Files from outside the song are copied into its Audio folder first. */
@@ -48,7 +54,7 @@ public:
     /** Names of the enabled audio inputs (from the current audio interface). */
     juce::StringArray availableInputs() const;
 
-    /** Routes an input to a track; an empty name disconnects the track's input. */
+    /** Routes an input to a track; an empty name disconnects the track's input. Ignored while recording. */
     void setTrackInput (int trackIndex, const juce::String& inputName);
     juce::String trackInput (int trackIndex) const;
 
@@ -63,7 +69,8 @@ public:
     void toggleRecord();
     bool isRecording() const;
 
-    /** Called after a take has finished and its clips are on the timeline. */
+    /** Called (asynchronously, on the message thread) after a take has finished, however it ended:
+        the record button, a seek, or the audio device going away. */
     std::function<void()> onRecordingStopped;
 
     //==============================================================================
@@ -87,6 +94,29 @@ private:
     void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree&) override              { dirty = dirty || isSongContent (p); }
     void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree&, int) override       { dirty = dirty || isSongContent (p); }
     void valueTreeChildOrderChanged (juce::ValueTree& p, int, int) override               { dirty = dirty || isSongContent (p); }
+
+    // te::TransportControl::Listener
+    void recordingStopped (te::SyncPoint, bool discardRecordings) override;
+    void handleAsyncUpdate() override;
+
+    /** Ends a running take the moment the audio device stops (unplugged, or settings changed),
+        before Tracktion's own device teardown, which would discard it. */
+    struct DeviceStopGuard : juce::AudioIODeviceCallback
+    {
+        explicit DeviceStopGuard (Session& s) : session (s) {}
+        void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int n,
+                                               const juce::AudioIODeviceCallbackContext&) override
+        {
+            for (int i = 0; i < numOut; ++i)
+                if (out[i] != nullptr)
+                    juce::FloatVectorOperations::clear (out[i], n);
+        }
+        void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
+        void audioDeviceStopped() override;
+        Session& session;
+    };
+
+    DeviceStopGuard deviceStopGuard { *this };
 
     ProjectFolder projectFolder;
     std::unique_ptr<te::Edit> editPtr;

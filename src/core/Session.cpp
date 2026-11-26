@@ -60,6 +60,8 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     // Tracktion tidies the state up while loading; only changes after that count.
     editPtr->dispatchPendingUpdatesSynchronously();
     watchedState.addListener (this);
+    editPtr->getTransport().addListener (this);
+    editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&deviceStopGuard);
 }
 
 bool Session::isSongContent (const juce::ValueTree& v)
@@ -73,6 +75,9 @@ bool Session::isSongContent (const juce::ValueTree& v)
 
 Session::~Session()
 {
+    editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&deviceStopGuard);
+    editPtr->getTransport().removeListener (this);
+    cancelPendingUpdate();
     watchedState.removeListener (this);
 }
 
@@ -87,18 +92,33 @@ te::AudioTrack* Session::track (int index) const
     return te::getAudioTracks (*editPtr)[index];
 }
 
+juce::String Session::cleanTrackName (const juce::String& name)
+{
+    auto cleaned = name.replaceCharacters ("/\\:", "---").removeCharacters ("\r\n\t").trim();
+    return cleaned.isEmpty() ? juce::String ("Track") : cleaned;
+}
+
 te::AudioTrack* Session::addTrack (const juce::String& name)
 {
     auto t = editPtr->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*editPtr), nullptr, true);
 
     if (t != nullptr)
-        t->setName (name);
+        t->setName (cleanTrackName (name));
 
     return t.get();
 }
 
+void Session::renameTrack (int index, const juce::String& name)
+{
+    if (auto* t = track (index))
+        t->setName (cleanTrackName (name));
+}
+
 void Session::deleteTrack (int index)
 {
+    if (isRecording())
+        return; // would discard the take being recorded on it
+
     if (auto* t = track (index))
     {
         if (auto* in = inputFeeding (index))
@@ -157,6 +177,10 @@ te::TimePosition Session::position() const
 
 void Session::setPosition (te::TimePosition t)
 {
+    if (isRecording())
+        return; // Tracktion ends the take on a seek
+
+
     editPtr->getTransport().setPosition (t);
 }
 
@@ -229,7 +253,7 @@ void Session::setTrackInput (int trackIndex, const juce::String& inputName)
 {
     auto* t = track (trackIndex);
 
-    if (t == nullptr)
+    if (t == nullptr || isRecording())
         return;
 
     if (auto* current = inputFeeding (trackIndex))
@@ -258,6 +282,9 @@ juce::String Session::trackInput (int trackIndex) const
 
 void Session::setArmed (int trackIndex, bool armed)
 {
+    if (isRecording())
+        return;
+
     if (auto* in = inputFeeding (trackIndex))
     {
         in->setRecordingEnabled (track (trackIndex)->itemID, armed);
@@ -319,13 +346,31 @@ bool Session::isRecording() const
 
 void Session::stopTransport()
 {
-    auto& transport = editPtr->getTransport();
-    auto wasRecording = transport.isRecording();
+    // Never discard: a take that was started is always kept.
+    editPtr->getTransport().stop (false, false);
+}
 
-    transport.stop (false, false);
+void Session::recordingStopped (te::SyncPoint, bool discardRecordings)
+{
+    if (! discardRecordings)
+        triggerAsyncUpdate(); // clips are added after this call returns
+}
 
-    if (wasRecording && onRecordingStopped)
+void Session::handleAsyncUpdate()
+{
+    if (onRecordingStopped)
         onRecordingStopped();
+}
+
+void Session::DeviceStopGuard::audioDeviceStopped()
+{
+    if (! session.isRecording())
+        return;
+
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+        session.stopTransport();
+    else
+        juce::MessageManager::callAsync ([&s = session] { s.stopTransport(); });
 }
 
 //==============================================================================

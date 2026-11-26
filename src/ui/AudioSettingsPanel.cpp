@@ -41,8 +41,8 @@ void AudioSettingsPanel::updateLatency()
 {
     if (auto* device = engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
     {
-        auto samples = device->getInputLatencyInSamples() + device->getOutputLatencyInSamples()
-                       + device->getCurrentBufferSizeSamples();
+        auto samples = roundTripLatencySamples (device->getInputLatencyInSamples(), device->getOutputLatencyInSamples(),
+                                                device->getCurrentBufferSizeSamples());
         latencyLabel.setText ("Round-trip latency: " + formatLatency (samples, device->getCurrentSampleRate()),
                               juce::dontSendNotification);
     }
