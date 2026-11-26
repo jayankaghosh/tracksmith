@@ -26,6 +26,7 @@ set(TS_CORE_SOURCES
     src/core/PitchDetector.cpp
     src/core/InputTap.cpp
     src/core/DirectMonitor.cpp
+    src/core/Loudness.cpp
     src/core/LatencyProbe.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
@@ -69,7 +70,16 @@ set(TS_DEFINITIONS
     JUCE_DISPLAY_SPLASH_SCREEN=0
     TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
 
+# Loudness measurement (EBU R128 / ITU-R BS.1770), MIT licence
+add_library(ts_ebur128 STATIC libs/libebur128/ebur128/ebur128.c)
+target_include_directories(ts_ebur128 PUBLIC libs/libebur128/ebur128)
+if(WIN32)
+    target_include_directories(ts_ebur128 PRIVATE libs/libebur128/ebur128/queue)
+endif()
+set_target_properties(ts_ebur128 PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+
 set(TS_LIBS
+    ts_ebur128
     tracktion::tracktion_core
     tracktion::tracktion_engine
     tracktion::tracktion_graph
