@@ -32,6 +32,8 @@ set(TS_CORE_SOURCES
     src/core/LatencyProbe.cpp
     src/drums/DrumPattern.cpp
     src/drums/DrumStyles.cpp
+    src/drums/DrumKit.cpp
+    src/drums/DrumKitPlugin.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp

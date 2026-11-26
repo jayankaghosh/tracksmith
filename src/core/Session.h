@@ -5,9 +5,11 @@
 
 #include "ProjectFolder.h"
 #include "Snap.h"
+#include "drums/DrumPattern.h"
 
 namespace ts
 {
+class DrumKitPlugin;
 namespace te = tracktion;
 
 /** One open song. The UI goes through this for every change to the song. */
@@ -33,6 +35,24 @@ public:
     /** Adds a track; path separators in the name are replaced so recordings land in Audio/.
         With connectInput, the track gets the first input no other track uses (or the first input). */
     te::AudioTrack* addTrack (const juce::String& name, bool connectInput = false);
+
+    //==============================================================================
+    // Drums
+    /** Adds a track with the drum kit instrument on it (no input: it plays pattern clips). */
+    te::AudioTrack* addDrumTrack (const juce::String& name = "Drums");
+    bool isDrumTrack (int trackIndex) const;
+    static bool isDrumTrack (const te::AudioTrack*);
+    DrumKitPlugin* drumKit (int trackIndex) const;
+    /** "classic", "electronic", "studio" or "folder:<path>". Undoable. */
+    bool setDrumKit (int trackIndex, const juce::String& kitId);
+
+    /** Adds a pattern clip as long as the pattern. Null if the track is not a drum track. */
+    te::Clip* addDrumClip (int trackIndex, const DrumPattern&, te::TimePosition start, const juce::String& name);
+    /** Adds a phrase of a style (groove, groove, variation, fill...) fitted to the time signature. */
+    te::Clip* addDrumStyle (int trackIndex, const juce::String& styleId, te::TimePosition start, int bars);
+    std::optional<DrumPattern> drumPattern (const te::Clip&) const;
+    /** Replaces a clip's pattern (undoable); the notes are written again to fill the clip. */
+    bool setDrumPattern (te::Clip&, const DrumPattern&);
 
     /** Removes one clip from its track (the audio file stays in Audio/). False if it can't. */
     bool deleteClip (te::Clip*);
@@ -265,6 +285,7 @@ private:
     te::InputDeviceInstance* inputNamed (const juce::String&) const;
     bool anyTrackArmed() const;
     bool beginEdit (const juce::String& name);
+    void writeDrumNotes (te::Clip&);
     int indexOf (const te::Track*) const;
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
     juce::Array<te::AudioTrack*> userTracks() const;
