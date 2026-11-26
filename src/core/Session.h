@@ -134,6 +134,9 @@ public:
     void setTrackInput (int trackIndex, const juce::String& inputName);
     juce::String trackInput (int trackIndex) const;
 
+    /** The interface channel (0-based) an input reads from, or -1. */
+    int deviceChannelFor (const juce::String& inputName) const;
+
     /** Arming a track disarms any other track on the same input (one take per input). */
     void setArmed (int trackIndex, bool);
     bool isArmed (int trackIndex) const;

@@ -11,7 +11,7 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
     nameLabel.setTooltip ("Double-click to rename");
     nameLabel.onTextChange = [this] { session.renameTrack (index, nameLabel.getText()); };
 
-    for (auto* b : std::initializer_list<juce::Component*> { &armButton, &soloButton, &muteButton, &deleteButton, &inputBox, &meter })
+    for (auto* b : std::initializer_list<juce::Component*> { &armButton, &soloButton, &muteButton, &deleteButton, &inputBox, &tunerButton, &meter })
         addAndMakeVisible (b);
 
     armButton.setTooltip ("Arm for recording");
@@ -20,6 +20,7 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
     inputBox.setTooltip ("Which input of your audio interface this track records");
 
     deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
+    tunerButton.onClick = [this] { if (onTunerRequested) onTunerRequested (index, tunerButton); };
 
     armButton.onClick = [this]
     {
@@ -86,6 +87,7 @@ void TrackHeader::refresh()
     muteButton.setToggleState (t->isMuted (false), juce::dontSendNotification);
     armButton.setEnabled (! recording);
     inputBox.setEnabled (! recording);
+    tunerButton.setEnabled (current.isNotEmpty());
     deleteButton.setEnabled (! recording);
 
 
@@ -135,7 +137,10 @@ void TrackHeader::resized()
     nameLabel.setBounds (top.translated (-4, 0));
 
     r.removeFromTop (8);
-    inputBox.setBounds (r.removeFromTop (22));
+    auto mid = r.removeFromTop (22);
+    tunerButton.setBounds (mid.removeFromRight (26));
+    mid.removeFromRight (4);
+    inputBox.setBounds (mid);
 
     r.removeFromTop (9);
     meter.setBounds (r.removeFromTop (4));

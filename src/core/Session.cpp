@@ -506,7 +506,7 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 {
     auto* t = track (trackIndex);
 
-    if (t == nullptr || ! source.existsAsFile())
+    if (t == nullptr || ! source.existsAsFile() || ! beginEdit ("Import audio"))
         return nullptr;
 
     auto file = source;
@@ -697,6 +697,15 @@ juce::String Session::trackInput (int trackIndex) const
         return in->getInputDevice().getName();
 
     return {};
+}
+
+int Session::deviceChannelFor (const juce::String& inputName) const
+{
+    for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        if (d->getName() == inputName && d->getChannels().getNumChannels() > 0)
+            return d->getChannels()[0].indexInDevice;
+
+    return -1;
 }
 
 void Session::setArmed (int trackIndex, bool armed)

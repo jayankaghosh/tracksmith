@@ -23,6 +23,8 @@ set(TS_CORE_SOURCES
     src/core/Format.cpp
     src/core/Selection.cpp
     src/core/Snap.cpp
+    src/core/PitchDetector.cpp
+    src/core/InputTap.cpp
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
     src/core/Recovery.cpp
@@ -39,6 +41,7 @@ set(TS_UI_SOURCES
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp
     src/ui/SidePanel.cpp
+    src/ui/TunerView.cpp
     src/ui/TransportBar.cpp
     src/ui/TrackHeader.cpp
     src/ui/ArrangeView.cpp

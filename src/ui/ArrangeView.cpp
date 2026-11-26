@@ -724,6 +724,75 @@ void ArrangeView::addTrack()
     rebuildHeaders();
 }
 
+bool ArrangeView::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"))
+            return true;
+
+    return false;
+}
+
+void ArrangeView::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    auto inLanes = lanes->getLocalPoint (this, juce::Point<int> (x, y));
+    auto trackIndex = juce::jmax (0, inLanes.y / trackHeight);
+    auto at = session.snap (view.xToTime (juce::jmax (0, inLanes.x - TrackHeader::width)));
+    importFiles (files, trackIndex, at);
+}
+
+int ArrangeView::importFiles (const juce::StringArray& files, int trackIndex, te::TimePosition at)
+{
+    if (session.isRecording())
+        return 0;
+
+    int imported = 0;
+    juce::StringArray failed;
+    auto newTrackPerFile = trackIndex >= session.numTracks();
+    auto start = at;
+
+    for (auto& path : files)
+    {
+        juce::File file (path);
+
+        if (! file.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"))
+            continue;
+
+        auto target = trackIndex;
+
+        if (newTrackPerFile)
+        {
+            auto n = session.numTracks();
+
+            if (auto* t = session.addTrack (file.getFileNameWithoutExtension()))
+                t->setColour (colours::trackColour (n));
+
+            target = session.numTracks() - 1;
+            start = at;
+        }
+
+        if (auto* clip = session.importAudio (target, file, start))
+        {
+            ++imported;
+            selection.selectClip (clip->itemID, target);
+
+            if (! newTrackPerFile)
+                start = clip->getPosition().getEnd();
+        }
+        else
+        {
+            failed.add (file.getFileName());
+        }
+    }
+
+    rebuildHeaders();
+
+    if (! failed.isEmpty() && onMessage)
+        onMessage ("Couldn't read " + failed.joinIntoString (", ") + ". Tracksmith reads WAV, AIFF, FLAC, MP3 and OGG.");
+
+    return imported;
+}
+
 void ArrangeView::zoom (double factor)
 {
     view.zoomAround (juce::jmax (0, view.timeToX (session.position())), factor);
@@ -787,6 +856,7 @@ void ArrangeView::rebuildHeaders()
         h->onDeleteRequested = [this] (int index) { confirmDeleteTrack (index); };
         h->onArmWithoutInput = [this] (int index) { if (onArmWithoutInput) onArmWithoutInput (index); };
         h->onMenuRequested = [this] (int index) { if (onContextMenu) onContextMenu (nullptr, index, session.position()); };
+        h->onTunerRequested = [this] (int index, juce::Component& anchor) { if (onTunerRequested) onTunerRequested (index, anchor); };
         lanes->addAndMakeVisible (h);
     }
 

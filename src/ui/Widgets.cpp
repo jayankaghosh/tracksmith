@@ -106,6 +106,20 @@ namespace icons
         return stroke;
     }
 
+    juce::Path tuningFork()
+    {
+        juce::Path u;
+        u.startNewSubPath (5.0f, 1.5f);
+        u.lineTo (5.0f, 7.5f);
+        u.quadraticTo (5.0f, 10.0f, 8.0f, 10.0f);
+        u.quadraticTo (11.0f, 10.0f, 11.0f, 7.5f);
+        u.lineTo (11.0f, 1.5f);
+        juce::Path p;
+        juce::PathStrokeType (1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (p, u);
+        p.addRoundedRectangle (7.15f, 9.5f, 1.7f, 5.5f, 0.85f);
+        return p;
+    }
+
     juce::Path punch()
     {
         juce::Path p;

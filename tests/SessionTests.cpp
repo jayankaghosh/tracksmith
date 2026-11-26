@@ -114,6 +114,17 @@ struct SessionTests : juce::UnitTest
                         wc->getOriginalFile().getFullPathName());
         }
 
+        beginTest ("import can be undone");
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            s->edit().getUndoManager().clearUndoHistory();
+            s->importAudio (0, test::writeSineWav (test::tempDir().getChildFile ("u.wav"), 1.0, 220.0, 48000.0), {});
+            expectEquals (s->track (0)->getClips().size(), 1);
+            s->undo();
+            expectEquals (s->track (0)->getClips().size(), 0);
+        }
+
         beginTest ("import of a file already in Audio does not copy");
         {
             auto s = Session::open (engine, newFolder());

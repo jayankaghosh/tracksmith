@@ -19,6 +19,7 @@ namespace icons
     juce::Path headphones();
     juce::Path metronome();
     juce::Path loop();
+    juce::Path tuningFork();
     juce::Path punch();
 }
 

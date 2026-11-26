@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "AudioSettingsPanel.h"
+#include "TunerView.h"
 #include "Theme.h"
 #include "core/Permissions.h"
 #include "core/Recovery.h"
@@ -160,6 +161,21 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
     arrange = std::make_unique<ArrangeView> (*session, selection);
     arrange->onContextMenu = [this] (te::Clip* c, int t, te::TimePosition time) { showContextMenu (c, t, time); };
+    arrange->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    arrange->onTunerRequested = [this] (int index, juce::Component& anchor)
+    {
+        auto input = session->trackInput (index);
+        auto channel = session->deviceChannelFor (input);
+
+        if (channel < 0)
+        {
+            banner.show ("Pick an input for this track to use the tuner.");
+            return;
+        }
+
+        juce::CallOutBox::launchAsynchronously (std::make_unique<TunerView> (engine.getDeviceManager().deviceManager, channel, input),
+                                                anchor.getScreenBounds(), nullptr);
+    };
     arrange->onArmWithoutInput = [this] (int)
     {
         banner.show ("Pick an input for this track first (the box under its name).");
@@ -515,6 +531,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong && ! recording); break;
         case commands::toggleMetronome:
             info.setActive (hasSong); info.setTicked (hasSong && session->metronome()); break;
+        case commands::importAudio:
+            info.setActive (hasSong && ! recording); break;
         case commands::toggleLoop:
             info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->looping()); break;
         case commands::togglePunch:
@@ -590,6 +608,25 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::togglePunch:
             session->setPunch (! session->punch());
             break;
+
+        case commands::importAudio:
+        {
+            chooser = std::make_unique<juce::FileChooser> ("Import audio", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                           "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+            auto target = selection.hasTrack() ? selection.selectedTrack() : session->numTracks();
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                      | juce::FileBrowserComponent::canSelectMultipleItems,
+                                  [this, target] (const juce::FileChooser& fc)
+            {
+                juce::StringArray paths;
+                for (auto& f : fc.getResults())
+                    paths.add (f.getFullPathName());
+
+                if (! paths.isEmpty() && arrange != nullptr)
+                    arrange->importFiles (paths, target, session->position());
+            });
+            break;
+        }
 
         case commands::addMarker:
             session->addMarker (session->position(), "Marker " + juce::String (session->markers().size() + 1));

@@ -1,5 +1,7 @@
 #include "TestHelpers.h"
 #include "core/Session.h"
+#include "core/InputTap.h"
+#include "core/PitchDetector.h"
 #include <tracktion_engine/testing/tracktion_EnginePlayer.h>
 
 namespace te = tracktion;
@@ -35,6 +37,48 @@ struct RecordingTests : juce::UnitTest
         te::test_utilities::EnginePlayer player (engine, { .sampleRate = 48000.0, .blockSize = 256,
                                                            .inputChannels = 2, .outputChannels = 2,
                                                            .inputNames = {}, .outputNames = {} });
+
+        beginTest ("the tuner hears only the chosen input channel");
+        {
+            auto s = newSession();
+            expectEquals (s->deviceChannelFor (s->availableInputs()[1]), 1);
+
+            // Drive the tap's callback directly: device channels 0 and 2 active, 440 Hz on channel 2.
+            juce::AudioDeviceManager unusedManager;
+            InputTap tap (unusedManager);
+            juce::BigInteger active;
+            active.setBit (0);
+            active.setBit (2);
+            tap.setActiveChannels (active, 48000.0);
+
+            juce::AudioBuffer<float> in (2, 512), out (2, 512);
+            double phase = 0.0;
+            auto feed = [&]
+            {
+                for (int b = 0; b < 20; ++b)
+                {
+                    in.clear();
+                    for (int i = 0; i < 512; ++i, phase += 440.0 / 48000.0)
+                        in.setSample (1, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * phase));
+                    tap.audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 2, 512, {});
+                }
+            };
+
+            tap.listenTo (2);
+            feed();
+            std::vector<float> got (4096);
+            expectEquals (tap.readLatest (got.data(), (int) got.size()), (int) got.size());
+            auto r = detectPitch (got.data(), (int) got.size(), 48000.0);
+            expect (r.valid && r.note == "A" && r.octave == 4, r.note + juce::String (r.octave));
+
+            tap.listenTo (0); // carried silence
+            feed();
+            expect (! detectPitch (got.data(), tap.readLatest (got.data(), (int) got.size()), 48000.0).valid);
+
+            tap.listenTo (1); // not an active channel: nothing arrives
+            feed();
+            expectEquals (tap.readLatest (got.data(), (int) got.size()), 0);
+        }
 
         beginTest ("inputs are listed");
         {
