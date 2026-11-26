@@ -109,7 +109,12 @@ public:
 
         if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
             if (! container->isDragAndDropActive())
+            {
+                if (owner.onDragStarted)
+                    owner.onDragStarted();
+
                 container->startDragging ("effect:" + rows[(size_t) selected].key, this);
+            }
     }
 
     static constexpr int rowHeight = 30;

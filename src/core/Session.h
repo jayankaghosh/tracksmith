@@ -191,6 +191,10 @@ public:
     /** Adds an effect (at position, or at the end of the chain); returns nullptr if it can't. */
     te::Plugin* addEffect (int trackIndex, const juce::String& effectId, int position = -1);
     bool removeEffect (te::Plugin&);
+    /** True when a chain has no room for another effect. */
+    bool isChainFull (int trackIndex) const;
+    /** Why an effect could not be added, in words for the user. */
+    juce::String whyCantAddEffect (int trackIndex) const;
 
     /** Adds a third-party plugin (VST3 or AU) where an effect would go. Undoable. */
     te::Plugin* addPlugin (int trackIndex, const juce::PluginDescription&, int position = -1);

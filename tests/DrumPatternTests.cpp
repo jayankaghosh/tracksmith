@@ -125,6 +125,26 @@ struct DrumPatternTests : juce::UnitTest
             expect (! nan.has_value() || (std::isfinite (nan->swing) && nan->swing >= 0.0f && nan->swing <= 1.0f));
         }
 
+        beginTest ("in 6/8 a beat is an eighth note: sixteenth steps, swing within each eighth");
+        {
+            DrumPattern p (6, 2, 1, 8);
+            expectEquals (p.beatUnit, 8);
+            expectEquals (p.numSteps(), 12);
+            expectWithinAbsoluteError (p.lengthBeats(), 6.0, 1e-9);
+            p.set (DrumVoice::closedHat, 1, 100);   // the second sixteenth of the first eighth
+            p.set (DrumVoice::kick, 2, 100);        // the second eighth
+            p.swing = 1.0f;
+            auto hats = notesFor (p.notes (6.0), DrumVoice::closedHat);
+            expectWithinAbsoluteError (hats[0].beat, 0.5 + 1.0 / 6.0, 1e-9);
+            expectWithinAbsoluteError (notesFor (p.notes (6.0), DrumVoice::kick)[0].beat, 1.0, 1e-9);
+
+            auto back = DrumPattern::fromString (p.toString());
+            expect (back.has_value() && *back == p);
+            auto current = fourOnTheFloor().toString();
+            auto old = DrumPattern::fromString ("drums1 4 4 1 0 0 0|" + current.fromFirstOccurrenceOf ("|", false, false));
+            expect (old.has_value() && old->beatUnit == 4, "patterns saved before 6/8 support still load");
+        }
+
         beginTest ("changing steps per beat keeps hits in place");
         {
             auto p = fourOnTheFloor();

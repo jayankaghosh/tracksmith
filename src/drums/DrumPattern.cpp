@@ -37,8 +37,9 @@ std::optional<DrumVoice> drumVoiceForNote (int note)
     return std::nullopt;
 }
 
-DrumPattern::DrumPattern (int bpb, int spb, int b)
-    : beatsPerBar (juce::jlimit (1, 16, bpb)), stepsPerBeat (spb == 8 ? 8 : 4), bars (juce::jlimit (1, 64, b))
+DrumPattern::DrumPattern (int bpb, int spb, int b, int unit)
+    : beatsPerBar (juce::jlimit (1, 16, bpb)), stepsPerBeat (spb == 8 ? 8 : spb == 2 ? 2 : 4), bars (juce::jlimit (1, 64, b)),
+      beatUnit (unit == 8 ? 8 : 4)
 {
     for (auto& v : steps)
         v.assign ((size_t) numSteps(), 0);
@@ -77,7 +78,8 @@ std::vector<DrumNote> DrumPattern::notes (double totalBeats, int seed) const
         return out;
 
     auto stepBeats = 1.0 / stepsPerBeat;
-    auto unit = swingEighths ? 1.0 : 0.5;
+    // Swing works on pairs: sixteenth swing within each eighth note, eighth swing within each quarter.
+    auto unit = swingEighths ? beatUnit / 4.0 : beatUnit / 8.0;
 
     for (int rep = 0; rep * length < totalBeats; ++rep)
         for (int s = 0; s < numSteps(); ++s)
@@ -115,7 +117,7 @@ std::vector<DrumNote> DrumPattern::notes (double totalBeats, int seed) const
 
 DrumPattern DrumPattern::withStepsPerBeat (int spb) const
 {
-    DrumPattern p (beatsPerBar, spb, bars);
+    DrumPattern p (beatsPerBar, spb, bars, beatUnit);
     p.swing = swing; p.swingEighths = swingEighths; p.humanize = humanize;
 
     for (int v = 0; v < numDrumVoices; ++v)
@@ -133,7 +135,7 @@ DrumPattern DrumPattern::withStepsPerBeat (int spb) const
 
 DrumPattern DrumPattern::withBars (int newBars) const
 {
-    DrumPattern p (beatsPerBar, stepsPerBeat, newBars);
+    DrumPattern p (beatsPerBar, stepsPerBeat, newBars, beatUnit);
     p.swing = swing; p.swingEighths = swingEighths; p.humanize = humanize;
 
     for (int v = 0; v < numDrumVoices; ++v)
@@ -147,8 +149,9 @@ juce::String DrumPattern::toString() const
 {
     // "drums1 beats steps bars swing eighths humanize | hex velocities per voice ..."
     juce::StringArray parts;
-    parts.add ("drums1 " + juce::String (beatsPerBar) + " " + juce::String (stepsPerBeat) + " " + juce::String (bars) + " "
-               + juce::String (swing, 4) + " " + juce::String (swingEighths ? 1 : 0) + " " + juce::String (humanize, 4));
+    parts.add ("drums2 " + juce::String (beatsPerBar) + " " + juce::String (stepsPerBeat) + " " + juce::String (bars) + " "
+               + juce::String (swing, 4) + " " + juce::String (swingEighths ? 1 : 0) + " " + juce::String (humanize, 4)
+               + " " + juce::String (beatUnit));
 
     for (auto& row : steps)
         parts.add (juce::String::toHexString (row.data(), (int) row.size(), 0));
@@ -165,10 +168,13 @@ std::optional<DrumPattern> DrumPattern::fromString (const juce::String& text)
 
     auto head = juce::StringArray::fromTokens (parts[0], " ", {});
 
-    if (head.size() != 7 || head[0] != "drums1")
+    // drums1 (before 6/8 support) has no beat unit: it was always a quarter note.
+    auto v1 = head.size() == 7 && head[0] == "drums1", v2 = head.size() == 8 && head[0] == "drums2";
+
+    if (! v1 && ! v2)
         return std::nullopt;
 
-    DrumPattern p (head[1].getIntValue(), head[2].getIntValue(), head[3].getIntValue());
+    DrumPattern p (head[1].getIntValue(), head[2].getIntValue(), head[3].getIntValue(), v2 ? head[7].getIntValue() : 4);
     auto unit = [] (float v) { return std::isfinite (v) ? juce::jlimit (0.0f, 1.0f, v) : 0.0f; };
     p.swing = unit (head[4].getFloatValue());
     p.swingEighths = head[5].getIntValue() != 0;
@@ -190,7 +196,7 @@ std::optional<DrumPattern> DrumPattern::fromString (const juce::String& text)
 
 bool DrumPattern::operator== (const DrumPattern& o) const
 {
-    return beatsPerBar == o.beatsPerBar && stepsPerBeat == o.stepsPerBeat && bars == o.bars
+    return beatsPerBar == o.beatsPerBar && stepsPerBeat == o.stepsPerBeat && bars == o.bars && beatUnit == o.beatUnit
         && std::abs (swing - o.swing) < 1.0e-3f && swingEighths == o.swingEighths
         && std::abs (humanize - o.humanize) < 1.0e-3f && steps == o.steps;
 }

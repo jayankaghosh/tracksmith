@@ -323,11 +323,10 @@ public:
 
         for (int s = first; s <= last; ++s)
         {
-            auto beat = s / p.stepsPerBeat;
+            // Beats alternate in shade (in 6/8, groups of three eighths: the beats you feel); a stronger line at each bar.
+            auto group = (s / p.stepsPerBeat) / (p.beatUnit == 8 && p.beatsPerBar % 3 == 0 ? 3 : 1);
             auto x = s * cw;
-
-            // Beats alternate in shade; a stronger line at each bar.
-            g.setColour ((beat % 2 == 0) ? colours::raised : colours::panel);
+            g.setColour ((group % 2 == 0) ? colours::raised : colours::panel);
             g.fillRect (x, 0, cw, rh * numDrumVoices);
 
             if (s == playingStep)
@@ -480,8 +479,8 @@ StepEditor::StepEditor (Session& s, Selection& sel) : session (s), selection (se
 
     steps16.setTooltip ("Sixteen steps per bar (sixteenth notes)");
     steps32.setTooltip ("Thirty-two steps per bar (for fast hats and rolls)");
-    steps16.onClick = [this] { if (auto* c = editedClip()) if (auto p = session.drumPattern (*c)) { session.beginGesture ("Steps"); apply (p->withStepsPerBeat (4)); session.endGesture(); } };
-    steps32.onClick = [this] { if (auto* c = editedClip()) if (auto p = session.drumPattern (*c)) { session.beginGesture ("Steps"); apply (p->withStepsPerBeat (8)); session.endGesture(); } };
+    steps16.onClick = [this] { if (auto* c = editedClip()) if (auto p = session.drumPattern (*c)) { session.beginGesture ("Steps"); apply (p->withStepsPerBeat (p->stepsPerBeatFor (16))); session.endGesture(); } };
+    steps32.onClick = [this] { if (auto* c = editedClip()) if (auto p = session.drumPattern (*c)) { session.beginGesture ("Steps"); apply (p->withStepsPerBeat (p->stepsPerBeatFor (32))); session.endGesture(); } };
 
     addAndMakeVisible (barsBox);
     barsBox.setWantsKeyboardFocus (false);
@@ -595,8 +594,8 @@ void StepEditor::refreshControls()
 
     if (has)
     {
-        steps16.setToggleState (p->stepsPerBeat == 4, juce::dontSendNotification);
-        steps32.setToggleState (p->stepsPerBeat == 8, juce::dontSendNotification);
+        steps16.setToggleState (p->stepsPerBeat == p->stepsPerBeatFor (16), juce::dontSendNotification);
+        steps32.setToggleState (p->stepsPerBeat == p->stepsPerBeatFor (32), juce::dontSendNotification);
         if (barsBox.indexOfItemId (p->bars) < 0)
             barsBox.addItem (juce::String (p->bars) + " bars", p->bars);
 

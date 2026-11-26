@@ -15,6 +15,8 @@ public:
 
     /** Double-clicking an effect (id) or a chain ("chain:<name>") asks to add it to the selected track. */
     std::function<void (const juce::String&)> onAdd;
+    /** An effect or chain started being dragged out of the library. */
+    std::function<void()> onDragStarted;
 
     void paint (juce::Graphics&) override;
     void resized() override;

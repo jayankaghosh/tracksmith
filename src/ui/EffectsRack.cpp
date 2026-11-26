@@ -112,6 +112,27 @@ juce::Rectangle<int> EffectsRack::cardBounds (int index) const
     return { cardsArea.getX() + index * (cardWidth + 8), cardsArea.getY(), cardWidth, cardHeight };
 }
 
+int EffectsRack::gapAt (int x) const
+{
+    return juce::jlimit (0, chain.size(), juce::roundToInt ((float) (x - cardsArea.getX() + 4) / (float) (cardWidth + 8)));
+}
+
+bool EffectsRack::isOutside (juce::Point<int> p) const
+{
+    return ! cardsArea.withRight (juce::jmax (cardsArea.getRight(), addCard.getRight())).expanded (24, 30).contains (p);
+}
+
+void EffectsRack::paintGap (juce::Graphics& g, int gap) const
+{
+    // A glowing accent bar where the effect will land.
+    auto x = (float) (cardsArea.getX() + gap * (cardWidth + 8)) - 4.0f;
+    auto bar = juce::Rectangle<float> (x - 1.5f, (float) cardsArea.getY() - 4.0f, 3.0f, (float) cardHeight + 8.0f);
+    g.setColour (colours::accent.withAlpha (0.25f));
+    g.fillRoundedRectangle (bar.expanded (3.0f, 0.0f), 3.0f);
+    g.setColour (colours::accent);
+    g.fillRoundedRectangle (bar, 1.5f);
+}
+
 int EffectsRack::cardAt (juce::Point<int> p) const
 {
     for (int i = 0; i < chain.size(); ++i)
@@ -133,10 +154,21 @@ void EffectsRack::paint (juce::Graphics& g)
     g.drawText ((target() < 0 ? juce::String ("MASTER") : (t != nullptr ? t->getName().toUpperCase() : juce::String())) + "  EFFECTS",
                 title, juce::Justification::centredLeft);
 
+    if (! chain.isEmpty())
+    {
+        g.setColour (colours::faint);
+        g.setFont (fonts::ui (10.5f));
+        g.drawText ("Drag to reorder, drag off to remove, drop new effects between cards",
+                    title.withTrimmedRight (masterButton.getWidth() + 12), juce::Justification::centredRight, true);
+    }
+
     for (int i = 0; i < chain.size(); ++i)
     {
         auto* p = chain[i];
-        auto r = cardBounds (dragFrom == i && dragTo >= 0 ? dragTo : i).toFloat();
+        if (draggingCard && i == dragFrom)
+            continue;   // drawn under the pointer below
+
+        auto r = cardBounds (i).toFloat();
         auto* fx = dynamic_cast<Effect*> (p);
         auto colour = fx != nullptr ? categoryColour (fx->info().category) : colours::dim;
         auto selected = p == open;
@@ -170,6 +202,12 @@ void EffectsRack::paint (juce::Graphics& g)
         g.drawLine (cross.getRight(), cross.getY(), cross.getX(), cross.getBottom(), 1.5f);
     }
 
+    if (draggingCard && ! dragOutside && dragTo >= 0)
+        paintGap (g, dragTo);
+
+    if (dropGap >= 0)
+        paintGap (g, dropGap);
+
     // "+ Add effect" card
     g.setColour (colours::line2);
     g.drawRoundedRectangle (addCard.toFloat().reduced (0.5f), 6.0f, 1.0f);
@@ -177,11 +215,29 @@ void EffectsRack::paint (juce::Graphics& g)
     g.setFont (fonts::ui (12.0f, fonts::Weight::semibold));
     g.drawText ("+  Add effect", addCard, juce::Justification::centred);
 
+    // The card being dragged follows the pointer; pulled off the rack it turns red: release to remove.
+    if (draggingCard && juce::isPositiveAndBelow (dragFrom, chain.size()))
+    {
+        auto r = juce::Rectangle<float> ((float) cardWidth, (float) cardHeight).withPosition ((dragPos - grabOffset).toFloat());
+        juce::DropShadow (juce::Colours::black.withAlpha (0.5f), 14, { 0, 4 }).drawForRectangle (g, r.toNearestInt());
+        g.setColour ((dragOutside ? colours::record.withAlpha (0.22f) : colours::raised2).withMultipliedAlpha (0.97f));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (dragOutside ? colours::record : colours::accent);
+        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.5f);
+        g.setColour (colours::text);
+        g.setFont (fonts::ui (12.0f, fonts::Weight::semibold));
+        g.drawText (chain[dragFrom]->getName(), r.toNearestInt().reduced (12, 6).removeFromTop (18), juce::Justification::centredLeft, true);
+        g.setColour (dragOutside ? colours::record.brighter (0.3f) : colours::dim);
+        g.setFont (fonts::ui (10.5f, dragOutside ? fonts::Weight::semibold : fonts::Weight::regular));
+        g.drawText (dragOutside ? "Release to remove" : "Drop between effects to move", r.toNearestInt().reduced (12, 6).withTrimmedTop (18),
+                    juce::Justification::centredLeft, true);
+    }
+
     if (chain.isEmpty())
     {
         g.setColour (colours::faint);
         g.setFont (fonts::ui (12.0f));
-        g.drawText (target() < 0 ? "No effects on the master yet." : "No effects on this track yet. Add one, or drag one from the Effects library on the right.",
+        g.drawText (target() < 0 ? "No effects on the master yet." : "No effects on this track yet. Drag one here from the Effects library on the right, or click Add effect.",
                     getLocalBounds().withTrimmedTop (cardsArea.getBottom() + 10).withHeight (30), juce::Justification::centred);
     }
 }
@@ -250,20 +306,110 @@ void EffectsRack::mouseDown (const juce::MouseEvent& e)
 
 void EffectsRack::mouseDrag (const juce::MouseEvent& e)
 {
-    if (dragFrom < 0 || std::abs (e.getDistanceFromDragStartX()) < 6)
+    if (dragFrom < 0 || (! draggingCard && e.getDistanceFromDragStart() < 6))
         return;
 
-    dragTo = juce::jlimit (0, chain.size() - 1, (e.x - cardsArea.getX() + cardWidth / 2) / (cardWidth + 8));
+    if (! draggingCard)
+    {
+        draggingCard = true;
+        grabOffset = e.getMouseDownPosition() - cardBounds (dragFrom).getPosition();
+    }
+
+    dragPos = e.getPosition();
+    dragOutside = isOutside (dragPos);
+    dragTo = dragOutside ? -1 : gapAt (dragPos.x - grabOffset.x + cardWidth / 2);
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
     repaint();
 }
 
 void EffectsRack::mouseUp (const juce::MouseEvent&)
 {
-    if (dragFrom >= 0 && dragTo >= 0 && dragTo != dragFrom && ! refuseWhileRecording())
-        session.moveEffect (*chain[dragFrom], dragTo);
+    if (draggingCard && juce::isPositiveAndBelow (dragFrom, chain.size()) && ! refuseWhileRecording())
+    {
+        auto* p = chain[dragFrom];
 
+        if (dragOutside)
+        {
+            auto name = p->getName();
+
+            if (p == open)
+                openPanel (nullptr);
+
+            session.removeEffect (*p);
+
+            if (onMessage)
+                onMessage ("Removed " + name + ". Cmd+Z brings it back.");
+        }
+        else if (dragTo >= 0)
+        {
+            // A gap after the card's own place means one less once it has moved out of the way.
+            auto position = dragTo > dragFrom ? dragTo - 1 : dragTo;
+
+            if (position != dragFrom)
+                session.moveEffect (*p, position);
+        }
+    }
+
+    draggingCard = dragOutside = false;
     dragFrom = dragTo = -1;
+    setMouseCursor (juce::MouseCursor::NormalCursor);
     rebuild();
+}
+
+bool EffectsRack::isInterestedInDragSource (const SourceDetails& d)
+{
+    return d.description.toString().startsWith ("effect:");
+}
+
+void EffectsRack::itemDragEnter (const SourceDetails& d)  { itemDragMove (d); }
+
+void EffectsRack::itemDragMove (const SourceDetails& d)
+{
+    auto gap = gapAt (d.localPosition.x);
+
+    if (gap != dropGap)
+    {
+        dropGap = gap;
+        repaint();
+    }
+}
+
+void EffectsRack::itemDragExit (const SourceDetails&)
+{
+    dropGap = -1;
+    repaint();
+}
+
+void EffectsRack::itemDropped (const SourceDetails& d)
+{
+    auto gap = dropGap >= 0 ? dropGap : chain.size();
+    dropGap = -1;
+    auto key = d.description.toString().fromFirstOccurrenceOf ("effect:", false, false);
+
+    if (refuseWhileRecording())
+    {
+        repaint();
+        return;
+    }
+
+    if (key.startsWith ("chain:"))
+    {
+        session.applyChain (target(), key.fromFirstOccurrenceOf ("chain:", false, false));
+        rebuild();
+        return;
+    }
+
+    if (auto* p = session.addEffect (target(), key, gap))
+    {
+        rebuild();
+        openPanel (p);
+    }
+    else if (onMessage)
+    {
+        onMessage (session.whyCantAddEffect (target()));
+    }
+
+    repaint();
 }
 
 void EffectsRack::showAddMenu()
@@ -299,7 +445,7 @@ void EffectsRack::showAddMenu()
             presets.addItem ("Default", [this, chainTarget, id]
             {
                 if (auto* p = session.addEffect (chainTarget, id)) { rebuild(); openPanel (p); }
-                else if (onMessage) onMessage ("This chain is full. Remove an effect to make room.");
+                else if (onMessage) onMessage (session.whyCantAddEffect (chainTarget));
             });
             presets.addSeparator();
 
@@ -307,7 +453,7 @@ void EffectsRack::showAddMenu()
                 presets.addItem (preset.name, [this, chainTarget, id, name = preset.name]
                 {
                     if (auto* p = session.addEffect (chainTarget, id)) { session.applyPreset (*p, name); rebuild(); openPanel (p); }
-                    else if (onMessage) onMessage ("This chain is full. Remove an effect to make room.");
+                    else if (onMessage) onMessage (session.whyCantAddEffect (chainTarget));
                 });
 
             sub.addSubMenu (info.name, presets);
