@@ -101,7 +101,7 @@ private:
 class ArrangeView::Lanes : public juce::Component
 {
 public:
-    Lanes (Session& s, TimelineView& v) : session (s), view (v) {}
+    Lanes (Session& s, Selection& sel, TimelineView& v) : session (s), selection (sel), view (v) {}
 
     void paint (juce::Graphics& g) override
     {
@@ -124,6 +124,13 @@ public:
         for (int i = 0; i < rows; ++i)
         {
             auto row = lane.withY (i * trackHeight).withHeight (trackHeight);
+
+            if (i == selection.selectedTrack())
+            {
+                g.setColour (colours::raised.withAlpha (0.55f));
+                g.fillRect (row);
+            }
+
             g.setColour (colours::line);
             g.drawHorizontalLine (row.getBottom() - 1, (float) row.getX(), (float) row.getRight());
 
@@ -197,7 +204,15 @@ public:
             return;
 
         auto* clip = clipAt (e.getPosition());
-        selectedClip = clip != nullptr ? clip->itemID : te::EditItemID();
+        auto trackIndex = e.y / trackHeight;
+
+        if (clip != nullptr)
+            selection.selectClip (clip->itemID, trackIndex);
+        else if (trackIndex < session.numTracks())
+            selection.selectTrack (trackIndex);
+        else
+            selection.clear();
+
         repaint();
 
         if (e.mods.isPopupMenu())
@@ -205,7 +220,13 @@ public:
             if (clip != nullptr)
             {
                 juce::PopupMenu m;
-                m.addItem ("Delete recording", ! session.isRecording(), false, [this] { deleteSelectedClip(); });
+                m.addItem ("Delete recording", ! session.isRecording(), false, [this]
+                {
+                    if (auto* c = te::findClipForID (session.edit(), selection.selectedClip()))
+                        session.deleteClip (c);
+
+                    selection.selectTrack (selection.selectedTrack());
+                });
                 m.showMenuAsync ({});
             }
             return;
@@ -213,19 +234,6 @@ public:
 
         if (clip == nullptr)
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
-    }
-
-    bool deleteSelectedClip()
-    {
-        if (selectedClip == te::EditItemID())
-            return false;
-
-        if (auto* clip = te::findClipForID (session.edit(), selectedClip))
-            session.deleteClip (clip);
-
-        selectedClip = {};
-        repaint();
-        return true;
     }
 
     /** Drops cached waveforms for recordings that no longer exist. */
@@ -310,7 +318,7 @@ private:
         if (! box.intersects (row))
             return;
 
-        paintClipBox (g, box, colour, clip.getName(), clip.itemID == selectedClip);
+        paintClipBox (g, box, colour, clip.getName(), clip.itemID == selection.selectedClip());
 
         if (auto* thumb = thumbnailFor (clip))
         {
@@ -361,17 +369,18 @@ private:
     }
 
     Session& session;
+    Selection& selection;
     TimelineView& view;
-    te::EditItemID selectedClip;
     std::map<juce::String, std::unique_ptr<te::SmartThumbnail>> thumbnails;
 };
 
 //==============================================================================
-ArrangeView::ArrangeView (Session& s)
-    : session (s),
+ArrangeView::ArrangeView (Session& s, Selection& sel)
+    : session (s), selection (sel),
       ruler (std::make_unique<Ruler> (s, view)),
-      lanes (std::make_unique<Lanes> (s, view))
+      lanes (std::make_unique<Lanes> (s, sel, view))
 {
+    selection.addChangeListener (this);
     addAndMakeVisible (*ruler);
     addAndMakeVisible (viewport);
     addAndMakeVisible (addTrackButton);
@@ -387,6 +396,7 @@ ArrangeView::ArrangeView (Session& s)
 
 ArrangeView::~ArrangeView()
 {
+    selection.removeChangeListener (this);
     viewport.setViewedComponent (nullptr, false);
 }
 
@@ -400,9 +410,19 @@ void ArrangeView::addTrack()
     rebuildHeaders();
 }
 
-bool ArrangeView::deleteSelection()
+void ArrangeView::zoom (double factor)
 {
-    return lanes->deleteSelectedClip();
+    view.zoomAround (juce::jmax (0, view.timeToX (session.position())), factor);
+    ruler->repaint();
+    lanes->repaint();
+}
+
+void ArrangeView::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    for (auto* h : headers)
+        h->repaint();
+
+    lanes->repaint();
 }
 
 void ArrangeView::confirmDeleteTrack (int index)
@@ -418,6 +438,7 @@ void ArrangeView::confirmDeleteTrack (int index)
         if (safe != nullptr)
         {
             safe->session.deleteTrack (index);
+            safe->selection.clear();
             safe->rebuildHeaders();
         }
     };
@@ -448,12 +469,13 @@ void ArrangeView::rebuildHeaders()
 
     for (int i = 0; i < session.numTracks(); ++i)
     {
-        auto* h = headers.add (new TrackHeader (session, i));
+        auto* h = headers.add (new TrackHeader (session, selection, i));
         h->onDeleteRequested = [this] (int index) { confirmDeleteTrack (index); };
         h->onArmWithoutInput = [this] (int index) { if (onArmWithoutInput) onArmWithoutInput (index); };
         lanes->addAndMakeVisible (h);
     }
 
+    selection.tracksChanged (session.numTracks());
     lanes->pruneThumbnails();
     layoutRows();
 }

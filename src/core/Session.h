@@ -65,12 +65,13 @@ public:
     void setTrackInput (int trackIndex, const juce::String& inputName);
     juce::String trackInput (int trackIndex) const;
 
+    /** Arming a track disarms any other track on the same input (one take per input). */
     void setArmed (int trackIndex, bool);
     bool isArmed (int trackIndex) const;
 
-    /** Sets when the track's input is heard live (applies to the input feeding that track). */
-    void setMonitoring (int trackIndex, te::InputDevice::MonitorMode);
-    te::InputDevice::MonitorMode monitoring (int trackIndex) const;
+    /** "Hear yourself": when on, the inputs of armed tracks are heard live; when off, never. */
+    void setLiveMonitoring (bool on);
+    bool liveMonitoring() const { return liveMonitoringOn; }
 
     /** Starts recording on the armed tracks, or stops and keeps the take. Does nothing if no track is armed. */
     void toggleRecord();
@@ -129,6 +130,7 @@ private:
     std::unique_ptr<te::Edit> editPtr;
     juce::ValueTree watchedState;
     bool dirty = false;
+    bool liveMonitoringOn = false;
 
     JUCE_DECLARE_NON_COPYABLE (Session)
 };

@@ -2,16 +2,18 @@
 
 #include "TrackHeader.h"
 #include "core/TimelineView.h"
+#include "core/Selection.h"
 
 namespace ts
 {
 /** The timeline: a "Tracks" corner and bar ruler on top, then one row per track (header on the
     left, lane with recordings on the right) and the playhead. */
 class ArrangeView : public juce::Component,
-                    private juce::Timer
+                    private juce::Timer,
+                    private juce::ChangeListener
 {
 public:
-    explicit ArrangeView (Session&);
+    ArrangeView (Session&, Selection&);
     ~ArrangeView() override;
 
     std::function<void (int trackIndex)> onArmWithoutInput;
@@ -19,8 +21,8 @@ public:
     /** Adds a track with the next colour and the next free input. */
     void addTrack();
 
-    /** Deletes the selected recording. Returns false if none is selected. */
-    bool deleteSelection();
+    /** Zooms around the playhead (2 = twice as wide). */
+    void zoom (double factor);
 
     /** Asks first when the track has recordings. */
     void confirmDeleteTrack (int index);
@@ -36,10 +38,12 @@ private:
     class Lanes;
 
     void timerCallback() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void rebuildHeaders();
     void layoutRows();
 
     Session& session;
+    Selection& selection;
     TimelineView view;
     std::unique_ptr<Ruler> ruler;
     std::unique_ptr<Lanes> lanes;

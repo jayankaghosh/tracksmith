@@ -11,8 +11,6 @@ namespace
 {
     constexpr const char* lastSongKey = "lastSong";
 
-
-    enum MenuIds { newSong = 1, openSong, save, reveal, settings, addTrack };
 }
 
 MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
@@ -49,6 +47,10 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
             if (dm.setAudioDeviceSetup (setup, true).isEmpty())
                 banner.show (returned + " is back.");
         });
+
+    commandManager.registerAllCommandsForTarget (this);
+    commandManager.setFirstCommandTarget (this);
+    addKeyListener (commandManager.getKeyMappings());
 
     setSize (1280, 800);
 }
@@ -128,6 +130,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
     autosaver = nullptr;
     session = nullptr;
 
+    selection.clear();
     session = Session::open (engine, folder);
 
     if (session == nullptr)
@@ -137,15 +140,21 @@ void MainComponent::openSong (const ProjectFolder& folder)
         return;
     }
 
+    session->setLiveMonitoring (properties.getUserSettings()->getBoolValue ("hearYourself", false));
     autosaver = std::make_unique<Autosaver> (*session);
     session->onRecordingStopped = [this] { if (autosaver) autosaver->saveNow(); };
 
     transport = std::make_unique<TransportBar> (*session);
     transport->onRecordPressed = [this] { record(); };
     transport->onSettingsPressed = [this] { showAudioSettings(); };
+    transport->onHearYourselfChanged = [this] (bool on)
+    {
+        properties.getUserSettings()->setValue ("hearYourself", on);
+        properties.saveIfNeeded();
+    };
     addAndMakeVisible (*transport);
 
-    arrange = std::make_unique<ArrangeView> (*session);
+    arrange = std::make_unique<ArrangeView> (*session, selection);
     arrange->onArmWithoutInput = [this] (int)
     {
         banner.show ("Pick an input for this track first (the box under its name).");
@@ -307,53 +316,154 @@ void MainComponent::resized()
         arrange->setBounds (r);
 }
 
-bool MainComponent::keyPressed (const juce::KeyPress& key)
+bool MainComponent::isTyping() const
 {
-    if (session == nullptr)
+    return dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr;
+}
+
+void MainComponent::deleteSelection()
+{
+    if (session == nullptr || isTyping() || session->isRecording())
+        return;
+
+    if (selection.hasClip())
+    {
+        if (auto* clip = te::findClipForID (session->edit(), selection.selectedClip()))
+            session->deleteClip (clip);
+
+        selection.selectTrack (selection.selectedTrack());
+    }
+    else if (selection.hasTrack())
+    {
+        arrange->confirmDeleteTrack (selection.selectedTrack());
+    }
+}
+
+//==============================================================================
+void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
+{
+    ids.addArray (commands::all());
+}
+
+void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
+{
+    commands::describe (id, info);
+
+    auto hasSong = session != nullptr;
+    auto recording = hasSong && session->isRecording();
+    auto track = hasSong ? session->track (selection.selectedTrack()) : nullptr;
+
+    switch (id)
+    {
+        case commands::newSong: case commands::openSong: case commands::audioSettings:
+            info.setActive (! recording); break;
+        case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::zoomIn: case commands::zoomOut:
+            info.setActive (hasSong); break;
+        case commands::addTrack:
+            info.setActive (hasSong && ! recording); break;
+        case commands::deleteSelection:
+            info.setActive (hasSong && ! recording && selection.hasTrack()); break;
+        case commands::selectPrevTrack: case commands::selectNextTrack:
+            info.setActive (hasSong && session->numTracks() > 0); break;
+        case commands::muteTrack:
+            info.setActive (track != nullptr); info.setTicked (track != nullptr && track->isMuted (false)); break;
+        case commands::soloTrack:
+            info.setActive (track != nullptr); info.setTicked (track != nullptr && track->isSolo (false)); break;
+        case commands::armTrack:
+            info.setActive (track != nullptr && ! recording);
+            info.setTicked (track != nullptr && session->isArmed (selection.selectedTrack())); break;
+        default:
+            info.setActive (false); break; // arrives with later tasks
+    }
+}
+
+bool MainComponent::perform (const InvocationInfo& info)
+{
+
+    if (session == nullptr && info.commandID != commands::newSong && info.commandID != commands::openSong && info.commandID != commands::audioSettings)
         return false;
 
-    auto cmd = juce::ModifierKeys::commandModifier;
+    auto index = selection.selectedTrack();
+    auto* track = session != nullptr ? session->track (index) : nullptr;
 
-    if (key == juce::KeyPress::spaceKey)                         { session->togglePlay(); return true; }
-    if (key == juce::KeyPress ('r') || key == juce::KeyPress ('R')) { record(); return true; }
-    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
-        return arrange->deleteSelection();
-    if (key == juce::KeyPress::homeKey)                          { session->setPosition ({}); return true; }
-    if (key == juce::KeyPress ('s', cmd, 0))                     { saveSong (true); return true; }
-    if (key == juce::KeyPress ('t', cmd, 0))                     { arrange->addTrack(); return true; }
-    if (key == juce::KeyPress ('n', cmd, 0))                     { newSongDialog(); return true; }
-    if (key == juce::KeyPress ('o', cmd, 0))                     { openSongDialog(); return true; }
+    switch (info.commandID)
+    {
+        case commands::newSong:          newSongDialog(); break;
+        case commands::openSong:         openSongDialog(); break;
+        case commands::save:             saveSong (true); break;
+        case commands::revealSong:       session->folder().root.revealToUser(); break;
+        case commands::audioSettings:    showAudioSettings(); break;
+        case commands::deleteSelection:  deleteSelection(); break;
+        case commands::addTrack:         arrange->addTrack(); selection.selectTrack (session->numTracks() - 1); break;
+        case commands::togglePlay:       session->togglePlay(); break;
+        case commands::record:           record(); break;
+        case commands::toStart:          session->setPosition ({}); break;
+        case commands::zoomIn:           arrange->zoom (1.5); break;
+        case commands::zoomOut:          arrange->zoom (1.0 / 1.5); break;
 
-    return false;
+        case commands::selectPrevTrack:
+            selection.selectTrack (juce::jlimit (0, session->numTracks() - 1, index < 0 ? 0 : index - 1)); break;
+        case commands::selectNextTrack:
+            selection.selectTrack (juce::jlimit (0, session->numTracks() - 1, index + 1)); break;
+
+        case commands::muteTrack:        if (track != nullptr) track->setMute (! track->isMuted (false)); break;
+        case commands::soloTrack:        if (track != nullptr) track->setSolo (! track->isSolo (false)); break;
+        case commands::armTrack:
+            if (track != nullptr)
+            {
+                if (session->trackInput (index).isEmpty())
+                    banner.show ("Pick an input for this track first (the box under its name).");
+                else
+                    session->setArmed (index, ! session->isArmed (index));
+            }
+            break;
+
+        default: return false;
+    }
+
+    commandManager.commandStatusChanged();
+    return true;
 }
 
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "File", "Track" };
+    return { "File", "Edit", "Track", "Transport", "View", "Audio" };
 }
 
-juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String&)
+juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& name)
 {
     juce::PopupMenu m;
+    auto add = [&] (juce::CommandID id) { m.addCommandItem (&commandManager, id); };
 
     if (index == 0)
     {
-        m.addItem (juce::PopupMenu::Item ("New Song...").setAction ([this] { newSongDialog(); }));
-        m.addItem (juce::PopupMenu::Item ("Open Song...").setAction ([this] { openSongDialog(); }));
+        for (auto id : { commands::newSong, commands::openSong }) add (id);
         m.addSeparator();
-        m.addItem (juce::PopupMenu::Item ("Save").setAction ([this] { saveSong (true); }));
-        m.addItem (juce::PopupMenu::Item ("Show Song in Finder").setAction ([this]
-        {
-            if (session != nullptr)
-                session->folder().root.revealToUser();
-        }));
+        for (auto id : { commands::save, commands::revealSong }) add (id);
         m.addSeparator();
-        m.addItem (juce::PopupMenu::Item ("Audio Settings...").setAction ([this] { showAudioSettings(); }));
+        add (commands::importAudio);
+        return m;
     }
-    else if (index == 1)
+
+    if (index == 1)
     {
-        m.addItem (juce::PopupMenu::Item ("Add Track").setAction ([this] { if (arrange) arrange->addTrack(); }));
+        for (auto id : { commands::undo, commands::redo }) add (id);
+        m.addSeparator();
+        for (auto id : { commands::splitAtPlayhead, commands::duplicate, commands::deleteSelection }) add (id);
+        m.addSeparator();
+        for (auto id : { commands::nudgeLeft, commands::nudgeRight, commands::addMarker }) add (id);
+        return m;
+    }
+
+    // The rest list their category in order.
+    for (auto id : commands::all())
+    {
+        juce::ApplicationCommandInfo info (id);
+        commands::describe (id, info);
+
+        if (info.categoryName == name)
+            add (id);
     }
 
     return m;
@@ -370,6 +480,9 @@ MainWindow::MainWindow (te::Engine& engine, juce::ApplicationProperties& props)
     setResizeLimits (900, 560, 10000, 10000);
     centreWithSize (1280, 800);
     setVisible (true);
+
+    mainComponent->setApplicationCommandManagerToWatch (&mainComponent->getCommandManager());
+    addKeyListener (mainComponent->getCommandManager().getKeyMappings());
 
    #if JUCE_MAC
     juce::MenuBarModel::setMacMainMenu (mainComponent);

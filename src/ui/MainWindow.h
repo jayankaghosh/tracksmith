@@ -7,12 +7,15 @@
 #include "SidePanel.h"
 #include "core/Autosaver.h"
 #include "core/DeviceWatcher.h"
+#include "core/Selection.h"
+#include "Commands.h"
 
 namespace ts
 {
 /** Everything inside the main window for one open song. */
 class MainComponent : public juce::Component,
-                      public juce::MenuBarModel
+                      public juce::MenuBarModel,
+                      public juce::ApplicationCommandTarget
 {
 public:
     MainComponent (te::Engine&, juce::ApplicationProperties&);
@@ -26,7 +29,14 @@ public:
 
     void resized() override;
     void paint (juce::Graphics&) override;
-    bool keyPressed (const juce::KeyPress&) override;
+
+    juce::ApplicationCommandManager& getCommandManager() { return commandManager; }
+
+    // ApplicationCommandTarget
+    juce::ApplicationCommandTarget* getNextCommandTarget() override { return nullptr; }
+    void getAllCommands (juce::Array<juce::CommandID>&) override;
+    void getCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&) override;
+    bool perform (const InvocationInfo&) override;
 
     // MenuBarModel
     juce::StringArray getMenuBarNames() override;
@@ -39,6 +49,8 @@ private:
     void openSongDialog();
     void showAudioSettings();
     void record();
+    void deleteSelection();
+    bool isTyping() const;
 
     /** Asks macOS for audio input access if needed (reopening the device once granted), then runs `then`. */
     void ensureMicrophoneAccess (std::function<void()> then);
@@ -56,6 +68,8 @@ private:
     SidePanel sidePanel;
     juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;
+    Selection selection;
+    juce::ApplicationCommandManager commandManager;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (MainComponent)
 };

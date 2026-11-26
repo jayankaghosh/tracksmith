@@ -21,6 +21,7 @@ set(TS_CORE_SOURCES
     src/core/ProjectFolder.cpp
     src/core/Session.cpp
     src/core/Format.cpp
+    src/core/Selection.cpp
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
     src/core/Recovery.cpp
@@ -33,6 +34,7 @@ set(TS_UI_SOURCES
     src/ui/AudioSettingsPanel.cpp
     src/ui/DeviceBanner.cpp
     src/ui/Theme.cpp
+    src/ui/Commands.cpp
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp
     src/ui/SidePanel.cpp

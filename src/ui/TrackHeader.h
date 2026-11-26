@@ -2,14 +2,15 @@
 
 #include "Widgets.h"
 #include "core/Session.h"
+#include "core/Selection.h"
 
 namespace ts
 {
-/** The controls on the left of each track: colour, name, R/S/M, delete, input, monitor and a live meter. */
+/** The controls on the left of each track: colour, name, R/S/M, delete, input and a live meter. */
 class TrackHeader : public juce::Component
 {
 public:
-    TrackHeader (Session&, int trackIndex);
+    TrackHeader (Session&, Selection&, int trackIndex);
 
     /** Re-reads the track's state (called regularly by the arrange view). */
     void refresh();
@@ -19,6 +20,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
     static constexpr int width = 240;
@@ -28,6 +30,7 @@ private:
     te::AudioTrack* track() const { return session.track (index); }
 
     Session& session;
+    Selection& selection;
     const int index;
 
     juce::Label nameLabel;
@@ -35,7 +38,6 @@ private:
            muteButton { "M", colours::mute, juce::Colours::black };
     IconButton deleteButton { "Delete track", icons::cross() };
     juce::ComboBox inputBox;
-    juce::TextButton monitorButton { "Auto" };
     LevelMeter meter { LevelMeter::Orientation::horizontal, 1 };
     juce::StringArray listedInputs;
 };

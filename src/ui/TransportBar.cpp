@@ -8,6 +8,15 @@ TransportBar::TransportBar (Session& s) : session (s)
     for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &settingsButton })
         addAndMakeVisible (b);
 
+    addAndMakeVisible (hearYourself);
+    hearYourself.setTooltip ("Hear the armed track's input live while you play or sing. Use headphones to avoid feedback.");
+    hearYourself.setToggleState (session.liveMonitoring(), juce::dontSendNotification);
+    hearYourself.onClick = [this]
+    {
+        session.setLiveMonitoring (hearYourself.getToggleState());
+        if (onHearYourselfChanged) onHearYourselfChanged (hearYourself.getToggleState());
+    };
+
     toStart.onClick      = [this] { session.setPosition (te::TimePosition()); };
     playButton.onClick   = [this] { session.togglePlay(); };
     stopButton.onClick   = [this] { session.stop(); session.setPosition (te::TimePosition()); };
@@ -39,6 +48,8 @@ void TransportBar::resized()
     r.removeFromLeft (14);
     tempoArea = r.removeFromLeft (56);
     timeSigArea = r.removeFromLeft (40);
+    r.removeFromLeft (8);
+    hearYourself.setBounds (r.removeFromLeft (128).withSizeKeepingCentre (128, 28));
 
     settingsButton.setBounds (r.removeFromRight (32).withSizeKeepingCentre (32, 28));
     r.removeFromRight (10);

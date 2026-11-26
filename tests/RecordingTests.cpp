@@ -165,6 +165,41 @@ struct RecordingTests : juce::UnitTest
             expectEquals (s->track (0)->getClips().size(), 1);
         }
 
+        beginTest ("only one armed track per input");
+        {
+            auto s = newSession();
+            auto in = s->availableInputs();
+            s->addTrack ("Guitar A");  s->setTrackInput (0, in[0]);
+            s->addTrack ("Guitar B");  s->setTrackInput (1, in[0]);
+            s->addTrack ("Vocal");     s->setTrackInput (2, in[1]);
+
+            s->setArmed (0, true);
+            s->setArmed (1, true);
+            expect (! s->isArmed (0), "arming B on the same input disarms A");
+            expect (s->isArmed (1));
+
+            s->setArmed (2, true);
+            expect (s->isArmed (1) && s->isArmed (2), "different inputs can be armed together");
+        }
+
+        beginTest ("hearing yourself is one switch for the whole song");
+        {
+            auto s = newSession();
+            auto in = s->availableInputs();
+            s->addTrack ("Guitar");  s->setTrackInput (0, in[0]);
+            s->addTrack ("Vocal");   s->setTrackInput (1, in[1]);
+
+            s->setLiveMonitoring (false);
+            expect (! s->liveMonitoring());
+            for (auto* d : engine.getDeviceManager().getWaveInputDevices())
+                expect (d->getMonitorMode() == te::InputDevice::MonitorMode::off);
+
+            s->setLiveMonitoring (true);
+            expect (s->liveMonitoring());
+            for (auto* d : engine.getDeviceManager().getWaveInputDevices())
+                expect (d->getMonitorMode() == te::InputDevice::MonitorMode::automatic, "heard only while armed");
+        }
+
         beginTest ("new tracks pick the next free input");
         {
             auto s = newSession();

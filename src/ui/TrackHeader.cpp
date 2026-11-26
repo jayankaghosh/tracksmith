@@ -2,9 +2,7 @@
 
 namespace ts
 {
-using MonitorMode = te::InputDevice::MonitorMode;
-
-TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
+TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), selection (sel), index (i)
 {
     addAndMakeVisible (nameLabel);
     nameLabel.setEditable (false, true);
@@ -13,13 +11,12 @@ TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
     nameLabel.setTooltip ("Double-click to rename");
     nameLabel.onTextChange = [this] { session.renameTrack (index, nameLabel.getText()); };
 
-    for (auto* b : std::initializer_list<juce::Component*> { &armButton, &soloButton, &muteButton, &deleteButton, &monitorButton, &inputBox, &meter })
+    for (auto* b : std::initializer_list<juce::Component*> { &armButton, &soloButton, &muteButton, &deleteButton, &inputBox, &meter })
         addAndMakeVisible (b);
 
     armButton.setTooltip ("Arm for recording");
     soloButton.setTooltip ("Solo");
     muteButton.setTooltip ("Mute");
-    monitorButton.setTooltip ("Hear this input live: Auto (while armed), On, Off");
     inputBox.setTooltip ("Which input of your audio interface this track records");
 
     deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
@@ -34,15 +31,6 @@ TrackHeader::TrackHeader (Session& s, int i) : session (s), index (i)
         }
 
         session.setArmed (index, ! session.isArmed (index));
-        refresh();
-    };
-
-    monitorButton.onClick = [this]
-    {
-        auto now = session.monitoring (index);
-        session.setMonitoring (index, now == MonitorMode::automatic ? MonitorMode::on
-                                    : now == MonitorMode::on        ? MonitorMode::off
-                                                                    : MonitorMode::automatic);
         refresh();
     };
 
@@ -100,16 +88,14 @@ void TrackHeader::refresh()
     inputBox.setEnabled (! recording);
     deleteButton.setEnabled (! recording);
 
-    auto mode = session.monitoring (index);
-    monitorButton.setButtonText (mode == MonitorMode::automatic ? "Auto" : mode == MonitorMode::on ? "On" : "Off");
-    monitorButton.setToggleState (mode == MonitorMode::on, juce::dontSendNotification);
 
     repaint();
 }
 
 void TrackHeader::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::panel);
+    auto selected = selection.selectedTrack() == index;
+    g.fillAll (selected ? colours::raised : colours::panel);
 
     if (auto* t = track())
     {
@@ -119,6 +105,17 @@ void TrackHeader::paint (juce::Graphics& g)
 
     g.setColour (colours::line);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+
+    if (selected)
+    {
+        g.setColour (colours::accent.withAlpha (0.7f));
+        g.drawRect (getLocalBounds().withTrimmedLeft (3).withTrimmedBottom (1), 1);
+    }
+}
+
+void TrackHeader::mouseDown (const juce::MouseEvent&)
+{
+    selection.selectTrack (index);
 }
 
 void TrackHeader::resized()
@@ -138,10 +135,7 @@ void TrackHeader::resized()
     nameLabel.setBounds (top.translated (-4, 0));
 
     r.removeFromTop (8);
-    auto mid = r.removeFromTop (22);
-    monitorButton.setBounds (mid.removeFromRight (44));
-    mid.removeFromRight (6);
-    inputBox.setBounds (mid);
+    inputBox.setBounds (r.removeFromTop (22));
 
     r.removeFromTop (9);
     meter.setBounds (r.removeFromTop (4));

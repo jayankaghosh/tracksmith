@@ -16,6 +16,7 @@ namespace icons
     juce::Path gear();
     juce::Path plus();
     juce::Path cross();
+    juce::Path headphones();
 }
 
 /** A square icon button. Styles: plain, primary (white with the logo's indigo icon), record. */
@@ -32,6 +33,17 @@ public:
 private:
     juce::Path icon;
     Style style;
+};
+
+/** A pill toggle with an icon and a label, lit in the accent colour when on. */
+class PillToggle : public juce::Button
+{
+public:
+    PillToggle (const juce::String& text, juce::Path icon);
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    juce::Path icon;
 };
 
 /** Small square text toggle used on tracks and strips (R, S, M). */

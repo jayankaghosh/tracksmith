@@ -65,6 +65,17 @@ namespace icons
         return p;
     }
 
+    juce::Path headphones()
+    {
+        juce::Path p;
+        p.startNewSubPath (2.5f, 10.0f);
+        p.cubicTo (2.5f, 1.5f, 13.5f, 1.5f, 13.5f, 10.0f);
+        juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (p, p);
+        p.addRoundedRectangle (1.5f, 9.0f, 3.5f, 5.5f, 1.4f);
+        p.addRoundedRectangle (11.0f, 9.0f, 3.5f, 5.5f, 1.4f);
+        return p;
+    }
+
     juce::Path cross()
     {
         juce::Path p;
@@ -118,6 +129,37 @@ void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
     g.setColour (fg);
     g.fillPath (icon, juce::RectanglePlacement (juce::RectanglePlacement::centred)
                           .getTransformToFit (juce::Rectangle<float> (0, 0, 16, 16), iconArea));
+}
+
+//==============================================================================
+PillToggle::PillToggle (const juce::String& text, juce::Path i) : juce::Button (text), icon (std::move (i))
+{
+    setClickingTogglesState (true);
+}
+
+void PillToggle::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    auto on = getToggleState();
+    auto bg = on ? colours::accent.withAlpha (0.18f) : (over ? colours::raised2 : colours::raised);
+
+    if (down)
+        bg = bg.brighter (0.1f);
+
+    g.setColour (bg);
+    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+    g.setColour (on ? colours::accent : colours::line);
+    g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
+
+    auto content = getLocalBounds().reduced (10, 0);
+    auto iconArea = content.removeFromLeft (14).withSizeKeepingCentre (14, 14).toFloat();
+    g.setColour (on ? colours::accent : colours::dim);
+    g.fillPath (icon, juce::RectanglePlacement (juce::RectanglePlacement::centred)
+                          .getTransformToFit (juce::Rectangle<float> (0, 0, 16, 16), iconArea));
+    content.removeFromLeft (6);
+    g.setColour (on ? colours::text : colours::dim);
+    g.setFont (fonts::ui (11.5f, fonts::Weight::semibold));
+    g.drawText (getButtonText(), content, juce::Justification::centredLeft);
 }
 
 //==============================================================================

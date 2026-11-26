@@ -14,6 +14,7 @@ public:
     explicit TransportBar (Session&);
 
     std::function<void()> onRecordPressed, onSettingsPressed;
+    std::function<void (bool)> onHearYourselfChanged;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -30,6 +31,7 @@ private:
                playButton { "Play / pause (Space)", icons::play(), IconButton::Style::primary },
                recordButton { "Record on armed tracks (R)", icons::record(), IconButton::Style::record },
                settingsButton { "Audio settings", icons::gear() };
+    PillToggle hearYourself { "Hear yourself", icons::headphones() };
 
     juce::Rectangle<int> brandArea, transportGroup, lcdArea, tempoArea, timeSigArea, statusArea, cpuArea;
     juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText;

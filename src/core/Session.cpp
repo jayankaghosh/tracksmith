@@ -60,6 +60,7 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     // Tracktion tidies the state up while loading; only changes after that count.
     editPtr->dispatchPendingUpdatesSynchronously();
     watchedState.addListener (this);
+    setLiveMonitoring (false); // the app turns it on if the user asked to hear themselves
     editPtr->getTransport().addListener (this);
     editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&deviceStopGuard);
 }
@@ -310,8 +311,14 @@ void Session::setTrackInput (int trackIndex, const juce::String& inputName)
     }
 
     if (inputName.isNotEmpty())
+    {
         if (auto* in = inputNamed (inputName))
+        {
             [[maybe_unused]] auto r = in->setTarget (t->itemID, false, &editPtr->getUndoManager());
+            in->getInputDevice().setMonitorMode (liveMonitoringOn ? te::InputDevice::MonitorMode::automatic
+                                                                  : te::InputDevice::MonitorMode::off);
+        }
+    }
 
     editPtr->dispatchPendingUpdatesSynchronously();
 }
@@ -331,6 +338,11 @@ void Session::setArmed (int trackIndex, bool armed)
 
     if (auto* in = inputFeeding (trackIndex))
     {
+        if (armed)
+            for (auto target : in->getTargets())
+                if (target != track (trackIndex)->itemID)
+                    in->setRecordingEnabled (target, false);
+
         in->setRecordingEnabled (track (trackIndex)->itemID, armed);
         editPtr->dispatchPendingUpdatesSynchronously();
     }
@@ -353,18 +365,13 @@ bool Session::anyTrackArmed() const
     return false;
 }
 
-void Session::setMonitoring (int trackIndex, te::InputDevice::MonitorMode mode)
+void Session::setLiveMonitoring (bool on)
 {
-    if (auto* in = inputFeeding (trackIndex))
-        in->getInputDevice().setMonitorMode (mode);
-}
+    liveMonitoringOn = on;
+    auto mode = on ? te::InputDevice::MonitorMode::automatic : te::InputDevice::MonitorMode::off;
 
-te::InputDevice::MonitorMode Session::monitoring (int trackIndex) const
-{
-    if (auto* in = inputFeeding (trackIndex))
-        return in->getInputDevice().getMonitorMode();
-
-    return te::InputDevice::MonitorMode::automatic;
+    for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        d->setMonitorMode (mode);
 }
 
 void Session::toggleRecord()
