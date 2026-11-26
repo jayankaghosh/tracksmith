@@ -17,6 +17,10 @@ public:
 
     std::function<void (int trackIndex)> onDeleteRequested;
     std::function<void (int trackIndex)> onArmWithoutInput;
+    std::function<void (int trackIndex)> onMenuRequested;
+
+    /** Opens the name for editing. */
+    void startRename() { nameLabel.showEditor(); }
 
     void paint (juce::Graphics&) override;
     void resized() override;

@@ -24,6 +24,9 @@ public:
     /** Adds a track with the next colour and the next free input. */
     void addTrack();
 
+    /** Starts editing a track's name. */
+    void renameTrack (int index) { if (auto* h = headers[index]) h->startRename(); }
+
     /** Zooms around the playhead (2 = twice as wide). */
     void zoom (double factor);
 

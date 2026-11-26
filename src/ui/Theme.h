@@ -85,6 +85,17 @@ public:
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
 
     void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
+    void drawPopupMenuBackgroundWithOptions (juce::Graphics&, int w, int h, const juce::PopupMenu::Options&) override;
+    void drawPopupMenuItemWithOptions (juce::Graphics&, const juce::Rectangle<int>& area, bool highlighted,
+                                       const juce::PopupMenu::Item&, const juce::PopupMenu::Options&) override;
+    void drawPopupMenuSectionHeaderWithOptions (juce::Graphics&, const juce::Rectangle<int>& area,
+                                                const juce::String& name, const juce::PopupMenu::Options&) override;
+    void getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int standardHeight,
+                                               int& idealWidth, int& idealHeight, const juce::PopupMenu::Options&) override;
+    void getIdealPopupMenuSectionHeaderSizeWithOptions (const juce::String& text, int standardHeight,
+                                                        int& idealWidth, int& idealHeight, const juce::PopupMenu::Options&) override;
+    int getPopupMenuBorderSizeWithOptions (const juce::PopupMenu::Options&) override;
+    void preparePopupMenuWindow (juce::Component&) override;
     void drawTooltip (juce::Graphics&, const juce::String&, int w, int h) override;
     juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
     void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,

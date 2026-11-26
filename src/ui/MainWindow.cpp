@@ -341,17 +341,82 @@ te::Clip* MainComponent::clipForPlayheadEdit() const
 
 void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePosition)
 {
+    if (session == nullptr)
+        return;
+
     juce::PopupMenu m;
+    auto editable = ! session->isRecording();
 
     if (clip != nullptr)
     {
+        juce::Component::SafePointer<MainComponent> safe (this);
+        auto clipId = clip->itemID;
+        auto withClip = [safe, clipId] (std::function<void (Session&, te::Clip&)> fn)
+        {
+            return [safe, clipId, fn]
+            {
+                if (safe != nullptr && safe->session != nullptr)
+                    if (auto* c = te::findClipForID (safe->session->edit(), clipId))
+                        fn (*safe->session, *c);
+            };
+        };
+
+        auto* ac = dynamic_cast<te::AudioClipBase*> (clip);
+        m.addSectionHeader (clip->getName());
         m.addCommandItem (&commandManager, commands::splitAtPlayhead);
         m.addCommandItem (&commandManager, commands::duplicate);
+
+        if (ac != nullptr)
+        {
+            struct Fade { const char* name; double seconds; };
+            const Fade fades[] = { { "None", 0.0 }, { "Short (10 ms)", 0.01 }, { "Medium (100 ms)", 0.1 }, { "Long (1 s)", 1.0 } };
+
+            juce::PopupMenu fadeIn, fadeOut, gain;
+
+            for (auto& f : fades)
+            {
+                auto d = te::TimeDuration::fromSeconds (f.seconds);
+                fadeIn.addItem (juce::PopupMenu::Item (f.name).setEnabled (editable)
+                                    .setTicked (std::abs (ac->getFadeIn().inSeconds() - f.seconds) < 0.001)
+                                    .setAction (withClip ([d] (Session& s, te::Clip& c)
+                                    { s.setClipFades (c, d, dynamic_cast<te::AudioClipBase&> (c).getFadeOut()); })));
+                fadeOut.addItem (juce::PopupMenu::Item (f.name).setEnabled (editable)
+                                     .setTicked (std::abs (ac->getFadeOut().inSeconds() - f.seconds) < 0.001)
+                                     .setAction (withClip ([d] (Session& s, te::Clip& c)
+                                     { s.setClipFades (c, dynamic_cast<te::AudioClipBase&> (c).getFadeIn(), d); })));
+            }
+
+            for (auto db : { 6.0f, 3.0f, 0.0f, -3.0f, -6.0f, -12.0f })
+                gain.addItem (juce::PopupMenu::Item ((db > 0 ? "+" : "") + juce::String ((int) db) + " dB").setEnabled (editable)
+                                  .setTicked (std::abs (ac->getGainDB() - db) < 0.05f)
+                                  .setAction (withClip ([db] (Session& s, te::Clip& c) { s.setClipGainDb (c, db); })));
+
+            m.addSeparator();
+            m.addSubMenu ("Fade in", fadeIn, editable);
+            m.addSubMenu ("Fade out", fadeOut, editable);
+            m.addSubMenu ("Gain", gain, editable);
+        }
+
         m.addSeparator();
         m.addCommandItem (&commandManager, commands::deleteSelection, "Delete recording");
     }
-    else if (trackIndex < session->numTracks())
+    else if (auto* t = session->track (trackIndex))
     {
+        selection.selectTrack (trackIndex);
+        juce::PopupMenu colourMenu;
+
+        for (int i = 0; i < 8; ++i)
+        {
+            auto c = colours::trackColour (i);
+            static const char* names[] = { "Violet", "Pink", "Teal", "Amber", "Blue", "Lilac", "Coral", "Lime" };
+            colourMenu.addItem (juce::PopupMenu::Item (names[i]).setColour (c).setTicked (t->getColour() == c)
+                                    .setAction ([this, trackIndex, c] { if (auto* tr = session->track (trackIndex)) tr->setColour (c); }));
+        }
+
+        m.addSectionHeader (t->getName());
+        m.addItem (juce::PopupMenu::Item ("Rename").setAction ([this, trackIndex] { arrange->renameTrack (trackIndex); }));
+        m.addSubMenu ("Colour", colourMenu);
+        m.addSeparator();
         m.addCommandItem (&commandManager, commands::muteTrack);
         m.addCommandItem (&commandManager, commands::soloTrack);
         m.addCommandItem (&commandManager, commands::armTrack);
@@ -361,9 +426,11 @@ void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePos
     else
     {
         m.addCommandItem (&commandManager, commands::addTrack);
+        m.addCommandItem (&commandManager, commands::importAudio);
+        m.addCommandItem (&commandManager, commands::addMarker);
     }
 
-    m.showMenuAsync ({});
+    m.showMenuAsync (juce::PopupMenu::Options().withMinimumWidth (220));
 }
 
 bool MainComponent::isTyping() const

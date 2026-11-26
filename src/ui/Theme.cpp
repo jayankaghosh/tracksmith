@@ -74,7 +74,7 @@ Theme::Theme()
     setColour (juce::TextEditor::focusedOutlineColourId, accent);
     setColour (juce::TextEditor::highlightColourId, accent.withAlpha (0.4f));
     setColour (juce::CaretComponent::caretColourId, accent);
-    setColour (juce::PopupMenu::backgroundColourId, raised);
+    setColour (juce::PopupMenu::backgroundColourId, raised.withAlpha (0.995f)); // non-opaque window, so corners can be rounded
     setColour (juce::PopupMenu::textColourId, text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, accent);
     setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
@@ -206,9 +206,143 @@ void Theme::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, flo
 
 void Theme::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
 {
-    g.fillAll (colours::raised);
+    drawPopupMenuBackgroundWithOptions (g, w, h, {});
+}
+
+namespace
+{
+    constexpr int menuInset = 6;      // room for the shadow around the rounded panel
+    constexpr float menuRadius = 8.0f;
+}
+
+void Theme::drawPopupMenuBackgroundWithOptions (juce::Graphics& g, int w, int h, const juce::PopupMenu::Options&)
+{
+    g.fillAll (juce::Colours::transparentBlack);
+    auto panel = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced ((float) menuInset - 2.0f);
+
+    juce::DropShadow (juce::Colours::black.withAlpha (0.45f), 10, { 0, 3 }).drawForPath (g, [&]
+    {
+        juce::Path p;
+        p.addRoundedRectangle (panel, menuRadius);
+        return p;
+    }());
+
+    g.setColour (colours::raised);
+    g.fillRoundedRectangle (panel, menuRadius);
     g.setColour (colours::line2);
-    g.drawRect (0, 0, w, h);
+    g.drawRoundedRectangle (panel.reduced (0.5f), menuRadius, 1.0f);
+}
+
+int Theme::getPopupMenuBorderSizeWithOptions (const juce::PopupMenu::Options&)
+{
+    return menuInset + 4;
+}
+
+void Theme::preparePopupMenuWindow (juce::Component& window)
+{
+    window.setOpaque (false);
+}
+
+void Theme::getIdealPopupMenuItemSizeWithOptions (const juce::String& text, bool isSeparator, int,
+                                                  int& idealWidth, int& idealHeight, const juce::PopupMenu::Options&)
+{
+    if (isSeparator)
+    {
+        idealWidth = 60;
+        idealHeight = 9;
+        return;
+    }
+
+    idealHeight = 28;
+    idealWidth = juce::GlyphArrangement::getStringWidthInt (fonts::ui (12.5f, fonts::Weight::medium), text) + 110;
+}
+
+void Theme::getIdealPopupMenuSectionHeaderSizeWithOptions (const juce::String& text, int, int& idealWidth, int& idealHeight,
+                                                           const juce::PopupMenu::Options&)
+{
+    idealHeight = 26;
+    idealWidth = juce::GlyphArrangement::getStringWidthInt (fonts::caps(), text) + 40;
+}
+
+void Theme::drawPopupMenuSectionHeaderWithOptions (juce::Graphics& g, const juce::Rectangle<int>& area,
+                                                   const juce::String& name, const juce::PopupMenu::Options&)
+{
+    g.setColour (colours::faint);
+    g.setFont (fonts::caps (9.5f));
+    g.drawText (name.toUpperCase(), area.withTrimmedLeft (12).withTrimmedTop (6), juce::Justification::centredLeft);
+}
+
+void Theme::drawPopupMenuItemWithOptions (juce::Graphics& g, const juce::Rectangle<int>& area, bool highlighted,
+                                          const juce::PopupMenu::Item& item, const juce::PopupMenu::Options&)
+{
+    if (item.isSeparator)
+    {
+        g.setColour (colours::line);
+        g.fillRect (area.withSizeKeepingCentre (area.getWidth() - 16, 1));
+        return;
+    }
+
+    auto r = area.reduced (4, 1);
+    auto active = item.isEnabled;
+    auto destructive = item.text.startsWith ("Delete");
+
+    if (highlighted && active)
+    {
+        g.setColour (colours::raised2);
+        g.fillRoundedRectangle (r.toFloat(), 5.0f);
+        g.setColour (destructive ? colours::record : colours::accent);
+        g.fillRoundedRectangle (r.removeFromLeft (3).reduced (0, 5).toFloat(), 1.5f);
+    }
+    else
+    {
+        r.removeFromLeft (3);
+    }
+
+    auto content = r.reduced (8, 0);
+
+    // Tick or colour swatch column
+    auto lead = content.removeFromLeft (16);
+
+    if (item.isTicked)
+    {
+        juce::Path tick;
+        tick.startNewSubPath (0.0f, 4.5f);
+        tick.lineTo (3.5f, 8.0f);
+        tick.lineTo (10.0f, 1.0f);
+        g.setColour (colours::accent);
+        g.strokePath (tick, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded),
+                      juce::AffineTransform::translation ((float) lead.getX(), (float) lead.getCentreY() - 4.5f));
+    }
+    else if (item.colour != juce::Colour() && item.colour.isOpaque())
+    {
+        g.setColour (item.colour);
+        g.fillRoundedRectangle (lead.withSizeKeepingCentre (10, 10).toFloat(), 2.5f);
+    }
+
+    content.removeFromLeft (6);
+
+    if (item.subMenu != nullptr)
+    {
+        auto arrowArea = content.removeFromRight (10).toFloat();
+        juce::Path arrow;
+        arrow.startNewSubPath (arrowArea.getCentreX() - 2.0f, arrowArea.getCentreY() - 4.0f);
+        arrow.lineTo (arrowArea.getCentreX() + 2.0f, arrowArea.getCentreY());
+        arrow.lineTo (arrowArea.getCentreX() - 2.0f, arrowArea.getCentreY() + 4.0f);
+        g.setColour (colours::dim);
+        g.strokePath (arrow, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    if (item.shortcutKeyDescription.isNotEmpty())
+    {
+        g.setFont (fonts::mono (11.0f, fonts::Weight::medium));
+        g.setColour (colours::faint);
+        g.drawText (item.shortcutKeyDescription, content, juce::Justification::centredRight);
+    }
+
+    auto textColour = ! active ? colours::faint : destructive ? colours::record : colours::text;
+    g.setColour (textColour);
+    g.setFont (fonts::ui (12.5f, fonts::Weight::medium));
+    g.drawText (item.text, content, juce::Justification::centredLeft, true);
 }
 
 void Theme::drawTooltip (juce::Graphics& g, const juce::String& text, int w, int h)

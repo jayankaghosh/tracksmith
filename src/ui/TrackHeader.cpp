@@ -146,9 +146,7 @@ void TrackHeader::mouseUp (const juce::MouseEvent& e)
     if (! e.mods.isPopupMenu())
         return;
 
-    juce::PopupMenu m;
-    m.addItem ("Rename", [this] { nameLabel.showEditor(); });
-    m.addItem ("Delete track", ! session.isRecording(), false, [this] { if (onDeleteRequested) onDeleteRequested (index); });
-    m.showMenuAsync ({});
+    if (onMenuRequested)
+        onMenuRequested (index);
 }
 }

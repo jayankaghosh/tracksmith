@@ -655,6 +655,7 @@ void ArrangeView::rebuildHeaders()
         auto* h = headers.add (new TrackHeader (session, selection, i));
         h->onDeleteRequested = [this] (int index) { confirmDeleteTrack (index); };
         h->onArmWithoutInput = [this] (int index) { if (onArmWithoutInput) onArmWithoutInput (index); };
+        h->onMenuRequested = [this] (int index) { if (onContextMenu) onContextMenu (nullptr, index, session.position()); };
         lanes->addAndMakeVisible (h);
     }
 
