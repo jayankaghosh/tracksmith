@@ -37,6 +37,8 @@ private:
                settingsButton { "Audio settings", icons::gear() };
     PillToggle hearYourself { "Hear yourself", icons::headphones() };
     juce::TextButton tapButton { "Tap" };
+    IconButton metronomeButton { "Metronome (K). Right-click for volume.", icons::metronome() };
+    juce::ComboBox countInBox;
     juce::ComboBox snapBox;
     juce::Array<double> tapTimes;
     double dragStartBpm = 0.0;
@@ -46,8 +48,8 @@ private:
     void editTempoAsText();
 
     juce::Rectangle<int> brandArea, transportGroup, lcdArea, tempoArea, timeSigArea, statusArea, cpuArea;
-    juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText;
+    juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText, latencyText;
     float cpu = 0.0f;
-    bool unsaved = false;
+    bool unsaved = false, countingIn = false;
 };
 }

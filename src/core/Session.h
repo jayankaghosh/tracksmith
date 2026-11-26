@@ -10,7 +10,8 @@ namespace te = tracktion;
 /** One open song. The UI goes through this for every change to the song. */
 class Session : private juce::ValueTree::Listener,
                 private te::TransportControl::Listener,
-                private juce::AsyncUpdater
+                private juce::AsyncUpdater,
+                private juce::Timer
 {
 public:
     /** Opens the song in the folder, creating an empty one if it has no edit file yet. */
@@ -69,6 +70,14 @@ public:
     bool setTempo (double bpm);
     /** Numerator 1..16, denominator 2, 4, 8 or 16. */
     bool setTimeSignature (int numerator, int denominator);
+
+    /** Metronome (never included in renders) and count-in before recording. */
+    void setMetronome (bool on);
+    bool metronome() const;
+    void setMetronomeVolume (float gain01);
+    float metronomeVolume() const;
+    void setCountIn (te::Edit::CountIn);
+    te::Edit::CountIn countIn() const;
 
     /** Markers, sorted by time. */
     bool addMarker (te::TimePosition, const juce::String& name);
@@ -155,6 +164,10 @@ private:
     // te::TransportControl::Listener
     void recordingStopped (te::SyncPoint, bool discardRecordings) override;
     void handleAsyncUpdate() override;
+
+    /** Pauses playback once it passes the end of the last recording (not while recording or looping,
+        and not on an empty song with the metronome on, so you can practise to the click). */
+    void timerCallback() override;
 
     /** Ends a running take the moment the audio device stops (unplugged, or settings changed),
         before Tracktion's own device teardown, which would discard it. */

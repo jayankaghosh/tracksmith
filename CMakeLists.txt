@@ -113,3 +113,10 @@ file(GLOB TS_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.
 target_sources(TracksmithTests PRIVATE ${TS_TEST_SOURCES} ${TS_CORE_SOURCES})
 target_include_directories(TracksmithTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 ts_configure(TracksmithTests)
+
+# ---- Snapshot tool (renders the window off-screen for visual checks) ----
+juce_add_console_app(TracksmithSnapshot PRODUCT_NAME "TracksmithSnapshot")
+juce_generate_juce_header(TracksmithSnapshot)
+target_sources(TracksmithSnapshot PRIVATE tools/Snapshot.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
+target_link_libraries(TracksmithSnapshot PRIVATE TracksmithAssets)
+ts_configure(TracksmithSnapshot)

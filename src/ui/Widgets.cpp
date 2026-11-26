@@ -76,6 +76,26 @@ namespace icons
         return p;
     }
 
+    juce::Path metronome()
+    {
+        juce::Path body;
+        body.startNewSubPath (6.2f, 1.5f);
+        body.lineTo (9.8f, 1.5f);
+        body.lineTo (13.0f, 14.5f);
+        body.lineTo (3.0f, 14.5f);
+        body.closeSubPath();
+        auto p = body.createPathWithRoundedCorners (1.2f);
+        juce::Path arm;
+        arm.addRoundedRectangle (7.3f, 4.0f, 1.4f, 9.0f, 0.7f);
+        arm.applyTransform (juce::AffineTransform::rotation (0.45f, 8.0f, 12.0f));
+        juce::Path window;
+        window.addRectangle (4.6f, 11.0f, 6.8f, 1.6f);
+        p.addPath (window);
+        p.setUsingNonZeroWinding (false);
+        p.addPath (arm);
+        return p;
+    }
+
     juce::Path cross()
     {
         juce::Path p;

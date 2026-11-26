@@ -301,6 +301,18 @@ bool Session::setTimeSignature (int numerator, int denominator)
     return true;
 }
 
+void Session::setMetronome (bool on)
+{
+    editPtr->clickTrackEnabled = on;
+    editPtr->clickTrackEmphasiseBars = true;
+}
+
+bool Session::metronome() const                      { return editPtr->clickTrackEnabled.get(); }
+void Session::setMetronomeVolume (float g)           { editPtr->setClickTrackVolume (juce::jlimit (0.2f, 1.0f, g)); }
+float Session::metronomeVolume() const               { return editPtr->getClickTrackVolume(); }
+void Session::setCountIn (te::Edit::CountIn c)       { editPtr->setCountInMode (c); }
+te::Edit::CountIn Session::countIn() const           { return editPtr->getCountInMode(); }
+
 juce::ReferenceCountedArray<te::MarkerClip> Session::sortedMarkers() const
 {
     auto list = editPtr->getMarkerManager().getMarkers();
@@ -451,7 +463,38 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 }
 
 //==============================================================================
-void Session::play()             { editPtr->getTransport().play (false); }
+void Session::play()
+{
+    editPtr->getTransport().play (false);
+    startTimerHz (20);
+}
+
+void Session::timerCallback()
+{
+    auto& transport = editPtr->getTransport();
+
+    if (! transport.isPlaying())
+    {
+        stopTimer();
+        return;
+    }
+
+    if (transport.isRecording() || transport.looping.get())
+        return;
+
+    auto end = length();
+
+    if (end <= te::TimeDuration())
+    {
+        if (! metronome())
+            transport.stop (false, false);
+
+        return;
+    }
+
+    if (position() >= te::TimePosition() + end)
+        transport.stop (false, false);
+}
 void Session::stop()             { stopTransport(); }
 void Session::togglePlay()       { if (isPlaying()) stop(); else play(); }
 bool Session::isPlaying() const  { return editPtr->getTransport().isPlaying(); }

@@ -226,6 +226,40 @@ struct RecordingTests : juce::UnitTest
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         }
 
+        beginTest ("playback pauses after the last recording ends");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->importAudio (0, test::writeSineWav (test::tempDir().getChildFile ("short.wav"), 0.5, 220.0, 48000.0), {});
+            s->play();
+            expect (s->isPlaying());
+
+            for (int i = 0; i < 20 && s->isPlaying(); ++i)
+            {
+                player.process (4800); // 100 ms
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+            }
+
+            expect (! s->isPlaying(), "should stop by itself after the end");
+            expect (s->position().inSeconds() >= 0.5);
+        }
+
+        beginTest ("playing an empty song with the metronome keeps going");
+        {
+            auto s = newSession();
+            s->setMetronome (true);
+            s->play();
+
+            for (int i = 0; i < 5; ++i)
+            {
+                player.process (4800);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+            }
+
+            expect (s->isPlaying());
+            s->stop();
+        }
+
         beginTest ("new tracks pick the next free input");
         {
             auto s = newSession();
