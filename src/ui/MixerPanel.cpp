@@ -32,6 +32,26 @@ public:
         pan.setTooltip ("Pan (double-click to centre)");
         pan.setValue (vp != nullptr ? vp->getPan() : 0.0, juce::dontSendNotification);
         pan.onValueChange = [this] { if (auto* v = volumePlugin()) v->setPan ((float) pan.getValue()); };
+
+        if (isTrack())
+        {
+            for (int bus = 0; bus < 2; ++bus)
+            {
+                auto& k = sends[(size_t) bus];
+                k.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+                k.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+                k.setRange (-60.0, 6.0, 0.1);
+                k.setDoubleClickReturnValue (true, -60.0);
+                k.setTooltip (bus == 0 ? "Reverb send (double-click for off)" : "Delay send (double-click for off)");
+                k.setValue (juce::jmax (-60.0f, session.sendLevel (index, bus)), juce::dontSendNotification);
+                k.onValueChange = [this, bus]
+                {
+                    auto v = (float) sends[(size_t) bus].getValue();
+                    session.setSendLevel (index, bus, v <= -59.9f ? -100.0f : v);
+                };
+                addAndMakeVisible (k);
+            }
+        }
         addAndMakeVisible (pan);
 
         fader.setSliderStyle (juce::Slider::LinearVertical);
@@ -56,10 +76,13 @@ public:
         }
         else
         {
-            if (auto* t = session.track (index))
+            if (auto* t = audioTrack())
                 if (auto* lm = t->getLevelMeterPlugin())
                     meter.attach (&lm->measurer, lm);
+        }
 
+        if (isTrack())
+        {
             arm.onClick = [this]
             {
                 if (session.trackInput (index).isNotEmpty())
@@ -73,14 +96,23 @@ public:
         refresh();
     }
 
-    bool isMaster() const { return index < 0; }
+    bool isMaster() const { return index == -1; }
+    bool isTrack() const  { return index >= 0; }
+    int bus() const       { return index <= -2 ? -2 - index : -1; }
+
+    te::AudioTrack* audioTrack() const
+    {
+        if (isTrack()) return session.track (index);
+        if (bus() >= 0) return session.returnTrack (bus());
+        return nullptr;
+    }
 
     te::VolumeAndPanPlugin* volumePlugin() const
     {
         if (isMaster())
             return session.edit().getMasterVolumePlugin().get();
 
-        if (auto* t = session.track (index))
+        if (auto* t = audioTrack())
             return t->getVolumePlugin();
 
         return nullptr;
@@ -88,10 +120,14 @@ public:
 
     void refresh()
     {
-        if (! isMaster())
+        if (isTrack())
         {
             arm.setToggleState (session.isArmed (index), juce::dontSendNotification);
             arm.setEnabled (! session.isRecording());
+
+            for (int b = 0; b < 2; ++b)
+                if (! sends[(size_t) b].isMouseButtonDown())
+                    sends[(size_t) b].setValue (juce::jmax (-60.0f, session.sendLevel (index, b)), juce::dontSendNotification);
         }
 
         if (auto* v = volumePlugin(); v != nullptr && ! fader.isMouseButtonDown())
@@ -110,19 +146,27 @@ public:
 
         auto inner = getLocalBounds().reduced (7);
         auto title = inner.removeFromTop (16);
-        auto colour = isMaster() ? juce::Colours::white : (session.track (index) != nullptr ? session.track (index)->getColour() : colours::dim);
+        auto colour = isMaster() ? juce::Colours::white : bus() >= 0 ? colours::accent
+                    : (session.track (index) != nullptr ? session.track (index)->getColour() : colours::dim);
         g.setColour (colour);
         g.fillRoundedRectangle (title.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat(), 2.0f);
         title.removeFromLeft (6);
         g.setColour (colours::text);
         g.setFont (fonts::ui (11.0f, fonts::Weight::semibold));
-        g.drawText (isMaster() ? juce::String ("Master") : (session.track (index) != nullptr ? session.track (index)->getName() : juce::String()),
+        g.drawText (isMaster() ? juce::String ("Master") : bus() == 0 ? juce::String ("Reverb") : bus() == 1 ? juce::String ("Delay")
+                    : (session.track (index) != nullptr ? session.track (index)->getName() : juce::String()),
                     title, juce::Justification::centredLeft, true);
 
         // "Pan" caption beside the knob
         g.setColour (colours::faint);
         g.setFont (fonts::ui (9.5f));
         g.drawText ("Pan", panRow.withWidth (24), juce::Justification::centredLeft);
+
+        if (isTrack())
+        {
+            g.drawText ("Rv", sendRow.withWidth (16), juce::Justification::centredLeft);
+            g.drawText ("Dl", sendRow.withTrimmedLeft (sendRow.getWidth() / 2 + 2).withWidth (16), juce::Justification::centredLeft);
+        }
 
         // dB scale beside the fader
         g.setFont (fonts::mono (8.5f, fonts::Weight::medium));
@@ -145,10 +189,18 @@ public:
         inner.removeFromTop (20);
         panRow = inner.removeFromTop (24);
         pan.setBounds (panRow.withTrimmedLeft (26).removeFromLeft (24));
+
+        if (isTrack())
+        {
+            sendRow = inner.removeFromTop (22);
+            auto half = sendRow.getWidth() / 2;
+            sends[0].setBounds (sendRow.getX() + 14, sendRow.getY() + 1, 20, 20);
+            sends[1].setBounds (sendRow.getX() + half + 16, sendRow.getY() + 1, 20, 20);
+        }
         inner.removeFromTop (4);
         footer = inner.removeFromBottom (18);
 
-        if (! isMaster())
+        if (isTrack())
             arm.setBounds (footer.removeFromRight (20).withSizeKeepingCentre (20, 16));
 
         meter.setBounds (inner.removeFromRight (18).reduced (0, 4));
@@ -163,7 +215,8 @@ private:
     juce::Slider pan, fader;
     LevelMeter meter { LevelMeter::Orientation::vertical, 2 };
     Toggle arm { "R", colours::record };
-    juce::Rectangle<int> panRow, scaleArea, footer;
+    juce::Rectangle<int> panRow, sendRow, scaleArea, footer;
+    std::array<juce::Slider, 2> sends;
 };
 
 //==============================================================================
@@ -193,6 +246,12 @@ void MixerPanel::rebuild()
     for (int i = 0; i < session.numTracks(); ++i)
         stripHolder.addAndMakeVisible (strips.add (new Strip (session, i)));
 
+    returns.clear();
+
+    for (int b = 0; b < 2; ++b)
+        if (session.returnTrack (b) != nullptr)
+            addAndMakeVisible (returns.add (new Strip (session, -2 - b)));
+
     resized();
 }
 
@@ -215,6 +274,13 @@ void MixerPanel::resized()
     auto r = getLocalBounds().reduced (10, 10).withTrimmedTop (1);
     master->setBounds (r.removeFromRight (masterWidth));
     r.removeFromRight (gap);
+
+    for (int i = returns.size(); --i >= 0;)
+    {
+        returns[i]->setBounds (r.removeFromRight (stripWidth));
+        r.removeFromRight (gap);
+    }
+
     viewport.setBounds (r);
 
     auto h = r.getHeight() - (strips.size() * (stripWidth + gap) > r.getWidth() ? 10 : 0);
@@ -226,10 +292,15 @@ void MixerPanel::resized()
 
 void MixerPanel::timerCallback()
 {
-    if (strips.size() != session.numTracks())
+    auto returnsNow = (session.returnTrack (0) != nullptr ? 1 : 0) + (session.returnTrack (1) != nullptr ? 1 : 0);
+
+    if (strips.size() != session.numTracks() || returns.size() != returnsNow)
         rebuild();
 
     for (auto* s : strips)
+        s->refresh();
+
+    for (auto* s : returns)
         s->refresh();
 
     master->refresh();

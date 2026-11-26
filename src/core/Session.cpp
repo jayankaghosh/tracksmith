@@ -46,10 +46,15 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
     auto state = file.existsAsFile() ? te::loadEditFromFile (engine, file, te::ProjectItemID{})
                                      : te::createEmptyEdit (engine);
 
+    auto isNew = ! file.existsAsFile();
     auto edit = makeEdit (engine, state, file);
 
     if (edit == nullptr)
         return {};
+
+    if (isNew)
+        if (auto lim = edit->getPluginCache().createNewPlugin (effects::pluginTypeFor ("limiter"), {}))
+            edit->getMasterPluginList().insertPlugin (lim, 0, nullptr);
 
     edit->resetChangedStatus();
 
@@ -59,6 +64,10 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
 Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     : projectFolder (f), editPtr (std::move (e)), watchedState (editPtr->state)
 {
+    // Every song has its Reverb and Delay buses; adding them while loading isn't a user change.
+    ensureSendBuses();
+    editPtr->getUndoManager().clearUndoHistory();
+
     // Tracktion tidies the state up while loading; only changes after that count.
     editPtr->dispatchPendingUpdatesSynchronously();
     watchedState.addListener (this);
@@ -89,14 +98,27 @@ Session::~Session()
 }
 
 //==============================================================================
+const juce::Identifier Session::returnBusId ("tracksmithReturnBus");
+
+juce::Array<te::AudioTrack*> Session::userTracks() const
+{
+    juce::Array<te::AudioTrack*> out;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+        if (! t->state.hasProperty (returnBusId))
+            out.add (t);
+
+    return out;
+}
+
 int Session::numTracks() const
 {
-    return te::getAudioTracks (*editPtr).size();
+    return userTracks().size();
 }
 
 te::AudioTrack* Session::track (int index) const
 {
-    return te::getAudioTracks (*editPtr)[index];
+    return userTracks()[index];
 }
 
 juce::String Session::cleanTrackName (const juce::String& name)
@@ -107,7 +129,13 @@ juce::String Session::cleanTrackName (const juce::String& name)
 
 te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
 {
-    auto t = editPtr->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*editPtr), nullptr, true);
+    // User tracks go after the last user track, before the hidden return tracks.
+    auto users = userTracks();
+    auto insertPoint = users.isEmpty() ? (returnTrack (0) != nullptr || returnTrack (1) != nullptr
+                                              ? te::TrackInsertPoint (nullptr, nullptr)
+                                              : te::TrackInsertPoint::getEndOfTracks (*editPtr))
+                                       : te::TrackInsertPoint (nullptr, users.getLast());
+    auto t = editPtr->insertNewAudioTrack (insertPoint, nullptr, true);
 
     if (t == nullptr)
         return nullptr;
@@ -173,7 +201,7 @@ void Session::cancelGesture()
 
 int Session::indexOf (const te::Track* t) const
 {
-    return te::getAudioTracks (*editPtr).indexOf (dynamic_cast<te::AudioTrack*> (const_cast<te::Track*> (t)));
+    return userTracks().indexOf (dynamic_cast<te::AudioTrack*> (const_cast<te::Track*> (t)));
 }
 
 bool Session::moveClip (te::Clip& clip, te::TimePosition newStart, int toTrackIndex)
@@ -581,6 +609,86 @@ te::TimeDuration Session::gridStepNow() const
 }
 
 //==============================================================================
+te::AudioTrack* Session::returnTrack (int bus) const
+{
+    for (auto* t : te::getAudioTracks (*editPtr))
+        if (t->state.hasProperty (returnBusId) && (int) t->state[returnBusId] == bus)
+            return t;
+
+    return nullptr;
+}
+
+void Session::ensureSendBuses()
+{
+    struct Bus { const char* name; const char* effect; const char* preset; };
+    const Bus buses[] = { { "Reverb", "reverb", "Vocal Plate" }, { "Delay", "delay", "Quarter" } };
+
+    for (int bus = 0; bus < 2; ++bus)
+    {
+        if (returnTrack (bus) != nullptr)
+            continue;
+
+        auto t = editPtr->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*editPtr), nullptr, true);
+
+        if (t == nullptr)
+            continue;
+
+        t->setName (buses[bus].name);
+        t->state.setProperty (returnBusId, bus, &editPtr->getUndoManager());
+        editPtr->setAuxBusName (bus, buses[bus].name);
+
+        auto ret = t->pluginList.insertPlugin (te::createValueTree (te::IDs::PLUGIN, te::IDs::type, te::AuxReturnPlugin::xmlTypeName), 0);
+        if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (ret.get()))
+            r->busNumber = bus;
+
+        // The bus effect, fully wet: the send level decides how much you hear.
+        if (auto fx = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (buses[bus].effect), {}))
+        {
+            t->pluginList.insertPlugin (fx, 1, nullptr);
+            applyPreset (*fx, buses[bus].preset);
+
+            if (auto mix = fx->getAutomatableParameterByID ("mix"))
+                mix->setParameter (100.0f, juce::sendNotification);
+        }
+    }
+}
+
+bool Session::setSendLevel (int trackIndex, int bus, float db)
+{
+    auto* t = track (trackIndex);
+
+    if (t == nullptr || ! juce::isPositiveAndBelow (bus, 2) || ! beginEdit ("Send level"))
+        return false;
+
+    ensureSendBuses();
+    auto* send = t->getAuxSendPlugin (bus);
+
+    if (send == nullptr)
+    {
+        // Post-fader: after the track's volume, before its meter.
+        auto index = t->pluginList.indexOf (t->getVolumePlugin()) + 1;
+        auto created = t->pluginList.insertPlugin (te::AuxSendPlugin::create(), index);
+        send = dynamic_cast<te::AuxSendPlugin*> (created.get());
+
+        if (send == nullptr)
+            return false;
+
+        send->busNumber = bus;
+    }
+
+    send->setGainDb (juce::jlimit (-100.0f, 6.0f, db));
+    return true;
+}
+
+float Session::sendLevel (int trackIndex, int bus) const
+{
+    if (auto* t = track (trackIndex))
+        if (auto* send = t->getAuxSendPlugin (bus))
+            return send->getGainDb();
+
+    return -100.0f;
+}
+
 te::PluginList* Session::chainFor (int trackIndex) const
 {
     if (trackIndex < 0)
@@ -879,11 +987,11 @@ te::TimeDuration Session::length() const
     return editPtr->getLength();
 }
 
-bool Session::renderTo (const juce::File& wavFile, double sampleRate)
+bool Session::renderTo (const juce::File& wavFile, double sampleRate, te::TimeDuration tail)
 {
-    auto end = length();
+    auto end = length() + tail;
 
-    if (end <= te::TimeDuration())
+    if (length() <= te::TimeDuration())
         return false;
 
     te::Renderer::Parameters params (*editPtr);

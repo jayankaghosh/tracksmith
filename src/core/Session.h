@@ -37,6 +37,17 @@ public:
     void renameTrack (int index, const juce::String& name);
     static juce::String cleanTrackName (const juce::String&);
 
+    //==============================================================================
+    // Send buses: bus 0 "Reverb", bus 1 "Delay". Their return tracks are hidden from the track list.
+
+    /** Creates the two return tracks (once per song). */
+    void ensureSendBuses();
+    /** Send level in dB (-100 = off); creates the buses on first use. Refused while recording. */
+    bool setSendLevel (int trackIndex, int bus, float db);
+    float sendLevel (int trackIndex, int bus) const;
+    /** The hidden return track for a bus, or nullptr. */
+    te::AudioTrack* returnTrack (int bus) const;
+
     /** Removes the track (its recordings stay in the Audio folder). Out-of-range indexes and
         calls while recording are ignored. */
     void deleteTrack (int index);
@@ -166,8 +177,9 @@ public:
     /** End of the last clip in the song. */
     te::TimeDuration length() const;
 
-    /** Mixes the whole song to a 24-bit WAV. Returns false (and writes nothing) if the song is empty. */
-    bool renderTo (const juce::File& wavFile, double sampleRate);
+    /** Mixes the whole song to a 24-bit WAV, plus `tail` after the last clip for reverb and echo
+        to ring out. Returns false (and writes nothing) if the song is empty. */
+    bool renderTo (const juce::File& wavFile, double sampleRate, te::TimeDuration tail = {});
 
     //==============================================================================
     /** Names of the enabled audio inputs (from the current audio interface). */
@@ -220,6 +232,8 @@ private:
     bool beginEdit (const juce::String& name);
     int indexOf (const te::Track*) const;
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
+    juce::Array<te::AudioTrack*> userTracks() const;
+    static const juce::Identifier returnBusId;
     te::PluginList* chainFor (int trackIndex) const;
     static bool isUserEffect (te::Plugin*);
     void updateEffectTempo();

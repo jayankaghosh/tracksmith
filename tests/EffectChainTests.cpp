@@ -123,6 +123,65 @@ struct EffectChainTests : juce::UnitTest
             expect (ids (*s, -1).contains ("limiter"));
         }
 
+        beginTest ("sending to the reverb bus adds a tail; no send means dry");
+        {
+            auto render = [&] (float sendDb)
+            {
+                auto s = Session::open (engine, newFolder());
+                s->addTrack ("Vocal");
+                s->importAudio (0, test::writeSineWav (test::tempDir().getChildFile ("v.wav"), 0.5, 440.0, 48000.0), {});
+                s->setSendLevel (0, 0, sendDb);
+                auto out = test::tempDir().getChildFile ("mix.wav");
+                expect (s->renderTo (out, 48000.0, te::TimeDuration::fromSeconds (1.0)));
+                juce::AudioFormatManager fm; fm.registerBasicFormats();
+                std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (out));
+                juce::AudioBuffer<float> b (2, (int) r->lengthInSamples);
+                r->read (&b, 0, b.getNumSamples(), 0, true, true);
+                // Level 200-400 ms after the dry clip ended
+                return juce::Decibels::gainToDecibels (b.getRMSLevel (0, 33600, 9600), -200.0f);
+            };
+
+            auto dryTail = render (-100.0f), wetTail = render (0.0f);
+            expect (dryTail < -80.0f, "no send: " + juce::String (dryTail));
+            expect (wetTail > -60.0f, "send: " + juce::String (wetTail));
+        }
+
+        beginTest ("send levels save and reopen, return tracks stay hidden");
+        {
+            auto folder = newFolder();
+            {
+                auto s = Session::open (engine, folder);
+                s->addTrack ("Vocal");
+                s->setSendLevel (0, 1, -6.0f);
+                s->save();
+            }
+            auto s = Session::open (engine, folder);
+            expectEquals (s->numTracks(), 1, "the Reverb and Delay returns don't count as tracks");
+            expectWithinAbsoluteError (s->sendLevel (0, 1), -6.0f, 0.1f);
+            expect (s->sendLevel (0, 0) < -60.0f);
+            s->addTrack ("Guitar");
+            expectEquals (s->track (1)->getName(), juce::String ("Guitar"));
+        }
+
+        beginTest ("new songs get a master limiter; existing songs are left alone");
+        {
+            auto s = Session::open (engine, newFolder());
+            bool hasLimiter = false;
+            for (auto* p : s->effectsOn (-1))
+                if (auto* fx = dynamic_cast<Effect*> (p)) hasLimiter = hasLimiter || fx->info().id == "limiter";
+            expect (hasLimiter);
+
+            // A song saved before this feature (no limiter) is not changed on open.
+            auto folder = newFolder();
+            {
+                auto old = Session::open (engine, folder);
+                for (auto* p : old->effectsOn (-1)) old->removeEffect (*p);
+                old->save();
+            }
+            auto reopened = Session::open (engine, folder);
+            expect (reopened->effectsOn (-1).isEmpty());
+        }
+
         beginTest ("chain changes are refused while recording");
         {
             te::test_utilities::EnginePlayer player (engine, { .sampleRate = 48000.0, .blockSize = 256,
