@@ -44,8 +44,8 @@ int main (int argc, char** argv)
         if (demo && content->currentSession() != nullptr)
             content->currentSession()->setPosition (tracktion::TimePosition::fromSeconds (9.35 * 4.0 * 60.0 / 118.0));
 
-        if (juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_EFFECTS", {}).isNotEmpty())
-            content->showEffectsFor (0);
+        if (auto fx = juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_EFFECTS", {}); fx.isNotEmpty())
+            content->showEffectsFor (fx.getIntValue());
 
         if (juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_DRUMS", {}).isNotEmpty())
         {

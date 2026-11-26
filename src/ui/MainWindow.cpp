@@ -23,6 +23,7 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
 
     addAndMakeVisible (sidePanel);
     sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
+    sidePanel.onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
 
     for (auto* tab : { &mixerTab, &effectsTab, &drumsTab })
     {

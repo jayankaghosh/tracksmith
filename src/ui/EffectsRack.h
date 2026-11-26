@@ -6,8 +6,11 @@
 namespace ts
 {
 /** The selected track's effect chain (or the master's): cards to bypass, remove and drag into a new
-    order, an "Add effect" card, and the controls of the chosen effect underneath. */
+    order, an "Add effect" card, and the controls of the chosen effect underneath.
+    Effects and chains can be dragged in from the library to an exact spot, and a card dragged off
+    the rack is removed (undoable). */
 class EffectsRack : public juce::Component,
+                    public juce::DragAndDropTarget,
                     private juce::ChangeListener,
                     private juce::Timer
 {
@@ -29,6 +32,13 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
+    // Effects dragged in from the library
+    bool isInterestedInDragSource (const SourceDetails&) override;
+    void itemDragEnter (const SourceDetails&) override;
+    void itemDragMove (const SourceDetails&) override;
+    void itemDragExit (const SourceDetails&) override;
+    void itemDropped (const SourceDetails&) override;
+
     static constexpr int cardWidth = 150, cardHeight = 46;
 
 private:
@@ -37,6 +47,11 @@ private:
     void rebuild();
     juce::Rectangle<int> cardBounds (int index) const;
     int cardAt (juce::Point<int>) const;
+    /** Gap (0 = before the first card, size = after the last) nearest to an x position. */
+    int gapAt (int x) const;
+    /** Pulled far enough off the cards to mean "remove". */
+    bool isOutside (juce::Point<int>) const;
+    void paintGap (juce::Graphics&, int gap) const;
     void openPanel (te::Plugin*);
     bool refuseWhileRecording();
 
@@ -48,7 +63,9 @@ private:
     te::Plugin* open = nullptr;
     juce::TextButton masterButton { "Master" };
     bool showMaster = false;
-    int dragFrom = -1, dragTo = -1;
+    int dragFrom = -1, dragTo = -1, dropGap = -1;
+    bool draggingCard = false, dragOutside = false;
+    juce::Point<int> dragPos, grabOffset;
     juce::Rectangle<int> cardsArea, addCard;
     juce::String lastSignature;
 };
