@@ -58,7 +58,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int rulerHeight = 28;
+    static constexpr int rulerHeight = 36;
     static constexpr int trackHeight = 84;
 
 private:
@@ -78,6 +78,7 @@ private:
     juce::Viewport viewport;
     juce::OwnedArray<TrackHeader> headers;
     IconButton addTrackButton { "Add track (Cmd+T)", icons::plus() };
+    juce::ComboBox snapBox;
     int framesSinceHeaderRefresh = 0, framesSinceRepaint = 0;
 };
 }

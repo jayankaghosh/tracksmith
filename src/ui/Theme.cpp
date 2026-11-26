@@ -109,6 +109,13 @@ void Theme::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     auto on = b.getToggleState();
+
+    if (isChip (b))
+    {
+        g.setColour (down ? bg.brighter (0.2f) : over ? bg.brighter (0.1f) : bg);
+        g.fillRoundedRectangle (r, 4.0f);
+        return;
+    }
     auto fill = on ? b.findColour (juce::TextButton::buttonOnColourId) : bg;
 
     if (! b.isEnabled())   fill = fill.withMultipliedAlpha (0.5f);
@@ -121,8 +128,11 @@ void Theme::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce
     g.drawRoundedRectangle (r, 5.0f, 1.0f);
 }
 
-juce::Font Theme::getTextButtonFont (juce::TextButton&, int h)
+juce::Font Theme::getTextButtonFont (juce::TextButton& b, int h)
 {
+    if (isChip (b))
+        return fonts::mono (10.5f, fonts::Weight::semibold);
+
     return fonts::ui (juce::jmin (12.0f, h * 0.55f), fonts::Weight::semibold);
 }
 
@@ -136,6 +146,39 @@ void Theme::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 
 void Theme::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
 {
+    if (isChip (box))
+    {
+        // A compact chip with a routing arrow: the track's input.
+        auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+        auto over = box.isMouseOver (true);
+        g.setColour (over ? colours::raised2 : colours::raised);
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (box.getSelectedId() <= 1 ? colours::line2 : colours::line);
+        g.drawRoundedRectangle (r, 4.0f, 1.0f);
+
+        if (box.getProperties()["chipIcon"].toString() == "grid")
+        {
+            // Four small squares: the snap grid.
+            auto x = 8.0f, cy = h * 0.5f;
+            g.setColour (box.getSelectedId() <= 1 ? colours::faint : colours::accent);
+            for (int i = 0; i < 4; ++i)
+                g.fillRect (x + (float) (i % 2) * 4.0f, cy - 4.0f + (float) (i / 2) * 4.0f, 3.0f, 3.0f);
+            return;
+        }
+
+        juce::Path arrow;
+        auto x = 8.0f, cy = h * 0.5f;
+        arrow.startNewSubPath (x, cy - 4.0f);
+        arrow.lineTo (x, cy + 1.0f);
+        arrow.lineTo (x + 7.0f, cy + 1.0f);
+        arrow.startNewSubPath (x + 4.5f, cy - 1.5f);
+        arrow.lineTo (x + 7.0f, cy + 1.0f);
+        arrow.lineTo (x + 4.5f, cy + 3.5f);
+        g.setColour (colours::faint);
+        g.strokePath (arrow, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        return;
+    }
+
     auto r = juce::Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
     g.setColour (box.findColour (juce::ComboBox::backgroundColourId));
     g.fillRoundedRectangle (r, 5.0f);
@@ -149,11 +192,24 @@ void Theme::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, 
     g.fillPath (arrow);
 }
 
+bool Theme::isChip (const juce::Component& c)
+{
+    return c.getProperties()["chip"];
+}
+
 juce::Font Theme::getComboBoxFont (juce::ComboBox&)   { return fonts::ui (11.5f, fonts::Weight::medium); }
 juce::Font Theme::getPopupMenuFont()                    { return fonts::ui (13.0f); }
 
 void Theme::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
+    if (isChip (box))
+    {
+        label.setBounds (16, 0, box.getWidth() - 18, box.getHeight());
+        label.setFont (fonts::ui (11.0f, fonts::Weight::medium));
+        label.setColour (juce::Label::textColourId, box.getSelectedId() <= 1 ? colours::faint : colours::dim);
+        return;
+    }
+
     label.setBounds (2, 0, box.getWidth() - 18, box.getHeight());
     label.setFont (getComboBoxFont (box));
 }
@@ -187,32 +243,40 @@ void Theme::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, flo
     g.fillEllipse (pos - 5.0f, y + h * 0.5f - 5.0f, 10.0f, 10.0f);
 }
 
-void Theme::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&)
+void Theme::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& slider)
 {
-    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (2.0f);
+    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (1.5f);
     auto size = juce::jmin (r.getWidth(), r.getHeight());
     r = r.withSizeKeepingCentre (size, size);
 
     auto angle = start + pos * (end - start);
     auto c = r.getCentre();
     auto arcRadius = size * 0.5f - 1.5f;
+    auto thickness = size >= 30.0f ? 2.5f : 2.0f;
 
-    // Track and value arcs
+    // Arc colour and whether the value grows from the centre (pan) come from the slider's properties.
+    auto& props = slider.getProperties();
+    auto arcColour = props.contains ("arcColour") ? juce::Colour ((juce::uint32) (juce::int64) props["arcColour"]) : colours::accent;
+    auto from = (bool) props["bipolar"] ? (start + end) * 0.5f : start;
+
     juce::Path track, value;
     track.addCentredArc (c.x, c.y, arcRadius, arcRadius, 0.0f, start, end, true);
-    value.addCentredArc (c.x, c.y, arcRadius, arcRadius, 0.0f, start, angle, true);
     g.setColour (colours::line2);
-    g.strokePath (track, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.strokePath (track, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    if (size >= 30.0f)
+    if (std::abs (angle - from) > 0.01f)
     {
-        g.setColour (colours::accent);
-        g.strokePath (value, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        value.addCentredArc (c.x, c.y, arcRadius, arcRadius, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
+        g.setColour (slider.isEnabled() ? arcColour : colours::faint);
+        g.strokePath (value, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
-    auto radius = size * 0.5f - 3.5f;
-    juce::Line<float> pointer (c.getPointOnCircumference (radius * 0.25f, angle), c.getPointOnCircumference (radius, angle));
+
+    auto radius = arcRadius - thickness - 1.5f;
+    g.setColour (colours::raised2);
+    g.fillEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (c));
+    juce::Line<float> pointer (c.getPointOnCircumference (radius * 0.2f, angle), c.getPointOnCircumference (radius, angle));
     g.setColour (colours::text);
-    g.drawLine (pointer, 2.0f);
+    g.drawLine (pointer, 1.6f);
 }
 
 void Theme::drawPopupMenuBackground (juce::Graphics& g, int w, int h)

@@ -9,7 +9,17 @@ class SidePanel::EffectList : public juce::Component
 public:
     explicit EffectList (SidePanel& o) : owner (o) { rebuild ({}); }
 
-    struct Row { bool header; juce::String text, sub, key; };
+    struct Row { bool header; juce::String text, sub, key; juce::Colour dot {}; };
+
+    /** Chains take the colour of what they are for; effects their category's colour. */
+    static juce::Colour chainColour (const juce::String& name)
+    {
+        if (name.containsIgnoreCase ("vocal"))  return colours::trackColour (1);
+        if (name.containsIgnoreCase ("bass"))   return colours::trackColour (2);
+        if (name.containsIgnoreCase ("master")) return colours::accent;
+        if (name.containsIgnoreCase ("guitar") || name.containsIgnoreCase ("electric")) return colours::trackColour (3);
+        return colours::trackColour (5);
+    }
 
     void rebuild (const juce::String& filter)
     {
@@ -25,7 +35,7 @@ public:
                 {
                     if (! any) rows.push_back ({ true, "Chains", {}, {} });
                     any = true;
-                    rows.push_back ({ false, c.name, juce::String ((int) c.steps.size()) + " effects", "chain:" + c.name });
+                    rows.push_back ({ false, c.name, juce::String ((int) c.steps.size()) + " fx", "chain:" + c.name, chainColour (c.name) });
                 }
         }
 
@@ -40,7 +50,7 @@ public:
 
                 if (! any) rows.push_back ({ true, category, {}, {} });
                 any = true;
-                rows.push_back ({ false, e.name, e.description, e.id });
+                rows.push_back ({ false, e.name, e.description, e.id, colours::categoryColour (categoryColourIndex (category)) });
             }
         }
 
@@ -65,16 +75,20 @@ public:
 
             if ((int) i == selected)
             {
-                g.setColour (colours::raised);
-                g.fillRect (r);
+                g.setColour (colours::raised2);
+                g.fillRoundedRectangle (r.reduced (6, 2).toFloat(), 6.0f);
             }
 
+            auto text = r.reduced (14, 0);
+            g.setColour (row.dot);
+            g.fillRoundedRectangle (text.removeFromLeft (8).withSizeKeepingCentre (7, 7).toFloat(), 2.0f);
+            text.removeFromLeft (10);
             g.setColour (colours::text);
             g.setFont (fonts::ui (12.0f, fonts::Weight::medium));
-            g.drawText (row.text, r.reduced (14, 0).removeFromLeft (r.getWidth() / 2 + 10), juce::Justification::centredLeft, true);
+            g.drawText (row.text, text.removeFromLeft (r.getWidth() / 2 - 8), juce::Justification::centredLeft, true);
             g.setColour (colours::faint);
             g.setFont (fonts::ui (10.5f));
-            g.drawText (row.sub, r.reduced (14, 0).withTrimmedLeft (r.getWidth() / 2 - 4), juce::Justification::centredRight, true);
+            g.drawText (row.sub, text.withTrimmedLeft (6), juce::Justification::centredRight, true);
         }
     }
 
@@ -108,7 +122,7 @@ SidePanel::SidePanel()
 {
     list = std::make_unique<EffectList> (*this);
     addAndMakeVisible (search);
-    search.setTextToShowWhenEmpty ("Search effects", colours::faint);
+    search.setTextToShowWhenEmpty ("Search " + juce::String ((int) effects::catalogue().size()) + " effects", colours::faint);
     search.setFont (fonts::ui (12.0f));
     search.onTextChange = [this] { list->rebuild (search.getText().trim()); };
     addAndMakeVisible (viewport);

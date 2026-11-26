@@ -15,6 +15,9 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
         addAndMakeVisible (b);
 
     inputBox.setWantsKeyboardFocus (false);
+    inputBox.getProperties().set ("chip", true);
+    deleteButton.setVisible (false);  // shown only while the pointer is over the track
+    addMouseListener (&childEvents, true);
     armButton.setTooltip ("Arm for recording");
     soloButton.setTooltip ("Solo");
     muteButton.setTooltip ("Mute");
@@ -25,7 +28,8 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
     addChildComponent (fxBadge);
     fxBadge.setWantsKeyboardFocus (false);
     fxBadge.setTooltip ("Show this track's effects");
-    fxBadge.setColour (juce::TextButton::buttonColourId, colours::accent.withAlpha (0.2f));
+    fxBadge.getProperties().set ("chip", true);
+    fxBadge.setColour (juce::TextButton::buttonColourId, colours::accent.withAlpha (0.16f));
     fxBadge.setColour (juce::TextButton::textColourOffId, colours::accent);
     fxBadge.onClick = [this] { if (onShowEffects) onShowEffects (index); };
 
@@ -100,7 +104,17 @@ void TrackHeader::refresh()
     fxBadge.setButtonText ("FX " + juce::String (effectCount));
     fxBadge.setVisible (effectCount > 0);
     deleteButton.setEnabled (! recording);
+    updateHover();
+    tunerButton.setVisible (current.isNotEmpty());
 
+    if (auto* v = t->getVolumePlugin())
+    {
+        auto db = v->getVolumeDb();
+        volumeText = db <= -59.9f ? juce::String (juce::CharPointer_UTF8 ("-\xe2\x88\x9e dB"))
+                                  : juce::String (std::abs (db) < 0.05f ? 0.0f : db, 1) + " dB";
+    }
+
+    layoutChips();
 
     repaint();
 }
@@ -124,6 +138,35 @@ void TrackHeader::paint (juce::Graphics& g)
         g.setColour (colours::accent.withAlpha (0.7f));
         g.drawRect (getLocalBounds().withTrimmedLeft (3).withTrimmedBottom (1), 1);
     }
+
+    g.setColour (colours::faint);
+    g.setFont (fonts::mono (10.5f, fonts::Weight::medium));
+    g.drawText (volumeText, volumeArea, juce::Justification::centredRight);
+}
+
+void TrackHeader::updateHover()
+{
+    // Hidden (and so unclickable) unless the pointer is really over this track: a header rebuilt
+    // under a still pointer must not offer an invisible delete button.
+    deleteButton.setVisible (isMouseOver (true) && ! session.isRecording());
+}
+
+void TrackHeader::mouseEnter (const juce::MouseEvent&)  { updateHover(); }
+void TrackHeader::mouseExit (const juce::MouseEvent&)   { updateHover(); }
+
+void TrackHeader::ChildEvents::mouseEnter (const juce::MouseEvent& e) { if (e.eventComponent != &header) header.updateHover(); }
+void TrackHeader::ChildEvents::mouseExit (const juce::MouseEvent& e)  { if (e.eventComponent != &header) header.updateHover(); }
+
+void TrackHeader::ChildEvents::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &header.nameLabel)
+        header.selection.selectTrack (header.index);
+}
+
+void TrackHeader::ChildEvents::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &header.nameLabel && e.mods.isPopupMenu() && header.onMenuRequested)
+        header.onMenuRequested (header.index);
 }
 
 void TrackHeader::mouseDown (const juce::MouseEvent&)
@@ -133,35 +176,50 @@ void TrackHeader::mouseDown (const juce::MouseEvent&)
 
 void TrackHeader::resized()
 {
-    auto r = getLocalBounds().withTrimmedLeft (3).withTrimmedBottom (1).reduced (10, 8).withTrimmedLeft (1);
+    auto r = getLocalBounds().withTrimmedLeft (3).withTrimmedBottom (1).reduced (12, 10).withTrimmedLeft (1);
 
-    auto top = r.removeFromTop (20);
-    deleteButton.setBounds (top.removeFromRight (20));
+    auto top = r.removeFromTop (22);
+    deleteButton.setBounds (top.removeFromRight (18).withSizeKeepingCentre (18, 18));
     top.removeFromRight (6);
 
     for (auto* b : { &muteButton, &soloButton, &armButton })
     {
         b->setBounds (top.removeFromRight (22));
-        top.removeFromRight (4);
+        top.removeFromRight (5);
     }
 
     nameLabel.setBounds (top.translated (-4, 0));
 
-    r.removeFromTop (8);
-    auto mid = r.removeFromTop (22);
-    tunerButton.setBounds (mid.removeFromRight (26));
-    mid.removeFromRight (4);
-    fxBadge.setBounds (mid.removeFromRight (40));
-    mid.removeFromRight (4);
-    inputBox.setBounds (mid);
+    r.removeFromTop (10);
+    chipRow = r.removeFromTop (22);
+    layoutChips();
 
-    r.removeFromTop (9);
-    meter.setBounds (r.removeFromTop (4));
+    meter.setBounds (r.removeFromBottom (3));
+}
+
+void TrackHeader::layoutChips()
+{
+    auto row = chipRow;
+    auto font = fonts::ui (11.0f, fonts::Weight::medium);
+    auto inputWidth = juce::jlimit (60, 118, juce::GlyphArrangement::getStringWidthInt (font, inputBox.getText()) + 26);
+    inputBox.setBounds (row.removeFromLeft (inputWidth));
+    row.removeFromLeft (6);
+
+    if (fxBadge.isVisible())
+    {
+        fxBadge.setBounds (row.removeFromLeft (38));
+        row.removeFromLeft (6);
+    }
+
+    volumeArea = row.removeFromRight (56);
+
+    if (tunerButton.isVisible())
+        tunerButton.setBounds (row.removeFromRight (22).withSizeKeepingCentre (22, 22));
 }
 
 void TrackHeader::mouseUp (const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu())
+    if (! e.mods.isPopupMenu() || e.eventComponent != this)
         return;
 
     if (onMenuRequested)

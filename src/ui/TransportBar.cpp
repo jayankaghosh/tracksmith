@@ -12,10 +12,12 @@ TransportBar::TransportBar (Session& s) : session (s)
     punchButton.onClick = [this] { session.setPunch (! session.punch()); };
 
     // Buttons never keep keyboard focus, so Return and Space always reach the shortcuts.
-    for (auto* c : std::initializer_list<juce::Component*> { &tapButton, &snapBox, &countInBox })
-        c->setWantsKeyboardFocus (false);
+    tapButton.setWantsKeyboardFocus (false);
 
     addAndMakeVisible (tapButton);
+    tapButton.getProperties().set ("chip", true);
+    tapButton.setColour (juce::TextButton::buttonColourId, colours::raised2);
+    tapButton.setColour (juce::TextButton::textColourOffId, colours::dim);
     tapButton.setTooltip ("Tap in time to set the tempo");
     tapButton.onClick = [this]
     {
@@ -33,35 +35,25 @@ TransportBar::TransportBar (Session& s) : session (s)
             session.setTempo (60.0 * (tapTimes.size() - 1) / (tapTimes.getLast() - tapTimes.getFirst()));
     };
 
-    addAndMakeVisible (metronomeButton);
-    metronomeButton.onClick = [this]
+    // Click: the metronome. The count-in shows inside the pill; clicking it (or right-clicking
+    // anywhere on the pill) opens the count-in and volume menu.
+    addAndMakeVisible (clickPill);
+    clickPill.setClickingTogglesState (false);
+    clickPill.setTooltip ("Metronome (K). Click the count-in to change it, right-click for volume.");
+    clickPill.onClick = [this]
     {
-        if (juce::ModifierKeys::currentModifiers.isPopupMenu())
-            return;
+        auto at = clickPill.getMouseXYRelative();
 
-        session.setMetronome (! session.metronome());
-    };
-    metronomeButton.addMouseListener (this, false);
-
-    addAndMakeVisible (countInBox);
-    countInBox.setTooltip ("Count-in before recording starts");
-    countInBox.addItem ("No count", 1);
-    countInBox.addItem ("1 beat", 2);
-    countInBox.addItem ("2 beats", 3);
-    countInBox.addItem ("1 bar", 4);
-    countInBox.addItem ("2 bars", 5);
-    countInBox.onChange = [this]
-    {
-        static const te::Edit::CountIn modes[] = { te::Edit::CountIn::none, te::Edit::CountIn::oneBeat, te::Edit::CountIn::twoBeat,
-                                                   te::Edit::CountIn::oneBar, te::Edit::CountIn::twoBar };
-        session.setCountIn (modes[juce::jlimit (0, 4, countInBox.getSelectedId() - 1)]);
+        if (clickPill.lastClickModifiers().isPopupMenu() || clickPill.detailArea().contains (at))
+            showClickMenu();
+        else
+            session.setMetronome (! session.metronome());
     };
 
-    addAndMakeVisible (snapBox);
-    snapBox.setTooltip ("Snap recordings to the grid while dragging (G toggles, hold Option to drag freely)");
-    for (auto g : { GridSize::off, GridSize::bar, GridSize::beat, GridSize::half, GridSize::quarter, GridSize::eighth })
-        snapBox.addItem ("Snap " + gridName (g), (int) g + 1);
-    snapBox.onChange = [this] { session.grid = (GridSize) (snapBox.getSelectedId() - 1); };
+    addAndMakeVisible (outputMeter);
+
+    if (auto* lm = session.masterMeter())
+        outputMeter.attach (&lm->measurer, lm);
 
     addAndMakeVisible (hearYourself);
     hearYourself.setTooltip ("Hear your interface's inputs live while you play or sing, with or without a track. Armed tracks are heard with their effects. Use headphones: on a computer's own speakers only armed tracks are heard, to avoid feedback.");
@@ -84,42 +76,51 @@ TransportBar::TransportBar (Session& s) : session (s)
 
 void TransportBar::resized()
 {
-    auto r = getLocalBounds().reduced (14, 0);
+    auto r = getLocalBounds().reduced (16, 0);
+    auto narrow = getWidth() < 1280, tight = getWidth() < 1180;
+    clickPill.setCompact (tight);
+    hearYourself.setCompact (tight);
 
-    brandArea = r.removeFromLeft (172);
-    r.removeFromLeft (8);
+    brandArea = r.removeFromLeft (tight ? 112 : narrow ? 132 : 172);
+    r.removeFromLeft (10);
 
-    transportGroup = r.removeFromLeft (6 * 32 + 5 * 2 + 4).withSizeKeepingCentre (6 * 32 + 5 * 2 + 4, 32);
-    auto g = transportGroup.reduced (2);
+    constexpr int button = 34, gapX = 2;
+    auto groupWidth = 6 * button + 5 * gapX + 6;
+    transportGroup = r.removeFromLeft (groupWidth).withSizeKeepingCentre (groupWidth, 40);
+    auto g = transportGroup.reduced (3);
 
     for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &loopButton, &punchButton })
     {
-        b->setBounds (g.removeFromLeft (32));
-        g.removeFromLeft (2);
+        b->setBounds (g.removeFromLeft (button));
+        g.removeFromLeft (gapX);
     }
 
     r.removeFromLeft (12);
-    lcdArea = r.removeFromLeft (164).withSizeKeepingCentre (164, 34);
-    r.removeFromLeft (14);
-    tempoArea = r.removeFromLeft (56);
-    tapButton.setBounds (r.removeFromLeft (36).withSizeKeepingCentre (36, 22));
-    r.removeFromLeft (10);
-    timeSigArea = r.removeFromLeft (40);
-    snapBox.setBounds (r.removeFromLeft (92).withSizeKeepingCentre (92, 26));
-    r.removeFromLeft (8);
-    metronomeButton.setBounds (r.removeFromLeft (32).withSizeKeepingCentre (32, 28));
-    r.removeFromLeft (4);
-    countInBox.setBounds (r.removeFromLeft (80).withSizeKeepingCentre (80, 26));
-    r.removeFromLeft (8);
-    hearYourself.setBounds (r.removeFromLeft (124).withSizeKeepingCentre (124, 28));
 
-    settingsButton.setBounds (r.removeFromRight (32).withSizeKeepingCentre (32, 28));
+    // One display: bar (large), time, tempo (with Tap) and signature, divided by hairlines.
+    auto barWidth = narrow ? 118 : 146, clockWidth = narrow ? 0 : 100;
+    displayArea = r.removeFromLeft (barWidth + clockWidth + 110 + 54).withSizeKeepingCentre (barWidth + clockWidth + 110 + 54, 42);
+    auto d = displayArea;
+    barCell = d.removeFromLeft (barWidth);
+    clockCell = d.removeFromLeft (clockWidth);
+    tempoArea = d.removeFromLeft (110);
+    timeSigArea = d;
+    tapButton.setBounds (tempoArea.withTrimmedLeft (tempoArea.getWidth() - 36).withTrimmedRight (8)
+                                  .withSizeKeepingCentre (28, 16).translated (0, 6));
+
+    r.removeFromLeft (12);
+    clickPill.setBounds (r.removeFromLeft (clickPill.idealWidth()).withSizeKeepingCentre (clickPill.idealWidth(), 30));
+    r.removeFromLeft (8);
+    auto hearWidth = hearYourself.idealWidth();
+    hearYourself.setBounds (r.removeFromLeft (hearWidth).withSizeKeepingCentre (hearWidth, 30));
+
+    settingsButton.setBounds (r.removeFromRight (32).withSizeKeepingCentre (32, 30));
+    r.removeFromRight (tight ? 6 : 12);
+    lufsArea = r.removeFromRight (56);
     r.removeFromRight (10);
-    cpuArea = r.removeFromRight (64);
-    r.removeFromRight (10);
-    lufsArea = r.removeFromRight (52);
-    r.removeFromRight (10);
-    statusArea = r.removeFromRight (juce::jlimit (0, 300, r.getWidth() - 8));
+    outputMeter.setBounds (r.removeFromRight (12).withSizeKeepingCentre (12, 30));
+    r.removeFromRight (tight ? 4 : 12);
+    statusArea = r.removeFromRight (juce::jlimit (0, 280, r.getWidth() - 4));
 }
 
 void TransportBar::paint (juce::Graphics& g)
@@ -130,7 +131,7 @@ void TransportBar::paint (juce::Graphics& g)
 
     // Brand: logo, song name and format
     auto brand = brandArea;
-    auto logoBox = brand.removeFromLeft (26).withSizeKeepingCentre (26, 26).toFloat();
+    auto logoBox = brand.removeFromLeft (28).withSizeKeepingCentre (28, 28).toFloat();
     {
         juce::Graphics::ScopedSaveState save (g);
         juce::Path clip;
@@ -138,84 +139,85 @@ void TransportBar::paint (juce::Graphics& g)
         g.reduceClipRegion (clip);
         g.drawImage (logoImage(), logoBox, juce::RectanglePlacement::fillDestination);
     }
-    brand.removeFromLeft (9);
+    brand.removeFromLeft (10);
     g.setColour (colours::text);
-    g.setFont (fonts::ui (13.0f, fonts::Weight::semibold));
+    g.setFont (fonts::ui (13.5f, fonts::Weight::semibold));
     g.drawText (songName + (unsaved ? juce::String (juce::CharPointer_UTF8 (" \xe2\x80\xa2")) : juce::String()),
-                brand.withTrimmedBottom (getHeight() / 2 - 2).withTrimmedTop (6), juce::Justification::bottomLeft, true);
-    g.setColour (colours::dim);
+                brand.withTrimmedBottom (getHeight() / 2 - 1), juce::Justification::bottomLeft, true);
+    g.setColour (colours::faint);
     g.setFont (fonts::ui (11.0f));
-    g.drawText (songInfo, brand.withTrimmedTop (getHeight() / 2 + 1), juce::Justification::topLeft, true);
+    g.drawText (songInfo, brand.withTrimmedTop (getHeight() / 2 + 2), juce::Justification::topLeft, true);
 
-    // Transport group background
-    g.setColour (colours::raised);
-    g.fillRoundedRectangle (transportGroup.toFloat(), 8.0f);
-    g.setColour (colours::line);
-    g.drawRoundedRectangle (transportGroup.toFloat().reduced (0.5f), 8.0f, 1.0f);
-
-    // Position display
+    // Transport group
     g.setColour (colours::well);
-    g.fillRoundedRectangle (lcdArea.toFloat(), 8.0f);
+    g.fillRoundedRectangle (transportGroup.toFloat(), 9.0f);
     g.setColour (colours::line);
-    g.drawRoundedRectangle (lcdArea.toFloat().reduced (0.5f), 8.0f, 1.0f);
-    auto lcd = lcdArea.reduced (14, 0);
-    g.setColour (countingIn ? colours::accent : session.isRecording() ? colours::record : colours::text);
-    g.setFont (fonts::mono (18.0f));
-    g.drawText (bars, lcd, juce::Justification::centredLeft);
-    g.setColour (colours::dim);
-    g.setFont (fonts::mono (11.0f, fonts::Weight::medium));
-    g.drawText (clock, lcd, juce::Justification::centredRight);
+    g.drawRoundedRectangle (transportGroup.toFloat().reduced (0.5f), 9.0f, 1.0f);
 
-    // Tempo and time signature fields
-    auto field = [&] (juce::Rectangle<int> area, const juce::String& key, const juce::String& value)
+    // Display panel
+    g.setColour (colours::well);
+    g.fillRoundedRectangle (displayArea.toFloat(), 9.0f);
+    g.setColour (colours::line);
+    g.drawRoundedRectangle (displayArea.toFloat().reduced (0.5f), 9.0f, 1.0f);
+
+    for (auto x : { clockCell.getX(), tempoArea.getX(), timeSigArea.getX() })
+        if (x > barCell.getX() && x < displayArea.getRight())
+            g.drawVerticalLine (x, (float) displayArea.getY() + 1.0f, (float) displayArea.getBottom() - 1.0f);
+
+    auto cell = [&] (juce::Rectangle<int> area, const juce::String& key, const juce::String& value, juce::Font font, juce::Colour colour)
     {
-        g.setColour (colours::faint);
-        g.setFont (fonts::caps (9.5f));
-        g.drawText (key.toUpperCase(), area.withTrimmedBottom (getHeight() / 2), juce::Justification::bottomLeft);
-        g.setColour (colours::text);
-        g.setFont (fonts::mono (13.0f));
-        g.drawText (value, area.withTrimmedTop (getHeight() / 2), juce::Justification::topLeft);
-    };
-    field (tempoArea, "Tempo", tempo);
-    field (timeSigArea, "Time", timeSig);
+        if (area.getWidth() <= 0)
+            return;
 
-    // Device status: green dot, device, buffer and latency
+        auto inner = area.reduced (12, 5);
+        g.setColour (colours::faint);
+        g.setFont (fonts::caps (8.5f));
+        g.drawText (key.toUpperCase(), inner.removeFromTop (11), juce::Justification::centredLeft);
+        g.setColour (colour);
+        g.setFont (font);
+        g.drawText (value, inner, juce::Justification::centredLeft, false);
+    };
+
+    auto barColour = countingIn ? colours::accent : session.isRecording() ? colours::record : colours::text;
+    cell (barCell, countingIn ? "Count-in" : "Bar", bars, fonts::mono (countingIn ? 15.0f : 19.0f), barColour);
+    cell (clockCell, pausedCount > 0 ? juce::String (pausedCount) + " fx paused" : juce::String ("Time"), clock, fonts::mono (13.5f, fonts::Weight::medium), colours::dim);
+    cell (tempoArea, "Tempo", tempo, fonts::mono (14.0f), colours::text);
+    cell (timeSigArea, "Sig", timeSig, fonts::mono (14.0f), colours::text);
+
+    // Device status: green dot, device and latency
     auto bluetooth = isLikelyBluetooth (deviceText);
-    g.setColour (deviceText.isEmpty() ? colours::record : bluetooth ? colours::meterHi : colours::ok);
-    auto dotY = statusArea.getCentreY() - 3;
-    auto fullWidth = juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.0f), deviceText.isEmpty() ? juce::String ("No audio device") : deviceText);
-    auto statusText = deviceText.isEmpty() ? juce::String ("No audio device")
-                    : fullWidth + 14 <= statusArea.getWidth() ? deviceText : latencyText;
-    g.fillEllipse ((float) (statusArea.getRight() - juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.0f), statusText) - 12),
-                   (float) dotY, 6.0f, 6.0f);
-    g.setColour (bluetooth ? colours::meterHi : colours::dim);
-    g.setFont (fonts::ui (11.0f));
-    g.drawText (statusText, statusArea, juce::Justification::centredRight, true);
+    auto shortText = deviceName.isEmpty() ? juce::String ("No audio device")
+                                          : deviceName + juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + latencyText;
+    auto statusText = juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.5f), shortText) + 14 <= statusArea.getWidth()
+                        ? shortText : latencyText;
+
+    if (statusArea.getWidth() >= 8 && statusArea.getWidth() <= 40)
+    {
+        // No room for words: keep the status dot (the tooltip has the details).
+        g.setColour (deviceName.isEmpty() ? colours::record : bluetooth ? colours::meterHi : colours::ok);
+        g.fillEllipse ((float) statusArea.getRight() - 6.0f, (float) statusArea.getCentreY() - 3.0f, 6.0f, 6.0f);
+    }
+    else if (statusArea.getWidth() > 40)
+    {
+        auto textWidth = juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.5f), statusText);
+        g.setColour (deviceName.isEmpty() ? colours::record : bluetooth ? colours::meterHi : colours::ok);
+        g.fillEllipse ((float) (statusArea.getRight() - textWidth - 13), (float) statusArea.getCentreY() - 3.0f, 6.0f, 6.0f);
+        g.setColour (bluetooth ? colours::meterHi : colours::dim);
+        g.setFont (fonts::ui (11.5f));
+        g.drawText (statusText, statusArea, juce::Justification::centredRight, true);
+    }
 
     // Loudness: short-term while playing (the song's integrated reading is in the tooltip)
     {
         auto st = loudness.shortTerm;
         auto value = std::isfinite (st) && st > -70.0 ? juce::String (st, 1) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));
         g.setColour (std::isfinite (st) && st > -9.0 ? colours::meterHi : colours::text);
-        g.setFont (fonts::mono (12.5f, fonts::Weight::medium));
-        g.drawText (value, lufsArea.withTrimmedBottom (getHeight() / 2 - 1), juce::Justification::centredBottom);
-        g.setColour (colours::dim);
-        g.setFont (fonts::ui (10.0f, fonts::Weight::medium));
-        g.drawText ("LUFS", lufsArea.withTrimmedTop (getHeight() / 2 + 1), juce::Justification::centredTop);
+        g.setFont (fonts::mono (16.0f));
+        g.drawText (value, lufsArea.withTrimmedBottom (getHeight() / 2 - 4), juce::Justification::centredBottom);
+        g.setColour (colours::faint);
+        g.setFont (fonts::caps (8.5f));
+        g.drawText ("LUFS", lufsArea.withTrimmedTop (getHeight() / 2 + 5), juce::Justification::centredTop);
     }
-
-    // CPU: four little bars like the logo
-    auto bars4 = cpuArea.removeFromLeft (16).withSizeKeepingCentre (16, 14);
-    for (int i = 0; i < 4; ++i)
-    {
-        auto h = 5.0f + (float) i * 3.0f;
-        auto lit = cpu > (float) i * 0.25f;
-        g.setColour (lit ? (cpu > 0.8f ? colours::meterHi : colours::accent) : colours::line2);
-        g.fillRoundedRectangle ((float) bars4.getX() + (float) i * 4.0f, (float) bars4.getBottom() - h, 3.0f, h, 1.0f);
-    }
-    g.setColour (colours::dim);
-    g.setFont (fonts::ui (11.0f));
-    g.drawText ("CPU " + juce::String (juce::roundToInt (cpu * 100.0f)) + "%", cpuArea.withTrimmedLeft (6), juce::Justification::centredLeft);
 }
 
 void TransportBar::mouseMove (const juce::MouseEvent& e)
@@ -239,22 +241,6 @@ void TransportBar::mouseDown (const juce::MouseEvent& e)
     if (e.eventComponent == this && lufsArea.contains (e.getPosition()))
     {
         session.resetLoudness();
-        return;
-    }
-
-    if (e.eventComponent == &metronomeButton)
-    {
-        if (e.mods.isPopupMenu())
-        {
-            juce::PopupMenu m;
-            m.addSectionHeader ("Metronome volume");
-
-            for (auto [name, gain] : { std::pair { "Quiet", 0.3f }, { "Medium", 0.6f }, { "Loud", 1.0f } })
-                m.addItem (juce::PopupMenu::Item (name).setTicked (std::abs (session.metronomeVolume() - gain) < 0.05f)
-                               .setAction ([this, g = gain] { session.setMetronomeVolume (g); }));
-
-            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (metronomeButton));
-        }
         return;
     }
 
@@ -334,6 +320,26 @@ void TransportBar::showTimeSignatureMenu()
     m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (timeSigArea)));
 }
 
+void TransportBar::showClickMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Count-in before recording");
+
+    for (auto [name, mode] : { std::pair { "None", te::Edit::CountIn::none }, { "1 beat", te::Edit::CountIn::oneBeat },
+                               { "2 beats", te::Edit::CountIn::twoBeat }, { "1 bar", te::Edit::CountIn::oneBar },
+                               { "2 bars", te::Edit::CountIn::twoBar } })
+        m.addItem (juce::PopupMenu::Item (name).setTicked (session.countIn() == mode).setEnabled (! session.isRecording())
+                       .setAction ([this, mo = mode] { session.setCountIn (mo); }));
+
+    m.addSectionHeader ("Click volume");
+
+    for (auto [name, gain] : { std::pair { "Quiet", 0.3f }, { "Medium", 0.6f }, { "Loud", 1.0f } })
+        m.addItem (juce::PopupMenu::Item (name).setTicked (std::abs (session.metronomeVolume() - gain) < 0.05f)
+                       .setAction ([this, g = gain] { session.setMetronomeVolume (g); }));
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (clickPill));
+}
+
 void TransportBar::timerCallback()
 {
     auto& edit = session.edit();
@@ -352,14 +358,15 @@ void TransportBar::timerCallback()
         if (remaining > 0.0)
         {
             countingIn = true;
-            bars = "Count-in  " + juce::String ((int) std::ceil (remaining * bpm / 60.0));
+            bars = juce::String ((int) std::ceil (remaining * bpm / 60.0));
         }
     }
     clock = formatClock (pos);
+    pausedCount = 0;
 
     if (session.isRecording())
         if (auto paused = session.pausedEffectNames(); ! paused.isEmpty())
-            clock = "Low latency: " + juce::String (paused.size()) + " paused";
+            pausedCount = paused.size();
     tempo = juce::String (bpm, 2);
     timeSig = juce::String (sig.numerator.get()) + "/" + juce::String (sig.denominator.get());
     songName = session.folder().name();
@@ -375,6 +382,7 @@ void TransportBar::timerCallback()
 
     auto& dm = edit.engine.getDeviceManager();
     cpu = juce::jlimit (0.0f, 1.0f, (float) dm.getCpuUsage());
+    deviceName = {};
 
     if (auto* device = dm.deviceManager.getCurrentAudioDevice())
     {
@@ -383,8 +391,9 @@ void TransportBar::timerCallback()
                                                 device->getCurrentBufferSizeSamples());
         auto khz = sr / 1000.0;
         auto khzText = std::abs (khz - std::round (khz)) < 0.01 ? juce::String (juce::roundToInt (khz)) : juce::String (khz, 1);
-        songInfo = "Tracksmith  /  " + khzText + " kHz  /  24-bit";
+        songInfo = khzText + juce::String (juce::CharPointer_UTF8 (" kHz \xc2\xb7 24-bit"));
         latencyText = formatLatency (latency, sr);
+        deviceName = device->getName();
         deviceText = device->getName() + "   " + juce::String (device->getCurrentBufferSizeSamples()) + " smp   " + latencyText;
     }
     else
@@ -399,14 +408,14 @@ void TransportBar::timerCallback()
     else
         setTooltip (isLikelyBluetooth (deviceText)
                         ? deviceText + ". Bluetooth headphones add 150-250 ms of delay that no app can remove. Record and listen through your audio interface instead."
-                        : deviceText);
+                        : deviceText.isEmpty() ? juce::String ("No audio device. Click to choose one in the audio settings.")
+                                               : deviceText + "   CPU " + juce::String (juce::roundToInt (cpu * 100.0f)) + "%");
 
     playButton.setIcon (session.isPlaying() ? [] { juce::Path p; p.addRoundedRectangle (4.0f, 3.0f, 3.0f, 10.0f, 1.0f);
                                                    p.addRoundedRectangle (9.0f, 3.0f, 3.0f, 10.0f, 1.0f); return p; }()
                                             : icons::play());
     recordButton.setToggleState (session.isRecording(), juce::dontSendNotification);
-    snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
-    metronomeButton.setToggleState (session.metronome(), juce::dontSendNotification);
+    clickPill.setToggleState (session.metronome(), juce::dontSendNotification);
     loopButton.setToggleState (session.looping(), juce::dontSendNotification);
     punchButton.setToggleState (session.punch(), juce::dontSendNotification);
 
@@ -415,17 +424,21 @@ void TransportBar::timerCallback()
     loopButton.setEnabled (! recording);
     punchButton.setEnabled (! recording);
     hearYourself.setEnabled (! recording);
-    countInBox.setEnabled (! recording);
+
     hearYourself.setToggleState (session.liveMonitoring(), juce::dontSendNotification);
 
     switch (session.countIn())
     {
-        case te::Edit::CountIn::none:    countInBox.setSelectedId (1, juce::dontSendNotification); break;
-        case te::Edit::CountIn::oneBeat: countInBox.setSelectedId (2, juce::dontSendNotification); break;
-        case te::Edit::CountIn::twoBeat: countInBox.setSelectedId (3, juce::dontSendNotification); break;
-        case te::Edit::CountIn::oneBar:  countInBox.setSelectedId (4, juce::dontSendNotification); break;
-        case te::Edit::CountIn::twoBar:  countInBox.setSelectedId (5, juce::dontSendNotification); break;
+        case te::Edit::CountIn::none:    clickPill.setDetail ("no count"); break;
+        case te::Edit::CountIn::oneBeat: clickPill.setDetail ("1 beat"); break;
+        case te::Edit::CountIn::twoBeat: clickPill.setDetail ("2 beats"); break;
+        case te::Edit::CountIn::oneBar:  clickPill.setDetail ("1 bar"); break;
+        case te::Edit::CountIn::twoBar:  clickPill.setDetail ("2 bars"); break;
     }
+
+    if (auto w = clickPill.idealWidth(); w != clickPill.getWidth())
+        resized();
+
     repaint();
 }
 }

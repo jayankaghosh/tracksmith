@@ -16,7 +16,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static constexpr int height = 200;
+    static constexpr int height = 228;
 
 private:
     class Strip;

@@ -169,6 +169,6 @@ ts_configure(TracksmithTests)
 # ---- Snapshot tool (renders the window off-screen for visual checks) ----
 juce_add_console_app(TracksmithSnapshot PRODUCT_NAME "TracksmithSnapshot")
 juce_generate_juce_header(TracksmithSnapshot)
-target_sources(TracksmithSnapshot PRIVATE tools/Snapshot.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
+target_sources(TracksmithSnapshot PRIVATE tools/Snapshot.cpp tools/DemoSong.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
 target_link_libraries(TracksmithSnapshot PRIVATE TracksmithAssets)
 ts_configure(TracksmithSnapshot)
