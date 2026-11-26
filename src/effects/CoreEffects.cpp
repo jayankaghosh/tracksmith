@@ -84,7 +84,8 @@ std::vector<EffectInfo> coreEffects()
         { p ("threshold", "Threshold", -80, 0, -50, "dB"), p ("range", "Range", -80, 0, -80, "dB"),
           p ("attack", "Attack", 0.1f, 50, 1, "ms", 5), p ("hold", "Hold", 0, 500, 50, "ms", 80), p ("release", "Release", 5, 2000, 150, "ms", 200) },
         { { "Guitar",      { { "threshold", -55 }, { "hold", 30 }, { "release", 120 } } },
-          { "Tight Drums", { { "threshold", -35 }, { "hold", 10 }, { "release", 60 } } } },
+          { "Tight Drums", { { "threshold", -35 }, { "hold", 10 }, { "release", 60 } } },
+          { "Vocal",       { { "threshold", -50 }, { "range", -20 }, { "hold", 80 }, { "release", 250 } } } },
         makeProcessor ("gate") });
 
     list.push_back ({ "deesser", "De-esser", "Dynamics", "Tames harsh S sounds",

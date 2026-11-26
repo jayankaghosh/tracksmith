@@ -182,6 +182,61 @@ struct EffectChainTests : juce::UnitTest
             expect (reopened->effectsOn (-1).isEmpty());
         }
 
+        beginTest ("every ready-made chain names real effects and presets");
+        {
+            expect (effects::chains().size() >= 6, juce::String ((int) effects::chains().size()));
+
+            for (auto& chain : effects::chains())
+                for (auto& [effectId, presetName] : chain.steps)
+                {
+                    auto* info = effects::find (effectId);
+                    expect (info != nullptr, chain.name + ": no effect " + effectId);
+
+                    auto found = false;
+                    if (info != nullptr)
+                        for (auto& preset : info->presets)
+                            found = found || preset.name == presetName;
+
+                    expect (found, chain.name + ": no preset " + effectId + " / " + presetName);
+                }
+        }
+
+        beginTest ("a chain adds its effects in order with their presets, as one undo step");
+        for (auto& chain : effects::chains())
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Take");
+            s->edit().getUndoManager().clearUndoHistory();
+            expect (s->applyChain (0, chain.name), chain.name);
+
+            juce::StringArray wanted, presets;
+            for (auto& [effectId, presetName] : chain.steps)
+            {
+                wanted.add (effectId);
+                presets.add (presetName);
+            }
+
+            expect (ids (*s, 0) == wanted, chain.name + ": " + ids (*s, 0).joinIntoString (","));
+
+            juce::StringArray applied;
+            for (auto* p : s->effectsOn (0))
+                if (auto* fx = dynamic_cast<Effect*> (p))
+                    applied.add (fx->presetName());
+            expect (applied == presets, chain.name + ": " + applied.joinIntoString (","));
+
+            s->undo();
+            expect (s->effectsOn (0).isEmpty(), chain.name + " undoes in one step");
+        }
+
+        beginTest ("a chain goes on the master too, and unknown chains do nothing");
+        {
+            auto s = Session::open (engine, newFolder());
+            auto before = s->effectsOn (-1).size();
+            expect (s->applyChain (-1, "Master Bus"));
+            expect (s->effectsOn (-1).size() == before + 3);
+            expect (! s->applyChain (-1, "No Such Chain"));
+        }
+
         beginTest ("chain changes are refused while recording");
         {
             te::test_utilities::EnginePlayer player (engine, { .sampleRate = 48000.0, .blockSize = 256,
@@ -198,6 +253,8 @@ struct EffectChainTests : juce::UnitTest
             expect (s->addEffect (0, "compressor") == nullptr);
             expect (! s->removeEffect (*eq));
             expect (! s->setEffectBypassed (*eq, true));
+            expect (! s->applyChain (0, "Vocal"));
+            expect (ids (*s, 0) == juce::StringArray { "eq" });
             expect (s->isRecording());
 
             s->toggleRecord();
