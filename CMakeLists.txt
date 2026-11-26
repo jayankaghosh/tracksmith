@@ -30,7 +30,8 @@ set(TS_CORE_SOURCES
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
     src/effects/MoreEffects.cpp
-    src/effects/Processors.cpp
+    src/effects/dsp/CoreProcessors.cpp
+    src/effects/dsp/MoreProcessors.cpp
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
     src/core/Recovery.cpp
