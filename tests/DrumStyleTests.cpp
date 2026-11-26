@@ -50,9 +50,9 @@ struct DrumStyleTests : juce::UnitTest
         beginTest ("every style has a groove, a different variation and a fill that ends busy");
         for (auto& s : drumStyles())
         {
-            auto groove = drumSection (s, DrumSection::groove, 4);
-            auto variation = drumSection (s, DrumSection::variation, 4);
-            auto fill = drumSection (s, DrumSection::fill, 4);
+            auto groove = drumSection (s, DrumSection::groove, 4, 4);
+            auto variation = drumSection (s, DrumSection::variation, 4, 4);
+            auto fill = drumSection (s, DrumSection::fill, 4, 4);
 
             expectEquals (groove.numSteps(), 16, s.id);
             expect (! groove.isEmpty(), s.id);
@@ -65,38 +65,83 @@ struct DrumStyleTests : juce::UnitTest
 
         beginTest ("swing comes with the style: shuffle swings eighths, rock is straight");
         {
-            auto shuffle = drumSection (*findDrumStyle ("shuffle"), DrumSection::groove, 4);
+            auto shuffle = drumSection (*findDrumStyle ("shuffle"), DrumSection::groove, 4, 4);
             expect (shuffle.swingEighths && shuffle.swing > 0.5f);
-            expectEquals (drumSection (*findDrumStyle ("rock"), DrumSection::groove, 4).swing, 0.0f);
-            expect (drumSection (*findDrumStyle ("lofi"), DrumSection::groove, 4).swing > 0.0f);
+            expectEquals (drumSection (*findDrumStyle ("rock"), DrumSection::groove, 4, 4).swing, 0.0f);
+            expect (drumSection (*findDrumStyle ("lofi"), DrumSection::groove, 4, 4).swing > 0.0f);
         }
 
-        beginTest ("other time signatures: 3/4 bars have three beats, 6/8-style 6 beats repeat the start");
+        beginTest ("3/4 has its own grooves: three beats, kick on one, a backbeat on two");
+        for (auto& style : drumStyles())
         {
-            auto rock = *findDrumStyle ("rock");
-            auto three = drumSection (rock, DrumSection::groove, 3);
-            auto four = drumSection (rock, DrumSection::groove, 4);
-            expectEquals (three.numSteps(), 12);
-            for (int s = 0; s < 12; ++s)
-                expectEquals (three.velocity (DrumVoice::kick, s), four.velocity (DrumVoice::kick, s));
+            auto g = drumSection (style, DrumSection::groove, 3, 4);
+            expectEquals (g.numSteps(), 12, style.id);
+            expectEquals (g.beatUnit, 4);
+            auto backbeat = [&] (int step) { return g.velocity (DrumVoice::snare, step) + g.velocity (DrumVoice::rim, step) + g.velocity (DrumVoice::clap, step) > 0; };
+            if (style.id != "reggae" && style.id != "bossa")   // one drop and clave have no backbeat
+            {
+                expect (g.velocity (DrumVoice::kick, 0) > 0, style.id + " kick on one");
+                expect (backbeat (4) || backbeat (8), style.id + " backbeat");
+            }
+            expect (! (drumSection (style, DrumSection::variation, 3, 4) == g), style.id);
+        }
 
-            auto six = drumSection (rock, DrumSection::groove, 6);
-            expectEquals (six.numSteps(), 24);
-            expectEquals (six.velocity (DrumVoice::kick, 16), four.velocity (DrumVoice::kick, 0));
+        beginTest ("rock in 3/4 is not just the first three beats of 4/4");
+        {
+            auto& rock = *findDrumStyle ("rock");
+            auto three = drumSection (rock, DrumSection::groove, 3, 4), four = drumSection (rock, DrumSection::groove, 4, 4);
+            bool differs = false;
+            for (int v = 0; v < numDrumVoices; ++v)
+                for (int st = 0; st < 12; ++st)
+                    differs = differs || three.velocity ((DrumVoice) v, st) != four.velocity ((DrumVoice) v, st);
+            expect (differs);
+        }
 
-            // A 3/4 fill keeps the fill's ending.
-            auto fill4 = drumSection (rock, DrumSection::fill, 4), fill3 = drumSection (rock, DrumSection::fill, 3);
-            for (int s = 0; s < 12; ++s)
-                expectEquals (fill3.velocity (DrumVoice::snare, s), fill4.velocity (DrumVoice::snare, s + 4));
+        beginTest ("6/8 has its own grooves in eighth-note beats, felt in two, never swung");
+        for (auto& style : drumStyles())
+        {
+            auto g = drumSection (style, DrumSection::groove, 6, 8);
+            expectEquals (g.beatUnit, 8, style.id);
+            expectEquals (g.stepsPerBeat, 2, style.id);
+            expectEquals (g.numSteps(), 12, style.id);
+            expectEquals (g.swing, 0.0f, style.id);
+            expect (g.velocity (DrumVoice::kick, 0) + g.velocity (DrumVoice::kick, 6) > 0, style.id + " kick on a main beat");
+        }
+
+        beginTest ("12/8 is two bars of 6/8, 9/8 and 3/8 are built from it, odd meters from twos and threes");
+        {
+            auto& rock = *findDrumStyle ("rock");
+            auto six = drumSection (rock, DrumSection::groove, 6, 8);
+            auto twelve = drumSection (rock, DrumSection::groove, 12, 8);
+            expectEquals (twelve.numSteps(), 24);
+            for (int st = 0; st < 12; ++st)
+                expectEquals (twelve.velocity (DrumVoice::kick, st + 12), six.velocity (DrumVoice::kick, st));
+            expectEquals (drumSection (rock, DrumSection::groove, 9, 8).numSteps(), 18);
+            expectEquals (drumSection (rock, DrumSection::groove, 3, 8).numSteps(), 6);
+            auto seven = drumSection (rock, DrumSection::groove, 7, 8);
+            expectEquals (seven.numSteps(), 14);
+            expect (seven.velocity (DrumVoice::kick, 0) > 0);
+            expect (! drumSection (rock, DrumSection::fill, 5, 8).isEmpty());
+        }
+
+        beginTest ("2/4 keeps the start of the groove and the end of the fill");
+        {
+            auto& rock = *findDrumStyle ("rock");
+            auto two = drumSection (rock, DrumSection::groove, 2, 4), four = drumSection (rock, DrumSection::groove, 4, 4);
+            for (int st = 0; st < 8; ++st)
+                expectEquals (two.velocity (DrumVoice::snare, st), four.velocity (DrumVoice::snare, st));
+            auto fill2 = drumSection (rock, DrumSection::fill, 2, 4), fill4 = drumSection (rock, DrumSection::fill, 4, 4);
+            for (int st = 0; st < 8; ++st)
+                expectEquals (fill2.velocity (DrumVoice::highTom, st), fill4.velocity (DrumVoice::highTom, st + 8));
         }
 
         beginTest ("a phrase is groove, groove, variation, fill");
         {
             auto& funk = *findDrumStyle ("funk");
-            auto phrase = drumPhrase (funk, 4, 4);
+            auto phrase = drumPhrase (funk, 4, 4, 4);
             expectEquals (phrase.bars, 4);
-            auto groove = drumSection (funk, DrumSection::groove, 4), variation = drumSection (funk, DrumSection::variation, 4),
-                 fill = drumSection (funk, DrumSection::fill, 4);
+            auto groove = drumSection (funk, DrumSection::groove, 4, 4), variation = drumSection (funk, DrumSection::variation, 4, 4),
+                 fill = drumSection (funk, DrumSection::fill, 4, 4);
 
             auto barEquals = [&] (int bar, const DrumPattern& want)
             {
@@ -111,8 +156,8 @@ struct DrumStyleTests : juce::UnitTest
             expect (barEquals (1, groove));
             expect (barEquals (2, variation));
             expect (barEquals (3, fill));
-            expectEquals (drumPhrase (funk, 1, 4).bars, 1);
-            expect (drumPhrase (funk, 1, 4) == fill || drumPhrase (funk, 1, 4) == groove);
+            expectEquals (drumPhrase (funk, 1, 4, 4).bars, 1);
+            expect (drumPhrase (funk, 1, 4, 4) == fill || drumPhrase (funk, 1, 4, 4) == groove);
         }
     }
 };

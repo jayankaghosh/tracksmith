@@ -191,6 +191,10 @@ public:
     /** Adds an effect (at position, or at the end of the chain); returns nullptr if it can't. */
     te::Plugin* addEffect (int trackIndex, const juce::String& effectId, int position = -1);
     bool removeEffect (te::Plugin&);
+    /** True when a chain has no room for another effect. */
+    bool isChainFull (int trackIndex) const;
+    /** Why an effect could not be added, in words for the user. */
+    juce::String whyCantAddEffect (int trackIndex) const;
     bool moveEffect (te::Plugin&, int newPosition);
     bool setEffectBypassed (te::Plugin&, bool bypassed);
     bool isEffectBypassed (te::Plugin&) const;

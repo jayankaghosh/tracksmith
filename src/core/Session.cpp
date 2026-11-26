@@ -232,8 +232,8 @@ te::Clip* Session::addDrumStyle (int trackIndex, const juce::String& styleId, te
     if (style == nullptr)
         return nullptr;
 
-    auto beatsPerBar = editPtr->tempoSequence.getTimeSigAt (start).numerator.get();
-    return addDrumClip (trackIndex, drumPhrase (*style, bars, beatsPerBar), start, style->name);
+    auto& sig = editPtr->tempoSequence.getTimeSigAt (start);
+    return addDrumClip (trackIndex, drumPhrase (*style, bars, sig.numerator.get(), sig.denominator.get()), start, style->name);
 }
 
 te::Clip* Session::addDrumStyleOnNewTrack (const juce::String& styleId, te::TimePosition start, int bars)
@@ -973,6 +973,21 @@ juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
                 out.add (p);
 
     return out;
+}
+
+bool Session::isChainFull (int trackIndex) const
+{
+    auto* list = chainFor (trackIndex);
+    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
+    return list != nullptr && list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack);
+}
+
+juce::String Session::whyCantAddEffect (int trackIndex) const
+{
+    if (isRecording())                return "Effects can't be added while recording.";
+    if (chainFor (trackIndex) == nullptr) return "Select a track first.";
+    if (isChainFull (trackIndex))     return "This chain is full. Remove an effect to make room.";
+    return "That effect couldn't be added.";
 }
 
 te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, int position)
