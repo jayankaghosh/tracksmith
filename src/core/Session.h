@@ -28,6 +28,20 @@ public:
     te::WaveAudioClip* importAudio (int trackIndex, const juce::File&, te::TimePosition start);
 
     //==============================================================================
+    void play();
+    void stop();
+    void togglePlay();
+    bool isPlaying() const;
+    te::TimePosition position() const;
+    void setPosition (te::TimePosition);
+
+    /** End of the last clip in the song. */
+    te::TimeDuration length() const;
+
+    /** Mixes the whole song to a 24-bit WAV. Returns false (and writes nothing) if the song is empty. */
+    bool renderTo (const juce::File& wavFile, double sampleRate);
+
+    //==============================================================================
     bool save();
     bool hasUnsavedChanges() const;
 

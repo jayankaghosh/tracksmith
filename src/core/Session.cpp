@@ -116,6 +116,48 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 }
 
 //==============================================================================
+void Session::play()             { editPtr->getTransport().play (false); }
+void Session::stop()             { editPtr->getTransport().stop (false, false); }
+void Session::togglePlay()       { if (isPlaying()) stop(); else play(); }
+bool Session::isPlaying() const  { return editPtr->getTransport().isPlaying(); }
+
+te::TimePosition Session::position() const
+{
+    return editPtr->getTransport().getPosition();
+}
+
+void Session::setPosition (te::TimePosition t)
+{
+    editPtr->getTransport().setPosition (t);
+}
+
+te::TimeDuration Session::length() const
+{
+    return editPtr->getLength();
+}
+
+bool Session::renderTo (const juce::File& wavFile, double sampleRate)
+{
+    auto end = length();
+
+    if (end <= te::TimeDuration())
+        return false;
+
+    te::Renderer::Parameters params (*editPtr);
+    params.destFile = wavFile;
+    params.audioFormat = editPtr->engine.getAudioFileFormatManager().getWavFormat();
+    params.bitDepth = 24;
+    params.sampleRateForAudio = sampleRate;
+    params.time = { te::TimePosition(), te::TimePosition() + end };
+    params.tracksToDo = te::toBitSet (te::getAllTracks (*editPtr));
+    params.usePlugins = true;
+    params.useMasterPlugins = true;
+
+    wavFile.deleteFile();
+    return te::Renderer::renderToFile ("Render", params) != juce::File();
+}
+
+//==============================================================================
 bool Session::save()
 {
     if (! te::EditFileOperations (*editPtr).writeToFile (projectFolder.editFile(), false))
