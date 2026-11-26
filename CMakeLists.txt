@@ -25,6 +25,7 @@ set(TS_CORE_SOURCES
     src/core/Snap.cpp
     src/core/PitchDetector.cpp
     src/core/InputTap.cpp
+    src/core/DirectMonitor.cpp
     src/core/LatencyProbe.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
@@ -81,7 +82,9 @@ set(TS_LIBS
 
 function(ts_configure target)
     target_compile_definitions(${target} PRIVATE ${TS_DEFINITIONS})
-    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-stretch/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-linear/include)
     target_link_libraries(${target} PRIVATE ${TS_LIBS})
     if(APPLE)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)

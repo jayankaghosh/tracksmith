@@ -77,6 +77,11 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     editPtr->engine.getDeviceManager().addChangeListener (this);
     editPtr->getTransport().addListener (this);
     editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&deviceStopGuard);
+
+    if (auto* device = editPtr->engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+        directMonitor.audioDeviceAboutToStart (device);
+
+    editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&directMonitor);
 }
 
 bool Session::isSongContent (const juce::ValueTree& v)
@@ -93,6 +98,7 @@ Session::~Session()
     restorePausedEffects();
     editPtr->engine.getDeviceManager().removeChangeListener (this);
     editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&deviceStopGuard);
+    editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&directMonitor);
     editPtr->getTransport().removeListener (this);
     cancelPendingUpdate();
     watchedState.removeListener (this);
@@ -581,8 +587,8 @@ juce::Array<std::pair<te::TimePosition, juce::String>> Session::markers() const
     return out;
 }
 
-void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); }
-void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); }
+void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); updateDirectMonitor(); }
+void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); updateDirectMonitor(); }
 bool Session::canUndo() const    { return editPtr->getUndoManager().canUndo(); }
 bool Session::canRedo() const    { return editPtr->getUndoManager().canRedo(); }
 
@@ -909,6 +915,8 @@ void Session::deleteTrack (int index)
 
         editPtr->deleteTrack (t);
     }
+
+    updateDirectMonitor();
 }
 
 te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& source, te::TimePosition start)
@@ -1098,6 +1106,7 @@ void Session::setTrackInput (int trackIndex, const juce::String& inputName)
     }
 
     editPtr->dispatchPendingUpdatesSynchronously();
+    updateDirectMonitor();
 }
 
 juce::String Session::trackInput (int trackIndex) const
@@ -1132,6 +1141,8 @@ void Session::setArmed (int trackIndex, bool armed)
         in->setRecordingEnabled (track (trackIndex)->itemID, armed);
         editPtr->dispatchPendingUpdatesSynchronously();
     }
+
+    updateDirectMonitor();
 }
 
 bool Session::isArmed (int trackIndex) const
@@ -1157,8 +1168,46 @@ void Session::changeListenerCallback (juce::ChangeBroadcaster*)
     auto offset = recordingOffsetMs();
 
     for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+    {
         if (std::abs (d->getRecordAdjustmentMs() - offset) > 0.001)
             d->setRecordAdjustmentMs (offset);
+
+        auto mode = liveMonitoringOn ? te::InputDevice::MonitorMode::automatic : te::InputDevice::MonitorMode::off;
+
+        if (d->getMonitorMode() != mode && ! isRecording())
+            d->setMonitorMode (mode);
+    }
+
+    updateDirectMonitor();
+}
+
+juce::BigInteger Session::directlyHeardInputs() const
+{
+    juce::BigInteger heard;
+
+    if (! liveMonitoringOn)
+        return heard;
+
+    // Inputs an armed track listens to are heard through that track (with its effects).
+    juce::Array<te::InputDevice*> taken;
+
+    for (auto* in : editPtr->getAllInputDevices())
+        for (auto target : in->getTargets())
+            if (in->isRecordingEnabled (target))
+                taken.addIfNotAlreadyThere (&in->getInputDevice());
+
+    for (auto* wave : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        if (! taken.contains (wave))
+            for (auto& c : wave->getChannels())
+                if (c.indexInDevice >= 0)
+                    heard.setBit (c.indexInDevice);
+
+    return heard;
+}
+
+void Session::updateDirectMonitor()
+{
+    directMonitor.setHeardInputs (directlyHeardInputs());
 }
 
 void Session::setLiveMonitoring (bool on)
@@ -1171,6 +1220,8 @@ void Session::setLiveMonitoring (bool on)
 
     for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
         d->setMonitorMode (mode);
+
+    updateDirectMonitor();
 }
 
 void Session::toggleRecord()

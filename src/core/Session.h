@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DirectMonitor.h"
+
 #include "ProjectFolder.h"
 #include "Snap.h"
 
@@ -198,9 +200,14 @@ public:
     void setArmed (int trackIndex, bool);
     bool isArmed (int trackIndex) const;
 
-    /** "Hear yourself": when on, the inputs of armed tracks are heard live; when off, never. */
+    /** "Hear yourself": when on, every input is heard live (armed tracks through their effects, the rest
+        straight from the interface, even with no tracks); when off, never. */
     void setLiveMonitoring (bool on);
     bool liveMonitoring() const { return liveMonitoringOn; }
+
+    /** Inputs heard straight from the interface right now: with "Hear yourself" on, every input
+        that no armed track is listening to (armed tracks are heard through their own effects). */
+    juce::BigInteger directlyHeardInputs() const;
 
     /** Low-latency monitoring (on by default): while recording, effects that add delay (lookahead)
         on armed tracks and on the master are paused, so what you hear is only the interface's delay. */
@@ -297,6 +304,8 @@ private:
     };
 
     DeviceStopGuard deviceStopGuard { *this };
+    DirectMonitor directMonitor;
+    void updateDirectMonitor();
 
     ProjectFolder projectFolder;
     std::unique_ptr<te::Edit> editPtr;

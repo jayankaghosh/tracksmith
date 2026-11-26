@@ -245,6 +245,32 @@ struct RecordingTests : juce::UnitTest
                 expect (d->getMonitorMode() == te::InputDevice::MonitorMode::automatic, "heard only while armed");
         }
 
+        beginTest ("hearing yourself works with no tracks at all");
+        {
+            auto s = newSession();
+            s->setLiveMonitoring (false);
+            expect (s->directlyHeardInputs().isZero(), "off means silent");
+
+            s->setLiveMonitoring (true);
+            auto all = s->directlyHeardInputs().countNumberOfSetBits();
+            expect (all >= 2, "every input is heard straight away: " + juce::String (all));
+
+            // An armed track takes over its input (heard through the track's effects), the rest stay direct.
+            auto in = s->availableInputs();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, in[0]);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all, "an unarmed track doesn't take the input");
+            s->setArmed (0, true);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all - 1);
+            s->setArmed (0, false);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all);
+            s->deleteTrack (0);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all);
+
+            s->setLiveMonitoring (false);
+            expect (s->directlyHeardInputs().isZero());
+        }
+
         beginTest ("controls that would end a take are refused while recording");
         {
             auto s = newSession();

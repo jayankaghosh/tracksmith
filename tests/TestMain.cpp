@@ -7,7 +7,19 @@ int main (int argc, char** argv)
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
 
-    if (argc > 1)
+    // "--only Name1,Name2" runs just those test groups; a single argument names a category.
+    if (argc > 2 && juce::String (argv[1]) == "--only")
+    {
+        auto names = juce::StringArray::fromTokens (argv[2], ",", {});
+        juce::Array<juce::UnitTest*> chosen;
+
+        for (auto* t : juce::UnitTest::getAllTests())
+            if (names.contains (t->getName()))
+                chosen.add (t);
+
+        runner.runTests (chosen);
+    }
+    else if (argc > 1)
         runner.runTestsInCategory (argv[1]);
     else
         runner.runTestsInCategory ("Tracksmith");
