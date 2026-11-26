@@ -139,6 +139,13 @@ std::vector<EffectInfo> moreEffects()
           { "8-bit", { { "bits", 8 }, { "downsample", 6 } } } },
         makeProcessor ("bitcrusher") });
 
+    list.push_back ({ "denoise", "Noise Reduction", "Dynamics", "Removes steady hiss, hum and room noise",
+        { p ("reduction", "Reduction", 0, 40, 18, "dB"), p ("sensitivity", "Sensitivity", 0, 100, 50, "%") },
+        { { "Gentle",       { { "reduction", 10 }, { "sensitivity", 35 } } },
+          { "Hiss and Hum", { { "reduction", 18 }, { "sensitivity", 55 } } },
+          { "Strong",       { { "reduction", 30 }, { "sensitivity", 80 } } } },
+        makeProcessor ("denoise") });
+
     list.push_back ({ "pitch", "Pitch Shifter", "Pitch & Utility", "Shift pitch without changing speed",
         { p ("semitones", "Semitones", -24, 24, 0, "st"), p ("cents", "Cents", -100, 100, 0, "ct"), p ("mix", "Mix", 0, 100, 100, "%") },
         { { "Octave Down", { { "semitones", -12 } } },

@@ -361,6 +361,9 @@ namespace
             for (auto& d : pre) d.reset();
             for (auto& d : damp) d = 0.0f;
             wetFilter.reset();
+
+            for (int l = 0; l < lines; ++l)
+                lfoPhase[(size_t) l] = juce::MathConstants<float>::twoPi * (float) l / lines;
         }
 
         void process (juce::AudioBuffer<float>& buf, int start, int n, const float* p, const ProcessContext&) override
@@ -383,6 +386,13 @@ namespace
             auto preDelay = p[predelay] * 0.001f * (float) sr;
             auto wet = p[mix] * 0.01f, w = p[width] * 0.01f;
             auto chans = channelsOf (buf);
+
+            // Each line's length drifts slowly by a few samples, each at its own rate. A fixed network
+            // rings at a set of pitches (a metallic, robotic tail on voices); the drift smears them out.
+            auto modDepth = 24.0f * (float) (sr / 48000.0);
+            std::array<float, lines> lfoStep {};
+            for (int l = 0; l < lines; ++l)
+                lfoStep[(size_t) l] = juce::MathConstants<float>::twoPi * lfoRates[(size_t) l] / (float) sr;
 
             for (int i = 0; i < n; ++i)
             {
@@ -409,7 +419,10 @@ namespace
 
                 for (int l = 0; l < lines; ++l)
                 {
-                    auto v = fdn[(size_t) l].read (len[(size_t) l] - 1.0f);
+                    auto& ph = lfoPhase[(size_t) l];
+                    ph += lfoStep[(size_t) l];
+                    if (ph > juce::MathConstants<float>::twoPi) ph -= juce::MathConstants<float>::twoPi;
+                    auto v = fdn[(size_t) l].read (len[(size_t) l] - 1.0f - modDepth * (1.0f + std::sin (ph)));
                     damp[(size_t) l] = v + dampCoef * (damp[(size_t) l] - v);
                     o[(size_t) l] = damp[(size_t) l] * g[(size_t) l];
                     sum += o[(size_t) l];
@@ -438,7 +451,8 @@ namespace
         std::array<DelayLine, lines> fdn;
         std::array<std::array<DelayLine, 2>, diffusers> allpass;
         std::array<DelayLine, 2> pre;
-        std::array<float, lines> damp {};
+        std::array<float, lines> damp {}, lfoPhase {};
+        static constexpr std::array<float, lines> lfoRates { 0.31f, 0.47f, 0.73f, 0.59f, 0.83f, 0.37f, 0.67f, 0.53f };
         Biquad wetFilter;
         float lastLow = -1;
     };
