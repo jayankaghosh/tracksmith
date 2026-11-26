@@ -200,6 +200,96 @@ struct RecordingTests : juce::UnitTest
                 expect (d->getMonitorMode() == te::InputDevice::MonitorMode::automatic, "heard only while armed");
         }
 
+        beginTest ("recording stops with a reason when the interface stops");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            juce::String reason;
+            s->onRecordingInterrupted = [&] (const juce::String& r) { reason = r; };
+
+            s->toggleRecord();
+            auto block = sine (2, 24000, 48000.0);
+            player.process (block);
+
+            auto& dm = engine.getDeviceManager().deviceManager;
+            dm.closeAudioDevice();
+            dm.restartLastAudioDevice();
+            for (int i = 0; i < 20; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+            expect (! s->isRecording());
+            expect (reason.containsIgnoreCase ("interface"), reason);
+            expectEquals (s->track (0)->getClips().size(), 1, "the take is kept");
+        }
+
+        beginTest ("recording stops with a reason when an armed input goes away");
+        {
+            auto s = newSession();
+            s->addTrack ("Vocal");
+            auto inputName = s->availableInputs()[1];
+            s->setTrackInput (0, inputName);
+            s->setArmed (0, true);
+            juce::String reason;
+            s->onRecordingInterrupted = [&] (const juce::String& r) { reason = r; };
+
+            s->toggleRecord();
+            auto block = sine (2, 24000, 48000.0);
+            player.process (block);
+
+            te::WaveInputDevice* device = nullptr;
+            for (auto* d : engine.getDeviceManager().getWaveInputDevices())
+                if (d->getName() == inputName)
+                    device = d;
+
+            expect (device != nullptr);
+            if (device == nullptr)
+                return;
+
+            device->setEnabled (false);
+
+            for (int i = 0; i < 20 && s->isRecording(); ++i)
+            {
+                player.process (block);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+            }
+
+            expect (! s->isRecording());
+            expect (reason.contains (inputName), reason);
+            expectEquals (s->track (0)->getClips().size(), 1, "the take so far is kept");
+
+            for (auto* d : engine.getDeviceManager().getWaveInputDevices()) // the old object may be gone
+                if (d->getName() == inputName)
+                    d->setEnabled (true);
+
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+
+        beginTest ("recording stops with a reason when the disk is nearly full");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            juce::String reason;
+            s->onRecordingInterrupted = [&] (const juce::String& r) { reason = r; };
+
+            s->toggleRecord();
+            s->minimumFreeDiskBytes = std::numeric_limits<juce::int64>::max(); // pretend the disk is full
+            auto block = sine (2, 24000, 48000.0);
+
+            for (int i = 0; i < 20 && s->isRecording(); ++i)
+            {
+                player.process (block);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+            }
+
+            expect (! s->isRecording());
+            expect (reason.containsIgnoreCase ("space"), reason);
+            expectEquals (s->track (0)->getClips().size(), 1, "the take so far is kept");
+        }
+
         beginTest ("nothing can be edited while recording");
         {
             auto s = newSession();

@@ -552,7 +552,18 @@ void Session::timerCallback()
         return;
     }
 
-    if (transport.isRecording() || transport.looping.get())
+    if (transport.isRecording())
+    {
+        if (++healthCountdown >= 5) // every 250 ms
+        {
+            healthCountdown = 0;
+            checkRecordingHealth();
+        }
+
+        return;
+    }
+
+    if (transport.looping.get())
         return;
 
     auto end = length();
@@ -745,6 +756,8 @@ void Session::toggleRecord()
         return;
 
     transport.record (false);
+    recordingFiles.clear();
+    startTimerHz (20);
 }
 
 juce::String Session::recordProblem() const
@@ -766,19 +779,133 @@ bool Session::isRecording() const
 void Session::stopTransport()
 {
     // Never discard: a take that was started is always kept.
+    stopRequested = true;
     editPtr->getTransport().stop (false, false);
+    stopRequested = false;
 }
 
 void Session::recordingStopped (te::SyncPoint, bool discardRecordings)
 {
-    if (! discardRecordings)
-        triggerAsyncUpdate(); // clips are added after this call returns
+    // Tracktion can end a take on its own (e.g. when its device list changes); treat that as an interruption.
+    if (! stopRequested && pendingInterruption.isEmpty())
+        pendingInterruption = diagnoseInterruption();
+
+    juce::ignoreUnused (discardRecordings);
+    triggerAsyncUpdate(); // clips are added after this call returns
+}
+
+juce::String Session::diagnoseInterruption() const
+{
+    auto& dm = editPtr->engine.getDeviceManager();
+
+    if (dm.deviceManager.getCurrentAudioDevice() == nullptr)
+        return "Your audio interface stopped (it may have been unplugged or turned off).";
+
+    for (int i = 0; i < numTracks(); ++i)
+    {
+        auto name = trackInput (i);
+
+        if (name.isEmpty() || ! isArmed (i))
+            continue;
+
+        bool present = false;
+
+        for (auto* d : dm.getWaveInputDevices())
+            present = present || (d->getName() == name && d->isEnabled());
+
+        if (! present)
+            return "The input \"" + name + "\" for track \"" + track (i)->getName() + "\" is no longer available.";
+    }
+
+    for (auto* d : dm.getWaveInputDevices())
+        if (! d->isEnabled())
+            return "The input \"" + d->getName() + "\" was turned off.";
+
+    return "The audio engine stopped unexpectedly.";
 }
 
 void Session::handleAsyncUpdate()
 {
     if (onRecordingStopped)
         onRecordingStopped();
+
+    if (auto reason = std::exchange (pendingInterruption, {}); reason.isNotEmpty() && onRecordingInterrupted)
+        onRecordingInterrupted (reason + " Recording stopped, and everything recorded up to that moment was saved.");
+}
+
+void Session::stopRecordingBecause (const juce::String& reason)
+{
+    if (! isRecording())
+        return;
+
+    pendingInterruption = reason;
+    stopTransport();
+}
+
+void Session::checkRecordingHealth()
+{
+    // 1. Every armed track's input must still exist and be enabled.
+    auto& dm = editPtr->engine.getDeviceManager();
+
+    for (int i = 0; i < numTracks(); ++i)
+    {
+        if (! isArmed (i))
+            continue;
+
+        auto name = trackInput (i);
+        bool present = false;
+
+        for (auto* d : dm.getWaveInputDevices())
+            if (d->getName() == name && d->isEnabled())
+                present = true;
+
+        if (! present)
+        {
+            stopRecordingBecause ("The input \"" + name + "\" for track \"" + track (i)->getName() + "\" is no longer available.");
+            return;
+        }
+    }
+
+    // 2. Enough room on the disk.
+    auto freeBytes = projectFolder.audioDir().getBytesFreeOnVolume();
+
+    if (freeBytes < minimumFreeDiskBytes)
+    {
+        stopRecordingBecause ("Your disk is almost full (" + juce::String (freeBytes / (1024 * 1024)) + " MB left). Free some space to keep recording.");
+        return;
+    }
+
+    // 3. Takes must keep growing on disk while the transport is past the count-in.
+    if (position() < editPtr->getTransport().getTimeWhenStarted())
+        return;
+
+    auto now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+    {
+        for (auto* in : editPtr->getEditInputDevices().getDevicesForTargetTrack (*t))
+        {
+            if (! in->isRecordingActive (t->itemID))
+                continue;
+
+            auto file = in->getRecordingFile (t->itemID);
+            auto key = file.getFullPathName();
+            auto size = file.getSize();
+            auto& progress = recordingFiles[key];
+
+            if (progress.lastGrowth == 0.0 || size > progress.size)
+            {
+                progress = { size, now };
+                continue;
+            }
+
+            if (now - progress.lastGrowth > 3.0 && ! punch())
+            {
+                stopRecordingBecause ("Tracksmith couldn't write the recording for \"" + t->getName() + "\" to disk.");
+                return;
+            }
+        }
+    }
 }
 
 void Session::DeviceStopGuard::audioDeviceStopped()
@@ -786,10 +913,12 @@ void Session::DeviceStopGuard::audioDeviceStopped()
     if (! session.isRecording())
         return;
 
+    static const juce::String reason ("Your audio interface stopped (it may have been unplugged or turned off).");
+
     if (juce::MessageManager::getInstance()->isThisTheMessageThread())
-        session.stopTransport();
+        session.stopRecordingBecause (reason);
     else
-        juce::MessageManager::callAsync ([&s = session] { s.stopTransport(); });
+        juce::MessageManager::callAsync ([&s = session] { s.stopRecordingBecause (reason); });
 }
 
 //==============================================================================

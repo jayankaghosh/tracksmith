@@ -149,6 +149,14 @@ public:
     void toggleRecord();
     bool isRecording() const;
 
+    /** Called when recording had to stop because something went wrong (interface gone, an armed
+        input disappeared, disk nearly full, the take couldn't be written). The reason is a sentence
+        for the user. Everything recorded up to that moment is kept. */
+    std::function<void (const juce::String& reason)> onRecordingInterrupted;
+
+    /** Recording stops when free space on the song's disk falls below this. */
+    juce::int64 minimumFreeDiskBytes = 500 * 1024 * 1024;
+
     /** Called (asynchronously, on the message thread) after a take has finished, however it ended:
         the record button, a seek, or the audio device going away. */
     std::function<void()> onRecordingStopped;
@@ -167,6 +175,15 @@ private:
     int indexOf (const te::Track*) const;
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
     void stopTransport();
+    void stopRecordingBecause (const juce::String& reason);
+    void checkRecordingHealth();
+
+    struct FileProgress { juce::int64 size = 0; double lastGrowth = 0.0; };
+    std::map<juce::String, FileProgress> recordingFiles;
+    bool stopRequested = false;
+    juce::String pendingInterruption;
+    juce::String diagnoseInterruption() const;
+    int healthCountdown = 0;
 
     /** The playhead and the input-device bookkeeping live in the edit too, but Tracktion changes them on its
         own (e.g. when an interface is missing), so they don't count as unsaved changes. Input choices are still

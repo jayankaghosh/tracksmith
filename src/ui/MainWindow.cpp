@@ -143,6 +143,10 @@ void MainComponent::openSong (const ProjectFolder& folder)
     session->setLiveMonitoring (properties.getUserSettings()->getBoolValue ("hearYourself", false));
     autosaver = std::make_unique<Autosaver> (*session);
     session->onRecordingStopped = [this] { if (autosaver) autosaver->saveNow(); };
+    session->onRecordingInterrupted = [] (const juce::String& reason)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Recording stopped", reason);
+    };
 
     transport = std::make_unique<TransportBar> (*session);
     transport->onRecordPressed = [this] { record(); };
