@@ -7,7 +7,7 @@ namespace ts::dsp
 /** Second-order filter (RBJ cookbook), transposed direct form II, up to 2 channels. */
 struct Biquad
 {
-    enum class Type { lowPass, highPass, bandPass, bell, lowShelf, highShelf };
+    enum class Type { lowPass, highPass, bandPass, bell, lowShelf, highShelf, allPass };
 
     void set (Type type, double sampleRate, double freq, double q = 0.7071, double gainDb = 0.0)
     {
@@ -27,6 +27,7 @@ struct Biquad
             case Type::bandPass: b0 = alpha; b1 = 0; b2 = -alpha; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha; break;
             case Type::bell:
                 b0 = 1 + alpha * A; b1 = -2 * cw; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a1 = -2 * cw; a2 = 1 - alpha / A; break;
+            case Type::allPass:  b0 = 1 - alpha; b1 = -2 * cw; b2 = 1 + alpha; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha; break;
             case Type::lowShelf:
             {
                 auto s = 2 * std::sqrt (A) * alpha;
