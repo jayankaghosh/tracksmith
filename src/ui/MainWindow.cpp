@@ -367,7 +367,7 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
     }
     else if (! key.startsWith ("chain:"))
     {
-        banner.show ("That chain is full. Remove an effect to make room.");
+        banner.show (session->whyCantAddEffect (trackIndex));
     }
 }
 

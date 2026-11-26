@@ -975,6 +975,21 @@ juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
     return out;
 }
 
+bool Session::isChainFull (int trackIndex) const
+{
+    auto* list = chainFor (trackIndex);
+    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
+    return list != nullptr && list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack);
+}
+
+juce::String Session::whyCantAddEffect (int trackIndex) const
+{
+    if (isRecording())                return "Effects can't be added while recording.";
+    if (chainFor (trackIndex) == nullptr) return "Select a track first.";
+    if (isChainFull (trackIndex))     return "This chain is full. Remove an effect to make room.";
+    return "That effect couldn't be added.";
+}
+
 te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, int position)
 {
     auto* list = chainFor (trackIndex);

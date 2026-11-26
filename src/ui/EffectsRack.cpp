@@ -299,7 +299,7 @@ void EffectsRack::showAddMenu()
             presets.addItem ("Default", [this, chainTarget, id]
             {
                 if (auto* p = session.addEffect (chainTarget, id)) { rebuild(); openPanel (p); }
-                else if (onMessage) onMessage ("This chain is full. Remove an effect to make room.");
+                else if (onMessage) onMessage (session.whyCantAddEffect (chainTarget));
             });
             presets.addSeparator();
 
@@ -307,7 +307,7 @@ void EffectsRack::showAddMenu()
                 presets.addItem (preset.name, [this, chainTarget, id, name = preset.name]
                 {
                     if (auto* p = session.addEffect (chainTarget, id)) { session.applyPreset (*p, name); rebuild(); openPanel (p); }
-                    else if (onMessage) onMessage ("This chain is full. Remove an effect to make room.");
+                    else if (onMessage) onMessage (session.whyCantAddEffect (chainTarget));
                 });
 
             sub.addSubMenu (info.name, presets);

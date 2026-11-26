@@ -42,6 +42,18 @@ struct EffectChainTests : juce::UnitTest
     {
         auto& engine = test::engine();
 
+        beginTest ("every effect in the library can be added to a track");
+        {
+            auto s = Session::open (engine, newFolder());
+            for (auto& info : effects::catalogue())
+            {
+                s->addTrack (info.name);
+                auto* p = s->addEffect (s->numTracks() - 1, info.id);
+                expect (p != nullptr, info.id + " can't be added");
+                expect (dynamic_cast<Effect*> (p) != nullptr && dynamic_cast<Effect*> (p)->info().id == info.id, info.id);
+            }
+        }
+
         beginTest ("bypass is the effect's own undoable switch, not Tracktion's");
         {
             auto s = Session::open (engine, newFolder());
