@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.25)
+
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+    if(CMAKE_BUILD_TYPE STREQUAL "Release")
+        set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
+    endif()
+endif()
+
+project(Tracksmith VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set_property(GLOBAL PROPERTY USE_FOLDERS YES)
+
+add_subdirectory(libs/tracktion_engine/modules/juce)
+add_subdirectory(libs/tracktion_engine/modules)
+
+# Sources shared by the app and the tests
+set(TS_CORE_SOURCES
+)
+
+set(TS_UI_SOURCES
+)
+
+set(TS_DEFINITIONS
+    JUCE_PLUGINHOST_AU=1
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
+
+set(TS_LIBS
+    tracktion::tracktion_core
+    tracktion::tracktion_engine
+    tracktion::tracktion_graph
+    juce::juce_audio_devices
+    juce::juce_audio_processors
+    juce::juce_audio_utils
+    juce::juce_dsp
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags)
+
+function(ts_configure target)
+    target_compile_definitions(${target} PRIVATE ${TS_DEFINITIONS})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(${target} PRIVATE ${TS_LIBS})
+    if(APPLE)
+        target_compile_options(${target} PRIVATE -fno-aligned-allocation)
+    endif()
+endfunction()
+
+# ---- App ----
+juce_add_gui_app(Tracksmith
+    PRODUCT_NAME "Tracksmith"
+    COMPANY_NAME "Tracksmith"
+    BUNDLE_ID "com.tracksmith.app"
+    VERSION ${PROJECT_VERSION}
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Tracksmith needs access to your audio interface to record."
+    PLUGINHOST_AU TRUE
+    NEEDS_CURL FALSE
+    NEEDS_WEB_BROWSER FALSE)
+
+juce_generate_juce_header(Tracksmith)
+target_sources(Tracksmith PRIVATE src/Main.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
+ts_configure(Tracksmith)
+
+# ---- Tests ----
+juce_add_console_app(TracksmithTests PRODUCT_NAME "TracksmithTests")
+juce_generate_juce_header(TracksmithTests)
+file(GLOB TS_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp)
+target_sources(TracksmithTests PRIVATE ${TS_TEST_SOURCES} ${TS_CORE_SOURCES})
+target_include_directories(TracksmithTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+ts_configure(TracksmithTests)
