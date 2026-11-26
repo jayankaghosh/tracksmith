@@ -35,6 +35,18 @@ public:
 
 private:
     void rebuildInputList();
+    void updateHover();
+
+    /** Hears mouse events on the child controls (the header's own events arrive directly). */
+    struct ChildEvents : juce::MouseListener
+    {
+        explicit ChildEvents (TrackHeader& h) : header (h) {}
+        void mouseEnter (const juce::MouseEvent& e) override;
+        void mouseExit (const juce::MouseEvent& e) override;
+        void mouseDown (const juce::MouseEvent& e) override;
+        void mouseUp (const juce::MouseEvent& e) override;
+        TrackHeader& header;
+    };
     void layoutChips();
     te::AudioTrack* track() const { return session.track (index); }
 
@@ -53,5 +65,6 @@ private:
     juce::StringArray listedInputs;
     juce::Rectangle<int> chipRow, volumeArea;
     juce::String volumeText;
+    ChildEvents childEvents { *this };
 };
 }

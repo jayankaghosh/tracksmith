@@ -88,7 +88,7 @@ public:
             auto label = markers[i].second;
             auto font = fonts::ui (10.0f, fonts::Weight::semibold);
             auto w = juce::GlyphArrangement::getStringWidthInt (font, label) + 12;
-            juce::Rectangle<float> chip ((float) x + 1.0f, 18.0f, (float) w, 13.0f);
+            juce::Rectangle<float> chip ((float) x + 1.0f, (float) chipTop, (float) w, (float) chipHeight);
             g.setColour (colours::raised2);
             g.fillRoundedRectangle (chip, 3.0f);
             g.setColour (colours::accent);
@@ -192,7 +192,7 @@ public:
         settingLoop = false;
     }
 
-    static constexpr int loopStripHeight = 9;
+    static constexpr int loopStripHeight = 6, chipTop = 17, chipHeight = 12;
     bool settingLoop = false;
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
@@ -211,7 +211,7 @@ private:
             auto x = view.timeToX (markers[i].first);
             auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (10.0f, fonts::Weight::semibold), markers[i].second) + 12;
 
-            if (p.y < 18 && p.x >= x - 2 && p.x <= x + w)
+            if (p.y >= chipTop - 2 && p.y < chipTop + chipHeight + 1 && p.x >= x - 2 && p.x <= x + w)
                 return i;
         }
 
@@ -393,7 +393,7 @@ public:
 
     void mouseMove (const juce::MouseEvent& e) override
     {
-        auto overZone = session.numTracks() > 0 && dropZone().contains (e.getPosition());
+        auto overZone = session.numTracks() > 0 && ! session.isRecording() && dropZone().contains (e.getPosition());
 
         if (overZone != hoverDropZone)
         {
@@ -435,7 +435,7 @@ public:
         if (e.x < TrackHeader::width)
             return;
 
-        if (session.numTracks() > 0 && dropZone().contains (e.getPosition()) && ! e.mods.isPopupMenu())
+        if (session.numTracks() > 0 && ! session.isRecording() && dropZone().contains (e.getPosition()) && ! e.mods.isPopupMenu())
         {
             if (onAddTrack)
                 onAddTrack();
@@ -835,7 +835,11 @@ ArrangeView::ArrangeView (Session& s, Selection& sel)
     snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
     snapBox.onChange = [this] { session.grid = (GridSize) (snapBox.getSelectedId() - 1); };
     lanes->onViewChanged = [this] { ruler->repaint(); lanes->repaint(); };
-    lanes->onAddTrack = [this] { addTrack(); };
+    lanes->onAddTrack = [this]
+    {
+        addTrack();
+        selection.selectTrack (session.numTracks() - 1);
+    };
     lanes->onContextMenu = [this] (te::Clip* c, int t, te::TimePosition time) { if (onContextMenu) onContextMenu (c, t, time); };
 
     rebuildHeaders();

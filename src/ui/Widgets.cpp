@@ -207,8 +207,20 @@ namespace
     juce::Font pillDetailFont()  { return fonts::mono (11.0f, fonts::Weight::medium); }
 }
 
+void PillToggle::setCompact (bool c)
+{
+    if (c != compact)
+    {
+        compact = c;
+        repaint();
+    }
+}
+
 int PillToggle::idealWidth() const
 {
+    if (compact)
+        return 34;
+
     auto w = 12 + 14 + 6 + juce::GlyphArrangement::getStringWidthInt (pillFont(), getButtonText()) + 14;
 
     if (detail.isNotEmpty())
@@ -219,7 +231,7 @@ int PillToggle::idealWidth() const
 
 juce::Rectangle<int> PillToggle::detailArea() const
 {
-    if (detail.isEmpty())
+    if (detail.isEmpty() || compact)
         return {};
 
     auto w = juce::GlyphArrangement::getStringWidthInt (pillDetailFont(), detail) + 18;
@@ -241,10 +253,13 @@ void PillToggle::paintButton (juce::Graphics& g, bool over, bool down)
     g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
 
     auto content = getLocalBounds().reduced (12, 0);
-    auto iconArea = content.removeFromLeft (14).withSizeKeepingCentre (14, 14).toFloat();
+    auto iconArea = (compact ? getLocalBounds() : content.removeFromLeft (14)).withSizeKeepingCentre (14, 14).toFloat();
     g.setColour (on ? colours::accent.brighter (0.3f) : colours::dim);
     g.fillPath (icon, juce::RectanglePlacement (juce::RectanglePlacement::centred)
                           .getTransformToFit (juce::Rectangle<float> (0, 0, 16, 16), iconArea));
+    if (compact)
+        return;
+
     content.removeFromLeft (6);
 
     if (detail.isNotEmpty())
@@ -331,6 +346,7 @@ void LevelMeter::attach (te::LevelMeasurer* m, te::Plugin::Ptr owner)
     measurer = m;
     ownerPlugin = std::move (owner);
     levels[0] = levels[1] = -100.0f;
+    holds[0] = holds[1] = PeakHold();
 
     if (measurer != nullptr)
     {
@@ -385,16 +401,22 @@ void LevelMeter::paint (juce::Graphics& g)
 
         auto p = meterProportion (levels[ch]);
 
-        // Peak-hold tick on the vertical meters
-        if (! horizontal)
-            if (auto held = meterProportion (holds[ch].value()); held > 0.0f)
-            {
-                g.setColour (holds[ch].value() > -0.1f ? colours::record : colours::text.withAlpha (0.85f));
-                g.fillRect (lane.getX(), lane.getBottom() - lane.getHeight() * held - 1.0f, lane.getWidth(), 1.5f);
-            }
+        // Peak-hold tick on the vertical meters, drawn last so the bar never hides it
+        auto drawHold = [&]
+        {
+            if (! horizontal)
+                if (auto held = meterProportion (holds[ch].value()); held > 0.0f)
+                {
+                    g.setColour (holds[ch].value() > -0.1f ? colours::record : colours::text.withAlpha (0.85f));
+                    g.fillRect (lane.getX(), lane.getBottom() - lane.getHeight() * held - 1.0f, lane.getWidth(), 1.5f);
+                }
+        };
 
         if (p <= 0.0f)
+        {
+            drawHold();
             continue;
+        }
 
         auto length = horizontal ? lane.getWidth() : lane.getHeight();
         auto lit = length * p;
@@ -426,6 +448,8 @@ void LevelMeter::paint (juce::Graphics& g)
             for (float yy = lane.getBottom() - 4.0f; yy > lane.getY(); yy -= 4.0f)
                 g.fillRect (lane.getX(), yy, lane.getWidth(), 1.0f);
         }
+
+        drawHold();
     }
 }
 }

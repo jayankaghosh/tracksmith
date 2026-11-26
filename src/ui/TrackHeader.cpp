@@ -16,8 +16,8 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
 
     inputBox.setWantsKeyboardFocus (false);
     inputBox.getProperties().set ("chip", true);
-    deleteButton.setAlpha (0.0f);  // shown while the pointer is over the track
-    addMouseListener (this, true);
+    deleteButton.setVisible (false);  // shown only while the pointer is over the track
+    addMouseListener (&childEvents, true);
     armButton.setTooltip ("Arm for recording");
     soloButton.setTooltip ("Solo");
     muteButton.setTooltip ("Mute");
@@ -104,6 +104,7 @@ void TrackHeader::refresh()
     fxBadge.setButtonText ("FX " + juce::String (effectCount));
     fxBadge.setVisible (effectCount > 0);
     deleteButton.setEnabled (! recording);
+    updateHover();
     tunerButton.setVisible (current.isNotEmpty());
 
     if (auto* v = t->getVolumePlugin())
@@ -143,12 +144,29 @@ void TrackHeader::paint (juce::Graphics& g)
     g.drawText (volumeText, volumeArea, juce::Justification::centredRight);
 }
 
-void TrackHeader::mouseEnter (const juce::MouseEvent&)  { deleteButton.setAlpha (1.0f); }
-
-void TrackHeader::mouseExit (const juce::MouseEvent&)
+void TrackHeader::updateHover()
 {
-    if (! getLocalBounds().contains (getMouseXYRelative()))
-        deleteButton.setAlpha (0.0f);
+    // Hidden (and so unclickable) unless the pointer is really over this track: a header rebuilt
+    // under a still pointer must not offer an invisible delete button.
+    deleteButton.setVisible (isMouseOver (true) && ! session.isRecording());
+}
+
+void TrackHeader::mouseEnter (const juce::MouseEvent&)  { updateHover(); }
+void TrackHeader::mouseExit (const juce::MouseEvent&)   { updateHover(); }
+
+void TrackHeader::ChildEvents::mouseEnter (const juce::MouseEvent& e) { if (e.eventComponent != &header) header.updateHover(); }
+void TrackHeader::ChildEvents::mouseExit (const juce::MouseEvent& e)  { if (e.eventComponent != &header) header.updateHover(); }
+
+void TrackHeader::ChildEvents::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &header.nameLabel)
+        header.selection.selectTrack (header.index);
+}
+
+void TrackHeader::ChildEvents::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == &header.nameLabel && e.mods.isPopupMenu() && header.onMenuRequested)
+        header.onMenuRequested (header.index);
 }
 
 void TrackHeader::mouseDown (const juce::MouseEvent&)
@@ -201,7 +219,7 @@ void TrackHeader::layoutChips()
 
 void TrackHeader::mouseUp (const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu() || (e.eventComponent != this && e.eventComponent != &nameLabel))
+    if (! e.mods.isPopupMenu() || e.eventComponent != this)
         return;
 
     if (onMenuRequested)

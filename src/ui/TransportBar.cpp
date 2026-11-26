@@ -44,7 +44,7 @@ TransportBar::TransportBar (Session& s) : session (s)
     {
         auto at = clickPill.getMouseXYRelative();
 
-        if (juce::ModifierKeys::currentModifiers.isPopupMenu() || clickPill.detailArea().contains (at))
+        if (clickPill.lastClickModifiers().isPopupMenu() || clickPill.detailArea().contains (at))
             showClickMenu();
         else
             session.setMetronome (! session.metronome());
@@ -77,9 +77,11 @@ TransportBar::TransportBar (Session& s) : session (s)
 void TransportBar::resized()
 {
     auto r = getLocalBounds().reduced (16, 0);
-    auto narrow = getWidth() < 1280;
+    auto narrow = getWidth() < 1280, tight = getWidth() < 1180;
+    clickPill.setCompact (tight);
+    hearYourself.setCompact (tight);
 
-    brandArea = r.removeFromLeft (narrow ? 132 : 172);
+    brandArea = r.removeFromLeft (tight ? 112 : narrow ? 132 : 172);
     r.removeFromLeft (10);
 
     constexpr int button = 34, gapX = 2;
@@ -113,12 +115,12 @@ void TransportBar::resized()
     hearYourself.setBounds (r.removeFromLeft (hearWidth).withSizeKeepingCentre (hearWidth, 30));
 
     settingsButton.setBounds (r.removeFromRight (32).withSizeKeepingCentre (32, 30));
-    r.removeFromRight (12);
+    r.removeFromRight (tight ? 6 : 12);
     lufsArea = r.removeFromRight (56);
     r.removeFromRight (10);
     outputMeter.setBounds (r.removeFromRight (12).withSizeKeepingCentre (12, 30));
-    r.removeFromRight (12);
-    statusArea = r.removeFromRight (juce::jlimit (0, 280, r.getWidth() - 8));
+    r.removeFromRight (tight ? 4 : 12);
+    statusArea = r.removeFromRight (juce::jlimit (0, 280, r.getWidth() - 4));
 }
 
 void TransportBar::paint (juce::Graphics& g)
@@ -189,7 +191,13 @@ void TransportBar::paint (juce::Graphics& g)
     auto statusText = juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.5f), shortText) + 14 <= statusArea.getWidth()
                         ? shortText : latencyText;
 
-    if (statusArea.getWidth() > 40)
+    if (statusArea.getWidth() >= 8 && statusArea.getWidth() <= 40)
+    {
+        // No room for words: keep the status dot (the tooltip has the details).
+        g.setColour (deviceName.isEmpty() ? colours::record : bluetooth ? colours::meterHi : colours::ok);
+        g.fillEllipse ((float) statusArea.getRight() - 6.0f, (float) statusArea.getCentreY() - 3.0f, 6.0f, 6.0f);
+    }
+    else if (statusArea.getWidth() > 40)
     {
         auto textWidth = juce::GlyphArrangement::getStringWidthInt (fonts::ui (11.5f), statusText);
         g.setColour (deviceName.isEmpty() ? colours::record : bluetooth ? colours::meterHi : colours::ok);
@@ -400,7 +408,8 @@ void TransportBar::timerCallback()
     else
         setTooltip (isLikelyBluetooth (deviceText)
                         ? deviceText + ". Bluetooth headphones add 150-250 ms of delay that no app can remove. Record and listen through your audio interface instead."
-                        : deviceText + "   CPU " + juce::String (juce::roundToInt (cpu * 100.0f)) + "%");
+                        : deviceText.isEmpty() ? juce::String ("No audio device. Click to choose one in the audio settings.")
+                                               : deviceText + "   CPU " + juce::String (juce::roundToInt (cpu * 100.0f)) + "%");
 
     playButton.setIcon (session.isPlaying() ? [] { juce::Path p; p.addRoundedRectangle (4.0f, 3.0f, 3.0f, 10.0f, 1.0f);
                                                    p.addRoundedRectangle (9.0f, 3.0f, 3.0f, 10.0f, 1.0f); return p; }()
@@ -420,7 +429,7 @@ void TransportBar::timerCallback()
 
     switch (session.countIn())
     {
-        case te::Edit::CountIn::none:    clickPill.setDetail ({}); break;
+        case te::Edit::CountIn::none:    clickPill.setDetail ("no count"); break;
         case te::Edit::CountIn::oneBeat: clickPill.setDetail ("1 beat"); break;
         case te::Edit::CountIn::twoBeat: clickPill.setDetail ("2 beats"); break;
         case te::Edit::CountIn::oneBar:  clickPill.setDetail ("1 bar"); break;

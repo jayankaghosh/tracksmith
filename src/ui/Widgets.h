@@ -51,12 +51,23 @@ public:
     void setDetail (const juce::String&);
     /** Where the detail text sits, so a click there can open its own menu. */
     juce::Rectangle<int> detailArea() const;
-    /** Width that fits the icon, label and detail. */
+    /** Width that fits the icon, label and detail (just the icon when compact). */
     int idealWidth() const;
+
+    /** Icon only, for narrow windows; the label moves into the tooltip's place. */
+    void setCompact (bool);
+
+    /** The modifier keys of the last click (on macOS a right-click is only visible here). */
+    juce::ModifierKeys lastClickModifiers() const { return lastMods; }
+
+protected:
+    void clicked (const juce::ModifierKeys& mods) override { lastMods = mods; }
 
 private:
     juce::Path icon;
     juce::String detail;
+    bool compact = false;
+    juce::ModifierKeys lastMods;
 };
 
 /** Small square text toggle used on tracks and strips (R, S, M). */
