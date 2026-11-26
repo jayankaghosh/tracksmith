@@ -4,6 +4,18 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
 
+    // Started by the plugin scanner as its child process: scan until told to stop.
+    {
+        juce::StringArray args;
+        for (int i = 1; i < argc; ++i) args.add (argv[i]);
+
+        if (tracktion::PluginManager::startChildProcessPluginScan (args.joinIntoString (" ")))
+        {
+            juce::MessageManager::getInstance()->runDispatchLoop();
+            return 0;
+        }
+    }
+
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
 

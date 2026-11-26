@@ -11,10 +11,15 @@ class TracksmithApplication : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return "Tracksmith"; }
     const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
-    bool moreThanOneInstanceAllowed() override          { return false; }
+    /** The plugin scanner starts a second copy of the app to do the scanning. */
+    bool moreThanOneInstanceAllowed() override          { return getCommandLineParameters().contains (scanArgument); }
 
-    void initialise (const juce::String&) override
+    void initialise (const juce::String& commandLine) override
     {
+        // Running as the plugin scanner's child process: no window, no engine, just scanning.
+        if (tracktion::PluginManager::startChildProcessPluginScan (commandLine))
+            return;
+
         juce::PropertiesFile::Options options;
         options.applicationName = "Tracksmith";
         options.filenameSuffix = "settings";
@@ -42,6 +47,8 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
+    static constexpr const char* scanArgument = "PluginScan";
+
     /** Earlier builds (and CoreAudio's default) opened devices at 512 samples, which is clearly
         audible when monitoring. Drop to a low buffer once; after that the user's choice stands. */
     void useLowLatencyBufferOnce()

@@ -40,6 +40,9 @@ public:
     void addFolder (const juce::File&);
     void removeFolder (const juce::File&);
 
+    /** Limits scanning to these formats (by name, e.g. "VST3", "AudioUnit"); empty scans all. */
+    void setFormatsToScan (juce::StringArray names) { formatsToScan = std::move (names); }
+
     /** Names the plugin being scanned in-process; if the app dies, it is skipped next time. */
     static juce::File scanInProgressFile (const juce::File& settingsFile);
 
@@ -54,5 +57,6 @@ private:
     juce::File settingsFile;
     std::unique_ptr<juce::PropertiesFile> settings;
     mutable juce::CriticalSection lock;
+    juce::StringArray formatsToScan;
 };
 }

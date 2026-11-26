@@ -133,7 +133,7 @@ PluginCatalogue::ScanResult PluginCatalogue::scan (bool retrySkipped, std::funct
 
     for (auto* format : formats.getFormats())
     {
-        if (! format->canScanForPlugins())
+        if (! format->canScanForPlugins() || (! formatsToScan.isEmpty() && ! formatsToScan.contains (format->getName())))
             continue;
 
         auto paths = format->getDefaultLocationsToSearch();

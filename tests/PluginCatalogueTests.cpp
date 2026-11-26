@@ -45,6 +45,7 @@ struct PluginCatalogueTests : juce::UnitTest
         beginTest ("a scan finds effects and instruments, skips what fails and what can't run here");
         {
             PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
             cat.addFolder (plugins);
             auto result = cat.scan (false);
 
@@ -61,6 +62,7 @@ struct PluginCatalogueTests : juce::UnitTest
             auto broken = plugins.getChildFile ("Broken.fakeplugin").getFullPathName();
             auto before = test::FakePluginFormat::scansOf[broken];
             PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
             cat.scan (false);
             expectEquals (test::FakePluginFormat::scansOf[broken], before);
             expect (cat.skippedFiles().contains (broken), "remembered across restarts");
@@ -78,6 +80,7 @@ struct PluginCatalogueTests : juce::UnitTest
             gain.replaceWithText ("effect Crashy 0\n");
             PluginCatalogue::scanInProgressFile (settings).replaceWithText (gain.getFullPathName());
             PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
             cat.scan (false);
             expect (cat.skippedFiles().contains (gain.getFullPathName()));
             expect (! names (cat.usableEffects()).contains ("Crashy"));
@@ -88,6 +91,7 @@ struct PluginCatalogueTests : juce::UnitTest
         {
             {
                 PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
                 auto list = cat.usableEffects();
                 for (auto& d : list)
                     if (d.name == "Fake Gain")
@@ -97,6 +101,7 @@ struct PluginCatalogueTests : juce::UnitTest
             }
 
             PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
             expect (! names (cat.usableEffects()).contains ("Fake Gain"));
             auto all = cat.allFound();
             for (auto& d : all)
@@ -111,6 +116,7 @@ struct PluginCatalogueTests : juce::UnitTest
         beginTest ("plugins that were removed disappear after a scan; folders are not listed twice");
         {
             PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
             cat.addFolder (plugins);
             expectEquals (cat.extraFolders().size(), 1);
             plugins.getChildFile ("Good.fakeplugin").deleteFile();
@@ -122,6 +128,7 @@ struct PluginCatalogueTests : juce::UnitTest
         beginTest ("a scan can be stopped");
         {
             PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
             auto result = cat.scan (true, [] { return true; });
             expect (result.cancelled);
         }

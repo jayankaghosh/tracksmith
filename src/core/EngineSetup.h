@@ -26,6 +26,14 @@ struct TracksmithBehaviour : te::EngineBehaviour
 
     bool autoInitialiseDeviceManager() override { return openAudioDevice; }
 
+    /** Plugins are scanned in a child copy of the app, so one that crashes can't take it down. */
+    bool canScanPluginsOutOfProcess() override { return true; }
+
+    /** While recording with low latency, plugins switched off for the take leave the playback graph
+        entirely, so they add no delay (Tracktion otherwise keeps a bypassed plugin's delay). */
+    std::atomic<bool> removeBypassedPlugins { false };
+    bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override { return removeBypassedPlugins.load(); }
+
     /** Room for real chains: Tracktion's defaults allow only 4 plugins on the master. */
     te::EditLimits getEditLimits() override
     {
