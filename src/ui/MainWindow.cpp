@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "AudioSettingsPanel.h"
 #include "TunerView.h"
+#include "CalibrationDialog.h"
 #include "Theme.h"
 #include "core/Permissions.h"
 #include "core/Recovery.h"
@@ -273,8 +274,26 @@ void MainComponent::showAudioSettings()
     }
 
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (new AudioSettingsPanel (engine));
+    auto* panel = new AudioSettingsPanel (engine);
+    juce::Component::SafePointer<MainComponent> safe (this);
+    panel->onMeasureLatency = [safe] { if (safe != nullptr) safe->showCalibration(); };
+    o.content.setOwned (panel);
     o.dialogTitle = "Audio Settings";
+    o.dialogBackgroundColour = colours::panel;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.launchAsync();
+}
+
+void MainComponent::showCalibration()
+{
+    if (session == nullptr || session->isRecording())
+        return;
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new CalibrationDialog (*session, [safe] (const juce::String& m) { if (safe != nullptr) safe->banner.show (m); }));
+    o.dialogTitle = "Measure Latency";
     o.dialogBackgroundColour = colours::panel;
     o.useNativeTitleBar = true;
     o.resizable = false;
@@ -533,6 +552,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong); info.setTicked (hasSong && session->metronome()); break;
         case commands::importAudio:
             info.setActive (hasSong && ! recording); break;
+        case commands::measureLatency:
+            info.setActive (hasSong && ! recording); break;
         case commands::toggleLoop:
             info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->looping()); break;
         case commands::togglePunch:
@@ -558,6 +579,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::save:             saveSong (true); break;
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
+        case commands::measureLatency:   showCalibration(); break;
         case commands::deleteSelection:  deleteSelection(); break;
         case commands::addTrack:         arrange->addTrack(); selection.selectTrack (session->numTracks() - 1); break;
         case commands::togglePlay:       session->togglePlay(); break;

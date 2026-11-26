@@ -16,6 +16,8 @@ public:
 
     void resized() override;
 
+    std::function<void()> onMeasureLatency;
+
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void updateLatency();
@@ -23,5 +25,6 @@ private:
     te::Engine& engine;
     juce::AudioDeviceSelectorComponent selector;
     juce::Label latencyLabel;
+    juce::TextButton measureButton { "Measure latency..." };
 };
 }

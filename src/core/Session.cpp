@@ -386,6 +386,73 @@ bool Session::setCurrentTake (te::Clip& c, int index)
     return true;
 }
 
+namespace
+{
+    std::unique_ptr<juce::PropertiesFile> latencyStore (te::Engine& engine)
+    {
+        juce::PropertiesFile::Options o;
+        o.storageFormat = juce::PropertiesFile::storeAsXML;
+        return std::make_unique<juce::PropertiesFile> (engine.getPropertyStorage().getAppPrefsFolder().getChildFile ("MeasuredLatency.xml"), o);
+    }
+
+    bool isRecordedTake (te::Clip& c, const juce::File& audioDir)
+    {
+        if (auto* wc = dynamic_cast<te::WaveAudioClip*> (&c))
+            return wc->getOriginalFile().isAChildOf (audioDir) && wc->getOriginalFile().getFileName().contains ("_Take_");
+
+        return false;
+    }
+}
+
+void Session::applyMeasuredLatency (const juce::String& deviceName, int roundTripSamples)
+{
+    auto& dm = editPtr->engine.getDeviceManager();
+    auto* device = dm.deviceManager.getCurrentAudioDevice();
+    auto rate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
+    auto extraMs = (roundTripSamples - dm.getRecordAdjustmentSamples()) * 1000.0 / rate;
+
+    for (auto* d : dm.getWaveInputDevices())
+        d->setRecordAdjustmentMs (extraMs);
+
+    auto store = latencyStore (editPtr->engine);
+    store->setValue (deviceName, roundTripSamples);
+    store->saveIfNeeded();
+}
+
+std::optional<int> Session::measuredLatency (const juce::String& deviceName) const
+{
+    auto store = latencyStore (editPtr->engine);
+
+    if (! store->containsKey (deviceName))
+        return std::nullopt;
+
+    return store->getIntValue (deviceName);
+}
+
+int Session::recordedTakeCount() const
+{
+    int n = 0;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+        for (auto* c : t->getClips())
+            n += isRecordedTake (*c, projectFolder.audioDir()) ? 1 : 0;
+
+    return n;
+}
+
+bool Session::shiftRecordedTakes (te::TimeDuration delta)
+{
+    if (recordedTakeCount() == 0 || ! beginEdit ("Line up recordings"))
+        return false;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+        for (auto* c : t->getClips())
+            if (isRecordedTake (*c, projectFolder.audioDir()))
+                c->setStart (te::TimePosition::fromSeconds (juce::jmax (0.0, (c->getPosition().getStart() + delta).inSeconds())), false, true);
+
+    return true;
+}
+
 juce::ReferenceCountedArray<te::MarkerClip> Session::sortedMarkers() const
 {
     auto list = editPtr->getMarkerManager().getMarkers();

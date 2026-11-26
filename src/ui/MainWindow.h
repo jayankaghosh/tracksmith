@@ -48,6 +48,7 @@ private:
     void newSongDialog();
     void openSongDialog();
     void showAudioSettings();
+    void showCalibration();
     void record();
     void deleteSelection();
     te::Clip* selectedClip() const;

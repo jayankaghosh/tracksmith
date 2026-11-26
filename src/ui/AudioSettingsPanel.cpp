@@ -13,6 +13,9 @@ AudioSettingsPanel::AudioSettingsPanel (te::Engine& e)
 {
     addAndMakeVisible (selector);
     addAndMakeVisible (latencyLabel);
+    addAndMakeVisible (measureButton);
+    measureButton.setTooltip ("Measure the real round trip with a loopback cable or headphones against a mic");
+    measureButton.onClick = [this] { if (onMeasureLatency) onMeasureLatency(); };
     latencyLabel.setJustificationType (juce::Justification::centredLeft);
     latencyLabel.setFont (fonts::ui (14.0f, fonts::Weight::semibold));
 
@@ -29,7 +32,9 @@ AudioSettingsPanel::~AudioSettingsPanel()
 void AudioSettingsPanel::resized()
 {
     auto r = getLocalBounds().reduced (12);
-    latencyLabel.setBounds (r.removeFromBottom (28));
+    auto bottom = r.removeFromBottom (30);
+    measureButton.setBounds (bottom.removeFromRight (150));
+    latencyLabel.setBounds (bottom);
     selector.setBounds (r);
 }
 

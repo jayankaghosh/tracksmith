@@ -93,6 +93,16 @@ public:
     int currentTake (te::Clip&) const;
     bool setCurrentTake (te::Clip&, int index);
 
+    /** Stores a measured round trip (in samples) for an interface and corrects recordings by the part
+        Tracktion doesn't already compensate (the device's reported input + output latency). */
+    void applyMeasuredLatency (const juce::String& deviceName, int roundTripSamples);
+    std::optional<int> measuredLatency (const juce::String& deviceName) const;
+
+    /** Recordings made in Tracksmith (not imported files). */
+    int recordedTakeCount() const;
+    /** Moves every recorded take by delta (negative = earlier), in one undo step. */
+    bool shiftRecordedTakes (te::TimeDuration delta);
+
     /** Markers, sorted by time. */
     bool addMarker (te::TimePosition, const juce::String& name);
     bool renameMarker (int index, const juce::String& name);
