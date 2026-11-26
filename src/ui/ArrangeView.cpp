@@ -143,12 +143,29 @@ public:
             return;
         }
 
-        session.setPosition (marker >= 0 ? session.markers()[marker].first : view.xToTime (e.x));
+        settingLoop = e.y >= getHeight() - loopStripHeight;
+
+        if (! settingLoop)
+            session.setPosition (marker >= 0 ? session.markers()[marker].first : view.xToTime (juce::jmax (0, e.x)));
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setMouseCursor (e.y >= getHeight() - loopStripHeight ? juce::MouseCursor::LeftRightResizeCursor
+                                                             : juce::MouseCursor::IBeamCursor);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        // Dragging across the ruler sets the loop region (snapped to the grid unless Option is held).
+        if (! settingLoop)
+        {
+            // Dragging in the ruler moves the playhead.
+            session.setPosition (view.xToTime (juce::jmax (0, e.x)));
+            repaint();
+            return;
+        }
+
+        // Dragging in the loop strip at the bottom sets the loop region (snapped unless Option is held).
         if (e.getDistanceFromDragStartX() == 0 || session.isRecording())
             return;
 
@@ -164,9 +181,14 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (! session.isRecording() && std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
+        if (settingLoop && ! session.isRecording() && std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
             session.setLooping (true);
+
+        settingLoop = false;
     }
+
+    static constexpr int loopStripHeight = 9;
+    bool settingLoop = false;
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
@@ -343,6 +365,12 @@ public:
             repaint();
         }
 
+        if (hit == Hit::none && nearPlayhead (e.x))
+        {
+            setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+            return;
+        }
+
         setMouseCursor (hit == Hit::trimStart || hit == Hit::trimEnd ? juce::MouseCursor::LeftRightResizeCursor
                         : hit == Hit::fadeIn || hit == Hit::fadeOut  ? juce::MouseCursor::CrosshairCursor
                         : hit == Hit::body                          ? juce::MouseCursor::DraggingHandCursor
@@ -381,6 +409,8 @@ public:
 
         if (clip == nullptr)
         {
+            // Clicking empty space moves the playhead there; keep dragging to scrub it.
+            draggingPlayhead = true;
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
             return;
         }
@@ -414,6 +444,14 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (draggingPlayhead)
+        {
+            session.setPosition (view.xToTime (juce::jmax (0, e.x - TrackHeader::width)));
+            if (auto* p = getParentComponent()) p->repaint();
+            repaint();
+            return;
+        }
+
         if (drag.clip == te::EditItemID())
             return;
 
@@ -451,6 +489,8 @@ public:
 
     void mouseUp (const juce::MouseEvent&) override
     {
+        draggingPlayhead = false;
+
         if (drag.clip != te::EditItemID())
             session.endGesture();
 
@@ -689,6 +729,12 @@ private:
     TimelineView& view;
     DragState drag;
     te::EditItemID hoverClip;
+    bool draggingPlayhead = false;
+
+    bool nearPlayhead (int x) const
+    {
+        return std::abs (x - (TrackHeader::width + view.timeToX (session.position()))) <= 5;
+    }
     std::map<juce::String, std::unique_ptr<te::SmartThumbnail>> thumbnails;
 };
 
