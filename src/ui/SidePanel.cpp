@@ -144,6 +144,27 @@ void SidePanel::resized()
     list->setSize (r.getWidth() - 8, list->getHeight());
     search.setVisible (current == 0);
     viewport.setVisible (current == 0);
+
+    for (auto& [tab, comp] : tabContent)
+        if (comp != nullptr)
+        {
+            comp->setBounds (getLocalBounds().withTrimmedTop (35).withTrimmedLeft (1));
+            comp->setVisible (tab == current);
+        }
+}
+
+void SidePanel::setTabContent (int tab, juce::Component* c)
+{
+    if (auto it = tabContent.find (tab); it != tabContent.end() && it->second != nullptr)
+        removeChildComponent (it->second.getComponent());
+
+    tabContent[tab] = c;
+
+    if (c != nullptr)
+        addChildComponent (c);
+
+    resized();
+    repaint();
 }
 
 juce::Rectangle<int> SidePanel::tabBounds (int index) const
@@ -173,8 +194,8 @@ void SidePanel::paint (juce::Graphics& g)
         }
     }
 
-    if (current == 0)
-        return; // the effects list draws itself
+    if (current == 0 || (tabContent.count (current) > 0 && tabContent[current] != nullptr))
+        return; // the effects list and filled tabs draw themselves
 
     static const char* titles[] = { "Effects library", "Your plugins", "Drum styles", "Song files" };
     static const char* lines[] = { "",

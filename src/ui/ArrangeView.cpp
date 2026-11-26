@@ -1,4 +1,5 @@
 #include "ArrangeView.h"
+#include "DrumPanel.h"
 
 namespace ts
 {
@@ -283,8 +284,12 @@ public:
                 g.reduceClipRegion (row);
 
                 for (auto* c : t->getClips())
+                {
                     if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
                         paintClip (g, *wc, t->getColour(), row.withTrimmedTop (5).withTrimmedBottom (6));
+                    else if (session.drumPattern (*c).has_value())
+                        paintDrumClip (g, *c, t->getColour(), row.withTrimmedTop (5).withTrimmedBottom (6));
+                }
 
                 paintRecording (g, *t, row.withTrimmedTop (5).withTrimmedBottom (6));
             }
@@ -762,6 +767,62 @@ private:
         }
     }
 
+    /** A drum pattern: its hits as ticks in four lanes (cymbals and hats on top, then toms, snare,
+        kick at the bottom), taller and brighter for harder hits. */
+    void paintDrumClip (juce::Graphics& g, te::Clip& clip, juce::Colour colour, juce::Rectangle<int> row)
+    {
+        auto pos = clip.getPosition();
+        auto x1 = row.getX() + view.timeToX (pos.getStart());
+        auto x2 = row.getX() + view.timeToX (pos.getEnd());
+        auto box = juce::Rectangle<int>::leftTopRightBottom (x1, row.getY(), juce::jmax (x1 + 2, x2), row.getBottom());
+
+        if (! box.intersects (row))
+            return;
+
+        paintClipBox (g, box, colour, clip.getName(), clip.itemID == selection.selectedClip());
+
+        auto* mc = dynamic_cast<te::MidiClip*> (&clip);
+
+        if (mc == nullptr)
+            return;
+
+        auto body = box.getIntersection (row).withTrimmedTop (nameBarHeight + 1).reduced (0, 4);
+        auto laneHeight = body.getHeight() / 4.0f;
+        juce::Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (body);
+
+        for (auto* n : mc->getSequence().getNotes())
+        {
+            auto t = clip.getTimeOfContentBeat (n->getStartBeat());
+
+            if (t < pos.getStart() || t >= pos.getEnd())
+                continue;
+
+            auto x = row.getX() + view.timeToX (t);
+
+            if (x < body.getX() - 2 || x > body.getRight())
+                continue;
+
+            auto voice = drumVoiceForNote (n->getNoteNumber());
+            int lane = 0;   // top
+
+            if (voice.has_value())
+                switch (*voice)
+                {
+                    case DrumVoice::kick:                                                lane = 3; break;
+                    case DrumVoice::snare: case DrumVoice::rim: case DrumVoice::clap:   lane = 2; break;
+                    case DrumVoice::lowTom: case DrumVoice::midTom: case DrumVoice::highTom: lane = 1; break;
+                    default:                                                             lane = 0; break;
+                }
+
+            auto strength = n->getVelocity() / 127.0f;
+            auto h = laneHeight * (0.3f + 0.6f * strength);
+            auto bottom = body.getY() + laneHeight * (lane + 1) - 1.0f;
+            g.setColour (colour.withAlpha (0.45f + 0.55f * strength));
+            g.fillRoundedRectangle ((float) x, bottom - h, 2.5f, h, 1.0f);
+        }
+    }
+
     void paintRecording (juce::Graphics& g, te::AudioTrack& track, juce::Rectangle<int> row)
     {
         if (! session.isRecording())
@@ -864,13 +925,33 @@ void ArrangeView::addTrack()
 
 bool ArrangeView::isInterestedInDragSource (const SourceDetails& d)
 {
-    return d.description.toString().startsWith ("effect:");
+    return d.description.toString().startsWith ("effect:") || d.description.toString().startsWith ("drumstyle:");
 }
 
 void ArrangeView::itemDropped (const SourceDetails& d)
 {
     auto inLanes = lanes->getLocalPoint (this, d.localPosition);
     auto trackIndex = inLanes.y / trackHeight;
+
+    if (auto key = d.description.toString(); key.startsWith ("drumstyle:"))
+    {
+        // On a drum track it goes there; anywhere else it goes to the drum track (made if needed).
+        juce::String problem;
+        auto target = trackIndex < session.numTracks() && session.isDrumTrack (trackIndex) ? trackIndex : -1;
+        auto at = view.xToTime (juce::jmax (0, inLanes.x - TrackHeader::width));
+
+        if (drumui::addStyle (session, selection, key.fromFirstOccurrenceOf ("drumstyle:", false, false), target, at, problem) == nullptr)
+        {
+            if (onMessage) onMessage (problem);
+        }
+        else
+        {
+            rebuildHeaders();
+            if (onDrumsAdded) onDrumsAdded();
+        }
+
+        return;
+    }
 
     if (trackIndex < session.numTracks() && onEffectDropped)
         onEffectDropped (d.description.toString().fromFirstOccurrenceOf ("effect:", false, false), trackIndex);

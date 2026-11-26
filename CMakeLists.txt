@@ -52,6 +52,7 @@ set(TS_UI_SOURCES
     src/ui/AudioSettingsPanel.cpp
     src/ui/DeviceBanner.cpp
     src/ui/Theme.cpp
+    src/ui/DrumPanel.cpp
     src/ui/Commands.cpp
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp

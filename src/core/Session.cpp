@@ -177,6 +177,11 @@ bool Session::isDrumTrack (const te::AudioTrack* t)
 
 bool Session::isDrumTrack (int trackIndex) const    { return isDrumTrack (track (trackIndex)); }
 
+int Session::trackIndexOf (const te::Clip& c) const
+{
+    return indexOf (c.getTrack());
+}
+
 DrumKitPlugin* Session::drumKit (int trackIndex) const
 {
     if (auto* t = track (trackIndex))

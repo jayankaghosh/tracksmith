@@ -47,6 +47,12 @@ int main (int argc, char** argv)
         if (juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_EFFECTS", {}).isNotEmpty())
             content->showEffectsFor (0);
 
+        if (juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_DRUMS", {}).isNotEmpty())
+        {
+            content->showEffectsFor (0);
+            content->showDrumEditor();
+        }
+
         // An off-screen window only paints when captured, and waveforms are built on first paint:
         // capture once to start them, then wait for them to finish.
         for (int pass = 0; pass < 2; ++pass)

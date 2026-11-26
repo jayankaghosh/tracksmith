@@ -6,6 +6,7 @@
 #include "MixerPanel.h"
 #include "SidePanel.h"
 #include "EffectsRack.h"
+#include "DrumPanel.h"
 #include "core/Autosaver.h"
 #include "core/DeviceWatcher.h"
 #include "core/Selection.h"
@@ -27,7 +28,10 @@ public:
     void openStartupSong();
 
     /** Selects a track and shows its effects (used by the snapshot tool too). */
-    void showEffectsFor (int trackIndex) { selection.selectTrack (trackIndex); showBottomTab (true); }
+    void showEffectsFor (int trackIndex) { selection.selectTrack (trackIndex); showBottomTab (effectsPage); }
+
+    /** Shows the step editor (used by the snapshot tool too). */
+    void showDrumEditor() { showBottomTab (drumsPage); sidePanel.showTab (2); }
 
     /** Saves the open song (if changed, or always when forced); returns false if it couldn't. */
     bool saveSong (bool force = false);
@@ -80,8 +84,12 @@ private:
     DeviceBanner banner;
     std::unique_ptr<MixerPanel> mixer;
     std::unique_ptr<EffectsRack> rack;
-    juce::TextButton mixerTab { "Mixer" }, effectsTab { "Effects" };
-    void showBottomTab (bool effects);
+    std::unique_ptr<StepEditor> stepEditor;
+    std::unique_ptr<DrumLibrary> drumLibrary;
+    juce::TextButton mixerTab { "Mixer" }, effectsTab { "Effects" }, drumsTab { "Drums" };
+    enum { mixerPage, effectsPage, drumsPage };
+    int bottomPage = mixerPage;
+    void showBottomTab (int page);
     void addFromLibrary (const juce::String& key, int trackIndex);
     SidePanel sidePanel;
     juce::TooltipWindow tooltips { this, 600 };

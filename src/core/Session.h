@@ -41,6 +41,8 @@ public:
     /** Adds a track with the drum kit instrument on it (no input: it plays pattern clips). */
     te::AudioTrack* addDrumTrack (const juce::String& name = "Drums");
     bool isDrumTrack (int trackIndex) const;
+    /** Index of the track holding a clip, or -1. */
+    int trackIndexOf (const te::Clip&) const;
     static bool isDrumTrack (const te::AudioTrack*);
     DrumKitPlugin* drumKit (int trackIndex) const;
     /** "classic", "electronic", "studio" or "folder:<path>". Undoable. */

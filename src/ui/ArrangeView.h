@@ -27,6 +27,8 @@ public:
     /** An effect or chain from the library dropped on a track ("chain:Vocal" or an effect id). */
     std::function<void (const juce::String& key, int trackIndex)> onEffectDropped;
     std::function<void (int trackIndex)> onShowEffects;
+    /** A drum style was dropped and added. */
+    std::function<void()> onDrumsAdded;
 
     // DragAndDropTarget (effects from the library)
     bool isInterestedInDragSource (const SourceDetails&) override;

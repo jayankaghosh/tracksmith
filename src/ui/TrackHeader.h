@@ -60,7 +60,8 @@ private:
     IconButton deleteButton { "Delete track", icons::cross() };
     juce::ComboBox inputBox;
     IconButton tunerButton { "Tuner", icons::tuningFork() };
-    juce::TextButton fxBadge;
+    juce::TextButton fxBadge, kitChip;
+    std::unique_ptr<juce::FileChooser> kitChooser;
     LevelMeter meter { LevelMeter::Orientation::horizontal, 1 };
     juce::StringArray listedInputs;
     juce::Rectangle<int> chipRow, volumeArea;
