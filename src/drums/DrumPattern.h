@@ -23,11 +23,16 @@ struct DrumNote
     int velocity = 100;
 };
 
-/** A drum pattern: velocities per voice and step (0 is no hit), plus feel. Steps are sixteenths
-    (4 per beat) or thirty-seconds (8 per beat). */
+/** A drum pattern: velocities per voice and step (0 is no hit), plus feel.
+
+    A beat is the time signature's bottom note (as in Tracktion): a quarter in 3/4 and 4/4, an
+    eighth in 6/8. Steps are sixteenths or thirty-seconds, so a beat has 4 or 8 steps when it is a
+    quarter, and 2 or 4 when it is an eighth. */
 struct DrumPattern
 {
     int beatsPerBar = 4, stepsPerBeat = 4, bars = 1;
+    /** The time signature's bottom number: 4 or 8. */
+    int beatUnit = 4;
 
     /** 0 is straight; 1 moves the off-beat to the triplet position. */
     float swing = 0.0f;
@@ -37,7 +42,10 @@ struct DrumPattern
     float humanize = 0.0f;
 
     DrumPattern() : DrumPattern (4, 4, 1) {}
-    DrumPattern (int beatsPerBar, int stepsPerBeat, int bars);
+    DrumPattern (int beatsPerBar, int stepsPerBeat, int bars, int beatUnit = 4);
+
+    /** Steps per beat for sixteenths (16) or thirty-seconds (32) at this pattern's beat unit. */
+    int stepsPerBeatFor (int noteValue) const { return juce::jmax (1, noteValue / beatUnit); }
 
     int numSteps() const { return beatsPerBar * stepsPerBeat * bars; }
     double lengthBeats() const { return (double) (beatsPerBar * bars); }
@@ -50,7 +58,7 @@ struct DrumPattern
         repeatable: the same seed gives the same result). */
     std::vector<DrumNote> notes (double totalBeats, int seed = 0) const;
 
-    /** The same hits at another resolution (4 or 8 steps per beat); finer steps that do not fit are dropped. */
+    /** The same hits at another resolution (2, 4 or 8 steps per beat); finer steps that do not fit are dropped. */
     DrumPattern withStepsPerBeat (int) const;
     /** More bars repeat the pattern; fewer cut it. */
     DrumPattern withBars (int) const;

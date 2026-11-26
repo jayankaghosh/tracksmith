@@ -232,8 +232,8 @@ te::Clip* Session::addDrumStyle (int trackIndex, const juce::String& styleId, te
     if (style == nullptr)
         return nullptr;
 
-    auto beatsPerBar = editPtr->tempoSequence.getTimeSigAt (start).numerator.get();
-    return addDrumClip (trackIndex, drumPhrase (*style, bars, beatsPerBar), start, style->name);
+    auto& sig = editPtr->tempoSequence.getTimeSigAt (start);
+    return addDrumClip (trackIndex, drumPhrase (*style, bars, sig.numerator.get(), sig.denominator.get()), start, style->name);
 }
 
 te::Clip* Session::addDrumStyleOnNewTrack (const juce::String& styleId, te::TimePosition start, int bars)
