@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "effects/Registry.h"
+#include "core/LoudnessMeter.h"
 
 namespace ts
 {
@@ -66,6 +67,7 @@ inline std::unique_ptr<te::Engine> createEngine (const juce::String& name, bool 
     auto engine = std::make_unique<te::Engine> (name, std::make_unique<TracksmithUIBehaviour>(),
                                                 std::make_unique<TracksmithBehaviour> (openAudioDevice));
     effects::registerAll (*engine);
+    engine->getPluginManager().createBuiltInType<LoudnessMeterPlugin>();
     return engine;
 }
 }

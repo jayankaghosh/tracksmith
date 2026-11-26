@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DirectMonitor.h"
+#include "LoudnessMeter.h"
 
 #include "ProjectFolder.h"
 #include "Snap.h"
@@ -44,6 +45,8 @@ public:
 
     /** Creates the two return tracks (once per song). */
     void ensureSendBuses();
+    void ensureLoudnessMeter();
+    LoudnessMeterPlugin* loudnessMeter() const;
     /** Send level in dB (-100 = off); creates the buses on first use. Refused while recording. */
     bool setSendLevel (int trackIndex, int bus, float db);
     float sendLevel (int trackIndex, int bus) const;
@@ -170,6 +173,11 @@ public:
 
     /** The level meter on the song's master output (added once, then saved with the song). */
     te::LevelMeterPlugin* masterMeter();
+
+    /** What the master sounds like right now, in LUFS (minus infinity when silent). */
+    LiveLoudness loudness();
+    /** Starts the integrated reading again. */
+    void resetLoudness();
 
     //==============================================================================
     void play();

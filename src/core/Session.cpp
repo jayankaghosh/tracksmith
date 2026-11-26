@@ -66,6 +66,7 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
 {
     // Every song has its Reverb and Delay buses; adding them while loading isn't a user change.
     ensureSendBuses();
+    ensureLoudnessMeter();
     editPtr->getUndoManager().clearUndoHistory();
 
     // Tracktion tidies the state up while loading; only changes after that count.
@@ -714,7 +715,8 @@ bool Session::isUserEffect (te::Plugin* p)
         && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr
         && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
         && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr
-        && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr;
+        && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr
+        && dynamic_cast<LoudnessMeterPlugin*> (p) == nullptr;
 }
 
 juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
@@ -887,6 +889,35 @@ void Session::updateEffectTempo()
             fx->setBpm (bpm);
 }
 
+LoudnessMeterPlugin* Session::loudnessMeter() const
+{
+    for (auto* p : editPtr->getMasterPluginList())
+        if (auto* m = dynamic_cast<LoudnessMeterPlugin*> (p))
+            return m;
+
+    return nullptr;
+}
+
+void Session::ensureLoudnessMeter()
+{
+    if (loudnessMeter() == nullptr)
+        editPtr->getMasterPluginList().insertPlugin (editPtr->getPluginCache().createNewPlugin (LoudnessMeterPlugin::xmlTypeName, {}), -1, nullptr);
+}
+
+LiveLoudness Session::loudness()
+{
+    if (auto* m = loudnessMeter())
+        return m->collect();
+
+    return {};
+}
+
+void Session::resetLoudness()
+{
+    if (auto* m = loudnessMeter())
+        m->resetIntegrated();
+}
+
 te::LevelMeterPlugin* Session::masterMeter()
 {
     auto& list = editPtr->getMasterPluginList();
@@ -967,6 +998,9 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 //==============================================================================
 void Session::play()
 {
+    if (! editPtr->getTransport().isPlaying())
+        resetLoudness();   // integrated loudness covers this play-through
+
     editPtr->getTransport().play (false);
     startTimerHz (20);
 }

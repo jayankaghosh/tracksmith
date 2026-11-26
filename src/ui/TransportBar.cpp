@@ -117,6 +117,8 @@ void TransportBar::resized()
     r.removeFromRight (10);
     cpuArea = r.removeFromRight (64);
     r.removeFromRight (10);
+    lufsArea = r.removeFromRight (52);
+    r.removeFromRight (10);
     statusArea = r.removeFromRight (juce::jlimit (0, 300, r.getWidth() - 8));
 }
 
@@ -190,6 +192,18 @@ void TransportBar::paint (juce::Graphics& g)
     g.setFont (fonts::ui (11.0f));
     g.drawText (statusText, statusArea, juce::Justification::centredRight, true);
 
+    // Loudness: short-term while playing (the song's integrated reading is in the tooltip)
+    {
+        auto st = loudness.shortTerm;
+        auto value = std::isfinite (st) && st > -70.0 ? juce::String (st, 1) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));
+        g.setColour (std::isfinite (st) && st > -9.0 ? colours::meterHi : colours::text);
+        g.setFont (fonts::mono (12.5f, fonts::Weight::medium));
+        g.drawText (value, lufsArea.withTrimmedBottom (getHeight() / 2 - 1), juce::Justification::centredBottom);
+        g.setColour (colours::dim);
+        g.setFont (fonts::ui (10.0f, fonts::Weight::medium));
+        g.drawText ("LUFS", lufsArea.withTrimmedTop (getHeight() / 2 + 1), juce::Justification::centredTop);
+    }
+
     // CPU: four little bars like the logo
     auto bars4 = cpuArea.removeFromLeft (16).withSizeKeepingCentre (16, 14);
     for (int i = 0; i < 4; ++i)
@@ -207,12 +221,27 @@ void TransportBar::paint (juce::Graphics& g)
 void TransportBar::mouseMove (const juce::MouseEvent& e)
 {
     setMouseCursor (tempoArea.contains (e.getPosition()) ? juce::MouseCursor::UpDownResizeCursor
-                    : timeSigArea.contains (e.getPosition()) || statusArea.contains (e.getPosition()) ? juce::MouseCursor::PointingHandCursor
+                    : timeSigArea.contains (e.getPosition()) || statusArea.contains (e.getPosition()) || lufsArea.contains (e.getPosition())
+                        ? juce::MouseCursor::PointingHandCursor
                     : juce::MouseCursor::NormalCursor);
+}
+
+juce::String TransportBar::getTooltip()
+{
+    if (lufsArea.contains (getMouseXYRelative()))
+        return lufsTooltip;
+
+    return juce::SettableTooltipClient::getTooltip();
 }
 
 void TransportBar::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.eventComponent == this && lufsArea.contains (e.getPosition()))
+    {
+        session.resetLoudness();
+        return;
+    }
+
     if (e.eventComponent == &metronomeButton)
     {
         if (e.mods.isPopupMenu())
@@ -335,6 +364,14 @@ void TransportBar::timerCallback()
     timeSig = juce::String (sig.numerator.get()) + "/" + juce::String (sig.denominator.get());
     songName = session.folder().name();
     unsaved = session.hasUnsavedChanges();
+
+    loudness = session.loudness();
+    {
+        auto in = loudness.integrated;
+        lufsTooltip = (juce::String ("Loudness of the last 3 seconds. Song so far: ")
+                    + (std::isfinite (in) ? juce::String (in, 1) + " LUFS" : juce::String ("not measured yet"))
+                    + ". Instagram and streaming aim for about -14. Click to start the song reading again.");
+    }
 
     auto& dm = edit.engine.getDeviceManager();
     cpu = juce::jlimit (0.0f, 1.0f, (float) dm.getCpuUsage());

@@ -28,6 +28,7 @@ set(TS_CORE_SOURCES
     src/core/DirectMonitor.cpp
     src/core/Loudness.cpp
     src/core/Exporter.cpp
+    src/core/LoudnessMeter.cpp
     src/core/LatencyProbe.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp

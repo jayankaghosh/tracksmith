@@ -46,12 +46,15 @@ private:
     double dragStartBpm = 0.0;
     bool draggingTempo = false;
 
+    juce::String getTooltip() override;
     void showTimeSignatureMenu();
     void editTempoAsText();
 
-    juce::Rectangle<int> brandArea, transportGroup, lcdArea, tempoArea, timeSigArea, statusArea, cpuArea;
+    juce::Rectangle<int> brandArea, transportGroup, lcdArea, tempoArea, timeSigArea, statusArea, cpuArea, lufsArea;
     juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText, latencyText;
     float cpu = 0.0f;
+    LiveLoudness loudness;
+    juce::String lufsTooltip;
     bool unsaved = false, countingIn = false;
 };
 }
