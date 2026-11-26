@@ -5,6 +5,7 @@
 #include "DeviceBanner.h"
 #include "MixerPanel.h"
 #include "SidePanel.h"
+#include "EffectsRack.h"
 #include "core/Autosaver.h"
 #include "core/DeviceWatcher.h"
 #include "core/Selection.h"
@@ -14,6 +15,7 @@ namespace ts
 {
 /** Everything inside the main window for one open song. */
 class MainComponent : public juce::Component,
+                      public juce::DragAndDropContainer,
                       public juce::MenuBarModel,
                       public juce::ApplicationCommandTarget
 {
@@ -23,6 +25,9 @@ public:
 
     /** Opens the last song, or a new "Untitled" one. */
     void openStartupSong();
+
+    /** Selects a track and shows its effects (used by the snapshot tool too). */
+    void showEffectsFor (int trackIndex) { selection.selectTrack (trackIndex); showBottomTab (true); }
 
     /** Saves the open song (if changed, or always when forced); returns false if it couldn't. */
     bool saveSong (bool force = false);
@@ -70,6 +75,10 @@ private:
     std::unique_ptr<ArrangeView> arrange;
     DeviceBanner banner;
     std::unique_ptr<MixerPanel> mixer;
+    std::unique_ptr<EffectsRack> rack;
+    juce::TextButton mixerTab { "Mixer" }, effectsTab { "Effects" };
+    void showBottomTab (bool effects);
+    void addFromLibrary (const juce::String& key, int trackIndex);
     SidePanel sidePanel;
     juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;

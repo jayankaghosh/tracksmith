@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DirectMonitor.h"
+
 #include "ProjectFolder.h"
 #include "Snap.h"
 
@@ -11,7 +13,8 @@ namespace te = tracktion;
 class Session : private juce::ValueTree::Listener,
                 private te::TransportControl::Listener,
                 private juce::AsyncUpdater,
-                private juce::Timer
+                private juce::Timer,
+                private juce::ChangeListener
 {
 public:
     /** Opens the song in the folder, creating an empty one if it has no edit file yet. */
@@ -35,6 +38,17 @@ public:
     /** Ignored while recording (the name is used for the take's file). */
     void renameTrack (int index, const juce::String& name);
     static juce::String cleanTrackName (const juce::String&);
+
+    //==============================================================================
+    // Send buses: bus 0 "Reverb", bus 1 "Delay". Their return tracks are hidden from the track list.
+
+    /** Creates the two return tracks (once per song). */
+    void ensureSendBuses();
+    /** Send level in dB (-100 = off); creates the buses on first use. Refused while recording. */
+    bool setSendLevel (int trackIndex, int bus, float db);
+    float sendLevel (int trackIndex, int bus) const;
+    /** The hidden return track for a bus, or nullptr. */
+    te::AudioTrack* returnTrack (int bus) const;
 
     /** Removes the track (its recordings stay in the Audio folder). Out-of-range indexes and
         calls while recording are ignored. */
@@ -108,6 +122,11 @@ public:
         Returns how many were added. */
     int keepUnreferencedRecordings (const std::vector<RecordedFile>&);
 
+    /** Extra correction applied to every new recording, in ms (positive = earlier), on top of the
+        delay the interface reports. Set by typing it or by measuring; clamped to -500..500 and remembered. */
+    void setRecordingOffsetMs (double ms);
+    double recordingOffsetMs() const;
+
     /** Recordings made in Tracksmith (not imported files). */
     int recordedTakeCount() const;
     /** Moves every recorded take by delta (negative = earlier), in one undo step. */
@@ -125,9 +144,29 @@ public:
     bool canRedo() const;
 
     /** Snap grid used by the editing UI. */
-    GridSize grid = GridSize::beat;
+    GridSize grid = GridSize::off;
     te::TimePosition snap (te::TimePosition) const;
     te::TimeDuration gridStepNow() const;
+    /** Arrow-key nudge: one grid step (10 ms with snap off); fine is always 1 ms. */
+    te::TimeDuration nudgeStep (bool fine) const;
+    /** Moves a clip by an exact amount (one undo step), never before 0. */
+    bool moveClipBy (te::Clip&, te::TimeDuration delta);
+
+    //==============================================================================
+    // Effect chains. trackIndex -1 means the master. Each change is one undo step and is
+    // refused while recording (changing the audio graph mid-take must not end it).
+
+    /** Adds an effect (at position, or at the end of the chain); returns nullptr if it can't. */
+    te::Plugin* addEffect (int trackIndex, const juce::String& effectId, int position = -1);
+    bool removeEffect (te::Plugin&);
+    bool moveEffect (te::Plugin&, int newPosition);
+    bool setEffectBypassed (te::Plugin&, bool bypassed);
+    bool isEffectBypassed (te::Plugin&) const;
+    bool applyPreset (te::Plugin&, const juce::String& presetName);
+    /** Appends a ready-made chain (e.g. "Vocal") as one undo step. */
+    bool applyChain (int trackIndex, const juce::String& chainName);
+    /** The user's effects on a track (or the master), in order. */
+    juce::Array<te::Plugin*> effectsOn (int trackIndex) const;
 
     /** The level meter on the song's master output (added once, then saved with the song). */
     te::LevelMeterPlugin* masterMeter();
@@ -143,8 +182,9 @@ public:
     /** End of the last clip in the song. */
     te::TimeDuration length() const;
 
-    /** Mixes the whole song to a 24-bit WAV. Returns false (and writes nothing) if the song is empty. */
-    bool renderTo (const juce::File& wavFile, double sampleRate);
+    /** Mixes the whole song to a 24-bit WAV, plus `tail` after the last clip for reverb and echo
+        to ring out. Returns false (and writes nothing) if the song is empty. */
+    bool renderTo (const juce::File& wavFile, double sampleRate, te::TimeDuration tail = {});
 
     //==============================================================================
     /** Names of the enabled audio inputs (from the current audio interface). */
@@ -161,9 +201,21 @@ public:
     void setArmed (int trackIndex, bool);
     bool isArmed (int trackIndex) const;
 
-    /** "Hear yourself": when on, the inputs of armed tracks are heard live; when off, never. */
+    /** "Hear yourself": when on, every input is heard live (armed tracks through their effects, the rest
+        straight from the interface, even with no tracks); when off, never. */
     void setLiveMonitoring (bool on);
     bool liveMonitoring() const { return liveMonitoringOn; }
+
+    /** Inputs heard straight from the interface right now: with "Hear yourself" on, every input
+        that no armed track is listening to (armed tracks are heard through their own effects). */
+    juce::BigInteger directlyHeardInputs() const;
+
+    /** Low-latency monitoring (on by default): while recording, effects that add delay (lookahead)
+        on armed tracks and on the master are paused, so what you hear is only the interface's delay. */
+    void setLowLatencyMonitoring (bool on) { lowLatencyOn = on; }
+    bool lowLatencyMonitoring() const { return lowLatencyOn; }
+    /** Names of the effects paused for the current take (for the UI). */
+    juce::StringArray pausedEffectNames() const;
 
     /** Why recording can't start right now (empty when it can), e.g. no armed track or a loop under 2 s. */
     juce::String recordProblem() const;
@@ -197,6 +249,11 @@ private:
     bool beginEdit (const juce::String& name);
     int indexOf (const te::Track*) const;
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
+    juce::Array<te::AudioTrack*> userTracks() const;
+    static const juce::Identifier returnBusId;
+    te::PluginList* chainFor (int trackIndex) const;
+    static bool isUserEffect (te::Plugin*);
+    void updateEffectTempo();
     void stopTransport();
     void stopRecordingBecause (const juce::String& reason);
     void checkRecordingHealth();
@@ -224,6 +281,7 @@ private:
     // te::TransportControl::Listener
     void recordingStopped (te::SyncPoint, bool discardRecordings) override;
     void handleAsyncUpdate() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     /** Pauses playback once it passes the end of the last recording (not while recording or looping,
         and not on an empty song with the metronome on, so you can practise to the click). */
@@ -247,6 +305,8 @@ private:
     };
 
     DeviceStopGuard deviceStopGuard { *this };
+    DirectMonitor directMonitor;
+    void updateDirectMonitor();
 
     ProjectFolder projectFolder;
     std::unique_ptr<te::Edit> editPtr;
@@ -254,6 +314,10 @@ private:
     bool dirty = false;
     bool liveMonitoringOn = false;
     bool gestureOpen = false;
+    bool lowLatencyOn = true;
+    juce::Array<te::Plugin::Ptr> pausedForRecording;
+    void pauseLatentEffects();
+    void restorePausedEffects();
 
     JUCE_DECLARE_NON_COPYABLE (Session)
 };

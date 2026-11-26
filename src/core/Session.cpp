@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "WavRepair.h"
+#include "effects/Effect.h"
 
 namespace ts
 {
@@ -45,10 +46,15 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
     auto state = file.existsAsFile() ? te::loadEditFromFile (engine, file, te::ProjectItemID{})
                                      : te::createEmptyEdit (engine);
 
+    auto isNew = ! file.existsAsFile();
     auto edit = makeEdit (engine, state, file);
 
     if (edit == nullptr)
         return {};
+
+    if (isNew)
+        if (auto lim = edit->getPluginCache().createNewPlugin (effects::pluginTypeFor ("limiter"), {}))
+            edit->getMasterPluginList().insertPlugin (lim, 0, nullptr);
 
     edit->resetChangedStatus();
 
@@ -58,12 +64,24 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
 Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     : projectFolder (f), editPtr (std::move (e)), watchedState (editPtr->state)
 {
+    // Every song has its Reverb and Delay buses; adding them while loading isn't a user change.
+    ensureSendBuses();
+    editPtr->getUndoManager().clearUndoHistory();
+
     // Tracktion tidies the state up while loading; only changes after that count.
     editPtr->dispatchPendingUpdatesSynchronously();
     watchedState.addListener (this);
     setLiveMonitoring (false); // the app turns it on if the user asked to hear themselves
+    setRecordingOffsetMs (recordingOffsetMs());  // inputs may be new since it was set
+    updateEffectTempo();
+    editPtr->engine.getDeviceManager().addChangeListener (this);
     editPtr->getTransport().addListener (this);
     editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&deviceStopGuard);
+
+    if (auto* device = editPtr->engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+        directMonitor.audioDeviceAboutToStart (device);
+
+    editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&directMonitor);
 }
 
 bool Session::isSongContent (const juce::ValueTree& v)
@@ -77,21 +95,37 @@ bool Session::isSongContent (const juce::ValueTree& v)
 
 Session::~Session()
 {
+    restorePausedEffects();
+    editPtr->engine.getDeviceManager().removeChangeListener (this);
     editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&deviceStopGuard);
+    editPtr->engine.getDeviceManager().deviceManager.removeAudioCallback (&directMonitor);
     editPtr->getTransport().removeListener (this);
     cancelPendingUpdate();
     watchedState.removeListener (this);
 }
 
 //==============================================================================
+const juce::Identifier Session::returnBusId ("tracksmithReturnBus");
+
+juce::Array<te::AudioTrack*> Session::userTracks() const
+{
+    juce::Array<te::AudioTrack*> out;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+        if (! t->state.hasProperty (returnBusId))
+            out.add (t);
+
+    return out;
+}
+
 int Session::numTracks() const
 {
-    return te::getAudioTracks (*editPtr).size();
+    return userTracks().size();
 }
 
 te::AudioTrack* Session::track (int index) const
 {
-    return te::getAudioTracks (*editPtr)[index];
+    return userTracks()[index];
 }
 
 juce::String Session::cleanTrackName (const juce::String& name)
@@ -102,7 +136,13 @@ juce::String Session::cleanTrackName (const juce::String& name)
 
 te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
 {
-    auto t = editPtr->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*editPtr), nullptr, true);
+    // User tracks go after the last user track, before the hidden return tracks.
+    auto users = userTracks();
+    auto insertPoint = users.isEmpty() ? (returnTrack (0) != nullptr || returnTrack (1) != nullptr
+                                              ? te::TrackInsertPoint (nullptr, nullptr)
+                                              : te::TrackInsertPoint::getEndOfTracks (*editPtr))
+                                       : te::TrackInsertPoint (nullptr, users.getLast());
+    auto t = editPtr->insertNewAudioTrack (insertPoint, nullptr, true);
 
     if (t == nullptr)
         return nullptr;
@@ -168,7 +208,7 @@ void Session::cancelGesture()
 
 int Session::indexOf (const te::Track* t) const
 {
-    return te::getAudioTracks (*editPtr).indexOf (dynamic_cast<te::AudioTrack*> (const_cast<te::Track*> (t)));
+    return userTracks().indexOf (dynamic_cast<te::AudioTrack*> (const_cast<te::Track*> (t)));
 }
 
 bool Session::moveClip (te::Clip& clip, te::TimePosition newStart, int toTrackIndex)
@@ -290,6 +330,7 @@ bool Session::setTempo (double bpm)
     for (auto& [clip, pos] : positions)
         clip->setPosition (pos);
 
+    updateEffectTempo();
     return true;
 }
 
@@ -419,14 +460,28 @@ void Session::applyMeasuredLatency (const juce::String& deviceName, int roundTri
     auto& dm = editPtr->engine.getDeviceManager();
     auto* device = dm.deviceManager.getCurrentAudioDevice();
     auto rate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
-    auto extraMs = (roundTripSamples - dm.getRecordAdjustmentSamples()) * 1000.0 / rate;
-
-    for (auto* d : dm.getWaveInputDevices())
-        d->setRecordAdjustmentMs (extraMs);
+    setRecordingOffsetMs ((roundTripSamples - dm.getRecordAdjustmentSamples()) * 1000.0 / rate);
 
     auto store = latencyStore (editPtr->engine);
     store->setValue (deviceName, roundTripSamples);
     store->saveIfNeeded();
+}
+
+void Session::setRecordingOffsetMs (double ms)
+{
+    ms = juce::jlimit (-500.0, 500.0, ms);
+
+    for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        d->setRecordAdjustmentMs (ms);
+
+    auto store = latencyStore (editPtr->engine);
+    store->setValue ("recordingOffsetMs", ms);
+    store->saveIfNeeded();
+}
+
+double Session::recordingOffsetMs() const
+{
+    return latencyStore (editPtr->engine)->getDoubleValue ("recordingOffsetMs", 0.0);
 }
 
 std::optional<int> Session::measuredLatency (const juce::String& deviceName) const
@@ -532,8 +587,8 @@ juce::Array<std::pair<te::TimePosition, juce::String>> Session::markers() const
     return out;
 }
 
-void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); }
-void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); }
+void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); updateDirectMonitor(); }
+void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); updateDirectMonitor(); }
 bool Session::canUndo() const    { return editPtr->getUndoManager().canUndo(); }
 bool Session::canRedo() const    { return editPtr->getUndoManager().canRedo(); }
 
@@ -543,10 +598,293 @@ te::TimePosition Session::snap (te::TimePosition t) const
     return snapToGrid (t, grid, ts.getBpmAt (t), ts.getTimeSigAt (t).numerator.get());
 }
 
+te::TimeDuration Session::nudgeStep (bool fine) const
+{
+    return fine ? te::TimeDuration::fromSeconds (0.001) : gridStepNow();
+}
+
+bool Session::moveClipBy (te::Clip& clip, te::TimeDuration delta)
+{
+    auto index = indexOf (clip.getTrack());
+    return moveClip (clip, clip.getPosition().getStart() + delta, index);
+}
+
 te::TimeDuration Session::gridStepNow() const
 {
     auto& ts = editPtr->tempoSequence;
     return gridStep (grid, ts.getBpmAt (position()), ts.getTimeSigAt (position()).numerator.get());
+}
+
+//==============================================================================
+te::AudioTrack* Session::returnTrack (int bus) const
+{
+    for (auto* t : te::getAudioTracks (*editPtr))
+        if (t->state.hasProperty (returnBusId) && (int) t->state[returnBusId] == bus)
+            return t;
+
+    return nullptr;
+}
+
+void Session::ensureSendBuses()
+{
+    struct Bus { const char* name; const char* effect; const char* preset; };
+    const Bus buses[] = { { "Reverb", "reverb", "Vocal Plate" }, { "Delay", "delay", "Quarter" } };
+
+    for (int bus = 0; bus < 2; ++bus)
+    {
+        if (returnTrack (bus) != nullptr)
+            continue;
+
+        auto t = editPtr->insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (*editPtr), nullptr, true);
+
+        if (t == nullptr)
+            continue;
+
+        t->setName (buses[bus].name);
+        t->state.setProperty (returnBusId, bus, &editPtr->getUndoManager());
+        editPtr->setAuxBusName (bus, buses[bus].name);
+
+        auto ret = t->pluginList.insertPlugin (te::createValueTree (te::IDs::PLUGIN, te::IDs::type, te::AuxReturnPlugin::xmlTypeName), 0);
+        if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (ret.get()))
+            r->busNumber = bus;
+
+        // The bus effect, fully wet: the send level decides how much you hear.
+        if (auto fx = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (buses[bus].effect), {}))
+        {
+            t->pluginList.insertPlugin (fx, 1, nullptr);
+            applyPreset (*fx, buses[bus].preset);
+
+            if (auto mix = fx->getAutomatableParameterByID ("mix"))
+                mix->setParameter (100.0f, juce::sendNotification);
+        }
+    }
+}
+
+bool Session::setSendLevel (int trackIndex, int bus, float db)
+{
+    auto* t = track (trackIndex);
+
+    if (t == nullptr || ! juce::isPositiveAndBelow (bus, 2) || ! beginEdit ("Send level"))
+        return false;
+
+    ensureSendBuses();
+    auto* send = t->getAuxSendPlugin (bus);
+
+    if (send == nullptr)
+    {
+        // Post-fader: after the track's volume, before its meter.
+        auto index = t->pluginList.indexOf (t->getVolumePlugin()) + 1;
+        auto created = t->pluginList.insertPlugin (te::AuxSendPlugin::create(), index);
+        send = dynamic_cast<te::AuxSendPlugin*> (created.get());
+
+        if (send == nullptr)
+            return false;
+
+        send->busNumber = bus;
+    }
+
+    send->setGainDb (juce::jlimit (-100.0f, 6.0f, db));
+    return true;
+}
+
+float Session::sendLevel (int trackIndex, int bus) const
+{
+    if (auto* t = track (trackIndex))
+        if (auto* send = t->getAuxSendPlugin (bus))
+            return send->getGainDb();
+
+    return -100.0f;
+}
+
+te::PluginList* Session::chainFor (int trackIndex) const
+{
+    if (trackIndex < 0)
+        return &editPtr->getMasterPluginList();
+
+    if (auto* t = track (trackIndex))
+        return &t->pluginList;
+
+    return nullptr;
+}
+
+bool Session::isUserEffect (te::Plugin* p)
+{
+    // Everything except the engine's own volume, meter and send/return plumbing.
+    return p != nullptr
+        && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr
+        && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr
+        && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr
+        && dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr;
+}
+
+juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
+{
+    juce::Array<te::Plugin*> out;
+
+    if (auto* list = chainFor (trackIndex))
+        for (auto* p : *list)
+            if (isUserEffect (p))
+                out.add (p);
+
+    return out;
+}
+
+te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, int position)
+{
+    auto* list = chainFor (trackIndex);
+
+    if (list == nullptr || effects::find (effectId) == nullptr || ! beginEdit ("Add effect"))
+        return nullptr;
+
+    auto plugin = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {});
+
+    if (plugin == nullptr)
+        return nullptr;
+
+    // User effects go before the engine's volume/pan and meter, so the fader and meter see their output.
+    auto existing = effectsOn (trackIndex);
+    int index = list->size();
+
+    for (int i = 0; i < list->size(); ++i)
+        if (! isUserEffect ((*list)[i]))
+        {
+            index = i;
+            break;
+        }
+
+    if (juce::isPositiveAndBelow (position, existing.size()))
+        index = list->indexOf (existing[position]);
+    else if (! existing.isEmpty())
+        index = juce::jmin (index, list->indexOf (existing.getLast()) + 1);
+
+    list->insertPlugin (plugin, index, nullptr);
+
+    if (auto* fx = dynamic_cast<Effect*> (plugin.get()))
+        fx->setBpm (editPtr->tempoSequence.getBpmAt ({}));
+
+    return plugin.get();
+}
+
+bool Session::removeEffect (te::Plugin& plugin)
+{
+    if (! isUserEffect (&plugin) || ! beginEdit ("Remove effect"))
+        return false;
+
+    plugin.deleteFromParent();
+    return true;
+}
+
+bool Session::moveEffect (te::Plugin& plugin, int newPosition)
+{
+    auto* list = plugin.getOwnerList();
+
+    if (list == nullptr || ! isUserEffect (&plugin) || ! beginEdit ("Move effect"))
+        return false;
+
+    juce::Array<te::Plugin*> chain;
+
+    for (auto* p : *list)
+        if (isUserEffect (p))
+            chain.add (p);
+
+    newPosition = juce::jlimit (0, chain.size() - 1, newPosition);
+
+    if (chain.indexOf (&plugin) == newPosition)
+        return true;
+
+    te::Plugin::Ptr keep (&plugin);
+    auto state = plugin.state;
+    auto parent = state.getParent();
+    chain.removeFirstMatchingValue (&plugin);
+    auto targetIndex = newPosition < chain.size() ? parent.indexOf (chain[newPosition]->state)
+                                                  : parent.indexOf (chain.getLast()->state) + 1;
+    parent.moveChild (parent.indexOf (state), targetIndex > parent.indexOf (state) ? targetIndex - 1 : targetIndex,
+                      &editPtr->getUndoManager());
+    return true;
+}
+
+bool Session::isEffectBypassed (te::Plugin& plugin) const
+{
+    if (auto* fx = dynamic_cast<Effect*> (&plugin))
+        return fx->isBypassed();
+
+    return ! plugin.isEnabled();
+}
+
+bool Session::setEffectBypassed (te::Plugin& plugin, bool bypassed)
+{
+    if (! beginEdit (bypassed ? "Bypass effect" : "Enable effect"))
+        return false;
+
+    if (auto* fx = dynamic_cast<Effect*> (&plugin))
+        fx->setBypassed (bypassed, &editPtr->getUndoManager());
+    else
+        plugin.setEnabled (! bypassed);
+
+    return true;
+}
+
+bool Session::applyPreset (te::Plugin& plugin, const juce::String& presetName)
+{
+    auto* fx = dynamic_cast<Effect*> (&plugin);
+
+    if (fx == nullptr)
+        return false;
+
+    for (auto& preset : fx->info().presets)
+    {
+        if (preset.name != presetName)
+            continue;
+
+        if (! beginEdit ("Preset"))
+            return false;
+
+        // Start from the defaults so presets don't inherit earlier tweaks.
+        for (auto& spec : fx->info().params)
+            if (auto param = plugin.getAutomatableParameterByID (spec.id))
+                param->setParameter (spec.def, juce::sendNotification);
+
+        for (auto& [id, value] : preset.values)
+            if (auto param = plugin.getAutomatableParameterByID (id))
+                param->setParameter (value, juce::sendNotification);
+
+        fx->setPresetName (presetName, &editPtr->getUndoManager());
+        return true;
+    }
+
+    return false;
+}
+
+bool Session::applyChain (int trackIndex, const juce::String& chainName)
+{
+    for (auto& chain : effects::chains())
+    {
+        if (chain.name != chainName)
+            continue;
+
+        if (chainFor (trackIndex) == nullptr || isRecording())
+            return false;
+
+        beginGesture ("Add " + chainName + " chain");
+
+        for (auto& [effectId, presetName] : chain.steps)
+            if (auto* p = addEffect (trackIndex, effectId))
+                applyPreset (*p, presetName);
+
+        endGesture();
+        return true;
+    }
+
+    return false;
+}
+
+void Session::updateEffectTempo()
+{
+    auto bpm = editPtr->tempoSequence.getBpmAt ({});
+
+    for (auto* p : te::getAllPlugins (*editPtr, false))
+        if (auto* fx = dynamic_cast<Effect*> (p))
+            fx->setBpm (bpm);
 }
 
 te::LevelMeterPlugin* Session::masterMeter()
@@ -589,6 +927,8 @@ void Session::deleteTrack (int index)
 
         editPtr->deleteTrack (t);
     }
+
+    updateDirectMonitor();
 }
 
 te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& source, te::TimePosition start)
@@ -691,11 +1031,11 @@ te::TimeDuration Session::length() const
     return editPtr->getLength();
 }
 
-bool Session::renderTo (const juce::File& wavFile, double sampleRate)
+bool Session::renderTo (const juce::File& wavFile, double sampleRate, te::TimeDuration tail)
 {
-    auto end = length();
+    auto end = length() + tail;
 
-    if (end <= te::TimeDuration())
+    if (length() <= te::TimeDuration())
         return false;
 
     te::Renderer::Parameters params (*editPtr);
@@ -778,6 +1118,7 @@ void Session::setTrackInput (int trackIndex, const juce::String& inputName)
     }
 
     editPtr->dispatchPendingUpdatesSynchronously();
+    updateDirectMonitor();
 }
 
 juce::String Session::trackInput (int trackIndex) const
@@ -812,6 +1153,8 @@ void Session::setArmed (int trackIndex, bool armed)
         in->setRecordingEnabled (track (trackIndex)->itemID, armed);
         editPtr->dispatchPendingUpdatesSynchronously();
     }
+
+    updateDirectMonitor();
 }
 
 bool Session::isArmed (int trackIndex) const
@@ -831,6 +1174,60 @@ bool Session::anyTrackArmed() const
     return false;
 }
 
+void Session::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    // Inputs are recreated when the interface changes; give them the same offset and monitoring.
+    auto offset = recordingOffsetMs();
+
+    for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
+    {
+        if (std::abs (d->getRecordAdjustmentMs() - offset) > 0.001)
+            d->setRecordAdjustmentMs (offset);
+
+        auto mode = liveMonitoringOn ? te::InputDevice::MonitorMode::automatic : te::InputDevice::MonitorMode::off;
+
+        if (d->getMonitorMode() != mode && ! isRecording())
+            d->setMonitorMode (mode);
+    }
+
+    updateDirectMonitor();
+}
+
+juce::BigInteger Session::directlyHeardInputs() const
+{
+    juce::BigInteger heard;
+
+    if (! liveMonitoringOn)
+        return heard;
+
+    // A computer's own mic straight into its own speakers howls; armed tracks can still be heard there.
+    auto& audio = editPtr->engine.getDeviceManager().deviceManager;
+
+    if (audio.getCurrentAudioDevice() != nullptr && DirectMonitor::isBuiltInSpeaker (audio.getAudioDeviceSetup().outputDeviceName))
+        return heard;
+
+    // Inputs an armed track listens to are heard through that track (with its effects).
+    juce::Array<te::InputDevice*> taken;
+
+    for (auto* in : editPtr->getAllInputDevices())
+        for (auto target : in->getTargets())
+            if (in->isRecordingEnabled (target))
+                taken.addIfNotAlreadyThere (&in->getInputDevice());
+
+    for (auto* wave : editPtr->engine.getDeviceManager().getWaveInputDevices())
+        if (wave->isEnabled() && ! taken.contains (wave))
+            for (auto& c : wave->getChannels())
+                if (c.indexInDevice >= 0)
+                    heard.setBit (c.indexInDevice);
+
+    return heard;
+}
+
+void Session::updateDirectMonitor()
+{
+    directMonitor.setHeardInputs (directlyHeardInputs());
+}
+
 void Session::setLiveMonitoring (bool on)
 {
     if (isRecording())
@@ -841,6 +1238,8 @@ void Session::setLiveMonitoring (bool on)
 
     for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
         d->setMonitorMode (mode);
+
+    updateDirectMonitor();
 }
 
 void Session::toggleRecord()
@@ -856,6 +1255,7 @@ void Session::toggleRecord()
     if (recordProblem().isNotEmpty())
         return;
 
+    pauseLatentEffects(); // before recording starts, so the graph is settled first
     transport.record (false);
     recordingFiles.clear();
     filesThisTake.clear();
@@ -987,8 +1387,58 @@ juce::String Session::diagnoseInterruption() const
     return "The audio engine stopped unexpectedly.";
 }
 
+void Session::pauseLatentEffects()
+{
+    pausedForRecording.clear();
+
+    if (! lowLatencyOn)
+        return;
+
+    // Tracktion delays everything, monitoring included, to match the slowest path in the song,
+    // so every effect with lookahead sits out the take, wherever it is. Effects only know their
+    // delay once prepared, so bring the graph up to date first.
+    editPtr->getTransport().ensureContextAllocated (true);
+
+    for (auto* p : te::getAllPlugins (*editPtr, false))
+        if (auto* fx = dynamic_cast<Effect*> (p); fx != nullptr && fx->getLatencySeconds() > 0.0)
+        {
+            fx->setPaused (true);   // not part of the song: no undo step, never saved
+            pausedForRecording.add (p);
+        }
+
+    // Rebuild the playback graph now, while stopped, so it knows those delays are gone.
+    if (! pausedForRecording.isEmpty())
+        editPtr->getTransport().ensureContextAllocated (true);
+}
+
+void Session::restorePausedEffects()
+{
+    if (pausedForRecording.isEmpty())
+        return;
+
+    for (auto& p : pausedForRecording)
+        if (auto* fx = dynamic_cast<Effect*> (p.get()))
+            fx->setPaused (false);
+
+    pausedForRecording.clear();
+    editPtr->restartPlayback();
+}
+
+juce::StringArray Session::pausedEffectNames() const
+{
+    juce::StringArray names;
+
+    for (auto& p : pausedForRecording)
+        names.add (p->getName());
+
+    return names;
+}
+
 void Session::handleAsyncUpdate()
 {
+    if (! isRecording())
+        restorePausedEffects();
+
     // If the engine couldn't turn a take into clips, put the file on its track rather than lose it.
     if (auto kept = keepUnreferencedRecordings (std::exchange (filesThisTake, {})); kept > 0 && onRecordingInterrupted)
     {

@@ -25,7 +25,7 @@ private:
     void rebuild();
 
     Session& session;
-    juce::OwnedArray<Strip> strips;
+    juce::OwnedArray<Strip> strips, returns;
     std::unique_ptr<Strip> master;
     juce::Viewport viewport;
     juce::Component stripHolder;

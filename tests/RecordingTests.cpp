@@ -2,6 +2,7 @@
 #include "core/Session.h"
 #include "core/InputTap.h"
 #include "core/PitchDetector.h"
+#include "effects/Effect.h"
 #include <tracktion_engine/testing/tracktion_EnginePlayer.h>
 
 namespace te = tracktion;
@@ -244,6 +245,32 @@ struct RecordingTests : juce::UnitTest
                 expect (d->getMonitorMode() == te::InputDevice::MonitorMode::automatic, "heard only while armed");
         }
 
+        beginTest ("hearing yourself works with no tracks at all");
+        {
+            auto s = newSession();
+            s->setLiveMonitoring (false);
+            expect (s->directlyHeardInputs().isZero(), "off means silent");
+
+            s->setLiveMonitoring (true);
+            auto all = s->directlyHeardInputs().countNumberOfSetBits();
+            expect (all >= 2, "every input is heard straight away: " + juce::String (all));
+
+            // An armed track takes over its input (heard through the track's effects), the rest stay direct.
+            auto in = s->availableInputs();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, in[0]);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all, "an unarmed track doesn't take the input");
+            s->setArmed (0, true);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all - 1);
+            s->setArmed (0, false);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all);
+            s->deleteTrack (0);
+            expectEquals (s->directlyHeardInputs().countNumberOfSetBits(), all);
+
+            s->setLiveMonitoring (false);
+            expect (s->directlyHeardInputs().isZero());
+        }
+
         beginTest ("controls that would end a take are refused while recording");
         {
             auto s = newSession();
@@ -313,6 +340,66 @@ struct RecordingTests : juce::UnitTest
             }
             s->setPunch (false);
             s->setCountIn (te::Edit::CountIn::none);
+        }
+
+        beginTest ("lookahead effects are paused while recording and restored after");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            expect (s->lowLatencyMonitoring(), "on by default");
+
+            auto* trackLimiter = s->addEffect (0, "limiter");
+            auto* userBypassed = s->addEffect (0, "limiter");
+            s->setEffectBypassed (*userBypassed, true);
+            auto* eq = s->addEffect (0, "eq"); // no latency: untouched
+            te::Plugin* masterLimiter = nullptr;
+            for (auto* p : s->effectsOn (-1)) if (p->getLatencySeconds() > 0.0) masterLimiter = p;
+            expect (masterLimiter != nullptr);
+
+            s->addTrack ("Backing");
+            auto* backingPitch = s->addEffect (1, "pitch");
+
+            s->toggleRecord();
+            player.process (4800);
+            expect (s->isRecording());
+
+            // Tracktion delays what you hear by the largest delay anywhere in the song, so all of it must go.
+            for (auto* p : te::getAllPlugins (s->edit(), false))
+                expect (p->getLatencySeconds() == 0.0, p->getName() + " still delays monitoring");
+
+            expect (s->pausedEffectNames().contains (backingPitch->getName()), "effects on other tracks are paused too");
+            expect (eq->getLatencySeconds() == 0.0 && ! s->isEffectBypassed (*eq), "effects without delay keep running");
+
+            // Pausing is never part of the song: saving mid-take keeps every effect as the user set it.
+            expect (trackLimiter->isEnabled() && ! s->isEffectBypassed (*trackLimiter) && ! s->isEffectBypassed (*masterLimiter));
+
+            s->toggleRecord();
+            for (int i = 0; i < 20 && s->isRecording(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+            expect (trackLimiter->getLatencySeconds() > 0.0 && masterLimiter->getLatencySeconds() > 0.0
+                    && backingPitch->getLatencySeconds() > 0.0, "restored after recording");
+            expect (s->pausedEffectNames().isEmpty());
+            expect (s->isEffectBypassed (*userBypassed), "an effect the user had bypassed stays bypassed");
+        }
+
+        beginTest ("with low-latency monitoring off nothing is touched");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->setLowLatencyMonitoring (false);
+            auto* lim = s->addEffect (0, "limiter");
+
+            s->toggleRecord();
+            player.process (4800);
+            expect (lim->isEnabled() && lim->getLatencySeconds() > 0.0);
+            s->toggleRecord();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         }
 
         beginTest ("recording stops with a reason when the interface stops");

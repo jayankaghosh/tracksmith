@@ -1,0 +1,319 @@
+#include "EffectsRack.h"
+
+namespace ts
+{
+namespace
+{
+    juce::Colour categoryColour (const juce::String& category)
+    {
+        auto i = effects::categories().indexOf (category);
+        return i < 0 ? colours::dim : colours::trackColour (i);
+    }
+}
+
+EffectsRack::EffectsRack (Session& s, Selection& sel) : session (s), selection (sel)
+{
+    selection.addChangeListener (this);
+    addAndMakeVisible (masterButton);
+    masterButton.setClickingTogglesState (true);
+    masterButton.setWantsKeyboardFocus (false);
+    masterButton.setTooltip ("Show the master chain (effects on the whole mix)");
+    masterButton.onClick = [this] { showMaster = masterButton.getToggleState(); rebuild(); };
+    rebuild();
+    startTimerHz (4);
+}
+
+EffectsRack::~EffectsRack()
+{
+    selection.removeChangeListener (this);
+}
+
+int EffectsRack::target() const
+{
+    return showMaster || ! selection.hasTrack() ? -1 : selection.selectedTrack();
+}
+
+void EffectsRack::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (selection.hasTrack())
+    {
+        showMaster = false;
+        masterButton.setToggleState (false, juce::dontSendNotification);
+    }
+
+    rebuild();
+}
+
+void EffectsRack::timerCallback()
+{
+    // Pick up changes made elsewhere (undo, the browser, presets).
+    juce::String signature (target());
+
+    for (auto* p : session.effectsOn (target()))
+        signature << "|" << p->itemID.toString() << (session.isEffectBypassed (*p) ? "0" : "1")
+                  << (dynamic_cast<Effect*> (p) != nullptr ? dynamic_cast<Effect*> (p)->presetName() : juce::String());
+
+    if (signature != lastSignature)
+        rebuild();
+}
+
+void EffectsRack::rebuild()
+{
+    chain = session.effectsOn (target());
+    held.clear();
+
+    for (auto* p : chain)
+        held.add (p);
+
+    juce::String signature (target());
+
+    for (auto* p : chain)
+        signature << "|" << p->itemID.toString() << (session.isEffectBypassed (*p) ? "0" : "1")
+                  << (dynamic_cast<Effect*> (p) != nullptr ? dynamic_cast<Effect*> (p)->presetName() : juce::String());
+
+    lastSignature = signature;
+
+    // Keep the open effect if it's still in this chain, otherwise show the first one.
+    if (open == nullptr || ! chain.contains (open))
+        openPanel (chain.isEmpty() ? nullptr : chain.getFirst());
+
+    resized();
+    repaint();
+}
+
+void EffectsRack::openPanel (te::Plugin* p)
+{
+    open = p;
+    panel = nullptr;
+
+    if (p != nullptr && dynamic_cast<Effect*> (p) != nullptr)
+    {
+        panel = std::make_unique<EffectPanel> (session, *p);
+        addAndMakeVisible (*panel);
+    }
+
+    resized();
+    repaint();
+}
+
+bool EffectsRack::refuseWhileRecording()
+{
+    if (! session.isRecording())
+        return false;
+
+    if (onMessage)
+        onMessage ("Effects can't be added, removed or moved while recording.");
+
+    return true;
+}
+
+juce::Rectangle<int> EffectsRack::cardBounds (int index) const
+{
+    return { cardsArea.getX() + index * (cardWidth + 8), cardsArea.getY(), cardWidth, cardHeight };
+}
+
+int EffectsRack::cardAt (juce::Point<int> p) const
+{
+    for (int i = 0; i < chain.size(); ++i)
+        if (cardBounds (i).contains (p))
+            return i;
+
+    return -1;
+}
+
+void EffectsRack::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::panel);
+
+    // Title: whose chain this is
+    auto title = getLocalBounds().reduced (12, 0).removeFromTop (28);
+    auto* t = session.track (target());
+    g.setColour (colours::faint);
+    g.setFont (fonts::caps());
+    g.drawText ((target() < 0 ? juce::String ("MASTER") : (t != nullptr ? t->getName().toUpperCase() : juce::String())) + "  EFFECTS",
+                title, juce::Justification::centredLeft);
+
+    for (int i = 0; i < chain.size(); ++i)
+    {
+        auto* p = chain[i];
+        auto r = cardBounds (dragFrom == i && dragTo >= 0 ? dragTo : i).toFloat();
+        auto* fx = dynamic_cast<Effect*> (p);
+        auto colour = fx != nullptr ? categoryColour (fx->info().category) : colours::dim;
+        auto selected = p == open;
+        auto on = ! session.isEffectBypassed (*p);
+
+        g.setColour (selected ? colours::raised2 : colours::raised);
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (selected ? colours::accent : colours::line);
+        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, selected ? 1.5f : 1.0f);
+        g.setColour (on ? colour : colours::faint);
+        g.fillRoundedRectangle (r.withWidth (3.0f).reduced (0, 6), 1.5f);
+
+        auto text = r.toNearestInt().reduced (12, 6).withTrimmedRight (40);
+        g.setColour (on ? colours::text : colours::faint);
+        g.setFont (fonts::ui (12.0f, fonts::Weight::semibold));
+        g.drawText (p->getName(), text.removeFromTop (18), juce::Justification::centredLeft, true);
+        g.setColour (colours::dim);
+        g.setFont (fonts::ui (10.5f));
+        g.drawText (fx != nullptr && fx->presetName().isNotEmpty() ? fx->presetName() : juce::String ("Custom"),
+                    text, juce::Justification::centredLeft, true);
+
+        // Power (bypass) and remove buttons drawn on the card
+        auto power = r.toNearestInt().removeFromRight (36).removeFromTop (cardHeight / 2).withSizeKeepingCentre (16, 16).toFloat();
+        g.setColour (on ? colours::accent : colours::faint);
+        g.drawEllipse (power.reduced (2.0f), 1.6f);
+        g.fillRect (power.getCentreX() - 0.8f, power.getY(), 1.6f, power.getHeight() * 0.5f);
+
+        auto cross = r.toNearestInt().removeFromRight (36).removeFromBottom (cardHeight / 2).withSizeKeepingCentre (12, 12).toFloat();
+        g.setColour (colours::faint);
+        g.drawLine (cross.getX(), cross.getY(), cross.getRight(), cross.getBottom(), 1.5f);
+        g.drawLine (cross.getRight(), cross.getY(), cross.getX(), cross.getBottom(), 1.5f);
+    }
+
+    // "+ Add effect" card
+    g.setColour (colours::line2);
+    g.drawRoundedRectangle (addCard.toFloat().reduced (0.5f), 6.0f, 1.0f);
+    g.setColour (colours::dim);
+    g.setFont (fonts::ui (12.0f, fonts::Weight::semibold));
+    g.drawText ("+  Add effect", addCard, juce::Justification::centred);
+
+    if (chain.isEmpty())
+    {
+        g.setColour (colours::faint);
+        g.setFont (fonts::ui (12.0f));
+        g.drawText (target() < 0 ? "No effects on the master yet." : "No effects on this track yet. Add one, or drag one from the Effects library on the right.",
+                    getLocalBounds().withTrimmedTop (cardsArea.getBottom() + 10).withHeight (30), juce::Justification::centred);
+    }
+}
+
+void EffectsRack::resized()
+{
+    auto r = getLocalBounds().reduced (12, 0);
+    auto top = r.removeFromTop (28);
+    masterButton.setBounds (top.removeFromRight (70).withSizeKeepingCentre (70, 22));
+
+    cardsArea = r.removeFromTop (cardHeight);
+    addCard = cardBounds (chain.size()).withWidth (120);
+    r.removeFromTop (8);
+
+    if (panel != nullptr)
+        panel->setBounds (r.withTrimmedBottom (6));
+}
+
+void EffectsRack::mouseDown (const juce::MouseEvent& e)
+{
+    dragFrom = dragTo = -1;
+
+    if (addCard.contains (e.getPosition()))
+    {
+        showAddMenu();
+        return;
+    }
+
+    auto i = cardAt (e.getPosition());
+
+    if (i < 0)
+        return;
+
+    auto* p = chain[i];
+    auto local = e.getPosition() - cardBounds (i).getPosition();
+
+    if (local.x > cardWidth - 36)
+    {
+        if (refuseWhileRecording())
+            return;
+
+        if (local.y < cardHeight / 2)
+            session.setEffectBypassed (*p, ! session.isEffectBypassed (*p));
+        else
+            session.removeEffect (*p);
+
+        rebuild();
+        return;
+    }
+
+    if (e.mods.isPopupMenu())
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader (p->getName());
+        m.addItem (! session.isEffectBypassed (*p) ? "Bypass" : "Turn on", ! session.isRecording(), false,
+                   [this, p] { session.setEffectBypassed (*p, ! session.isEffectBypassed (*p)); rebuild(); });
+        m.addSeparator();
+        m.addItem ("Delete effect", ! session.isRecording(), false, [this, p] { session.removeEffect (*p); rebuild(); });
+        m.showMenuAsync ({});
+        return;
+    }
+
+    openPanel (p);
+    dragFrom = i;
+}
+
+void EffectsRack::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragFrom < 0 || std::abs (e.getDistanceFromDragStartX()) < 6)
+        return;
+
+    dragTo = juce::jlimit (0, chain.size() - 1, (e.x - cardsArea.getX() + cardWidth / 2) / (cardWidth + 8));
+    repaint();
+}
+
+void EffectsRack::mouseUp (const juce::MouseEvent&)
+{
+    if (dragFrom >= 0 && dragTo >= 0 && dragTo != dragFrom && ! refuseWhileRecording())
+        session.moveEffect (*chain[dragFrom], dragTo);
+
+    dragFrom = dragTo = -1;
+    rebuild();
+}
+
+void EffectsRack::showAddMenu()
+{
+    if (refuseWhileRecording())
+        return;
+
+    juce::PopupMenu menu;
+    auto chainTarget = target();
+
+    if (! effects::chains().empty())
+    {
+        juce::PopupMenu chains;
+
+        for (auto& c : effects::chains())
+            chains.addItem (c.name, [this, chainTarget, name = c.name] { session.applyChain (chainTarget, name); rebuild(); });
+
+        menu.addSubMenu ("Chains", chains);
+        menu.addSeparator();
+    }
+
+    for (auto& category : effects::categories())
+    {
+        juce::PopupMenu sub;
+
+        for (auto& info : effects::catalogue())
+        {
+            if (info.category != category)
+                continue;
+
+            juce::PopupMenu presets;
+            auto id = info.id;
+            presets.addItem ("Default", [this, chainTarget, id]
+            {
+                if (auto* p = session.addEffect (chainTarget, id)) { rebuild(); openPanel (p); }
+            });
+            presets.addSeparator();
+
+            for (auto& preset : info.presets)
+                presets.addItem (preset.name, [this, chainTarget, id, name = preset.name]
+                {
+                    if (auto* p = session.addEffect (chainTarget, id)) { session.applyPreset (*p, name); rebuild(); openPanel (p); }
+                });
+
+            sub.addSubMenu (info.name, presets);
+        }
+
+        menu.addSubMenu (category, sub);
+    }
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (addCard)).withMinimumWidth (200));
+}
+}

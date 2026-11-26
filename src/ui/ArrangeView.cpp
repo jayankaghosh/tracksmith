@@ -143,12 +143,29 @@ public:
             return;
         }
 
-        session.setPosition (marker >= 0 ? session.markers()[marker].first : view.xToTime (e.x));
+        settingLoop = e.y >= getHeight() - loopStripHeight;
+
+        if (! settingLoop)
+            session.setPosition (marker >= 0 ? session.markers()[marker].first : view.xToTime (juce::jmax (0, e.x)));
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setMouseCursor (e.y >= getHeight() - loopStripHeight ? juce::MouseCursor::LeftRightResizeCursor
+                                                             : juce::MouseCursor::IBeamCursor);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        // Dragging across the ruler sets the loop region (snapped to the grid unless Option is held).
+        if (! settingLoop)
+        {
+            // Dragging in the ruler moves the playhead.
+            session.setPosition (view.xToTime (juce::jmax (0, e.x)));
+            repaint();
+            return;
+        }
+
+        // Dragging in the loop strip at the bottom sets the loop region (snapped unless Option is held).
         if (e.getDistanceFromDragStartX() == 0 || session.isRecording())
             return;
 
@@ -164,9 +181,14 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
-        if (! session.isRecording() && std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
+        if (settingLoop && ! session.isRecording() && std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
             session.setLooping (true);
+
+        settingLoop = false;
     }
+
+    static constexpr int loopStripHeight = 9;
+    bool settingLoop = false;
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
@@ -343,6 +365,12 @@ public:
             repaint();
         }
 
+        if (hit == Hit::none && nearPlayhead (e.x))
+        {
+            setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+            return;
+        }
+
         setMouseCursor (hit == Hit::trimStart || hit == Hit::trimEnd ? juce::MouseCursor::LeftRightResizeCursor
                         : hit == Hit::fadeIn || hit == Hit::fadeOut  ? juce::MouseCursor::CrosshairCursor
                         : hit == Hit::body                          ? juce::MouseCursor::DraggingHandCursor
@@ -381,6 +409,8 @@ public:
 
         if (clip == nullptr)
         {
+            // Clicking empty space moves the playhead there; keep dragging to scrub it.
+            draggingPlayhead = true;
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
             return;
         }
@@ -406,13 +436,22 @@ public:
 
         auto* ac = dynamic_cast<te::AudioClipBase*> (clip);
         drag = { clip->itemID, hit, view.xToTime (e.x - TrackHeader::width) - clip->getPosition().getStart(),
-                 ac != nullptr ? ac->getFadeIn() : te::TimeDuration(), ac != nullptr ? ac->getFadeOut() : te::TimeDuration() };
+                 ac != nullptr ? ac->getFadeIn() : te::TimeDuration(), ac != nullptr ? ac->getFadeOut() : te::TimeDuration(),
+                 clip->getPosition().getStart() };
         setWantsKeyboardFocus (true);
         grabKeyboardFocus();
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (draggingPlayhead)
+        {
+            session.setPosition (view.xToTime (juce::jmax (0, e.x - TrackHeader::width)));
+            if (auto* p = getParentComponent()) p->repaint();
+            repaint();
+            return;
+        }
+
         if (drag.clip == te::EditItemID())
             return;
 
@@ -431,7 +470,10 @@ public:
             case Hit::body:
             {
                 auto toTrack = juce::jlimit (0, juce::jmax (0, session.numTracks() - 1), e.y / trackHeight);
-                session.moveClip (*clip, snapped (time - drag.grabOffset), toTrack);
+                // Shift: ten times finer, for lining takes up by a few milliseconds.
+                auto scale = e.mods.isShiftDown() ? 0.1 : 1.0;
+                auto moved = te::TimeDuration::fromSeconds (e.getDistanceFromDragStartX() * scale / view.pixelsPerSecond);
+                session.moveClip (*clip, snapped (drag.startOfClip + moved), toTrack);
                 selection.selectClip (clip->itemID, toTrack);
                 break;
             }
@@ -447,6 +489,8 @@ public:
 
     void mouseUp (const juce::MouseEvent&) override
     {
+        draggingPlayhead = false;
+
         if (drag.clip != te::EditItemID())
             session.endGesture();
 
@@ -498,6 +542,7 @@ private:
         Hit hit = Hit::none;
         te::TimeDuration grabOffset;
         te::TimeDuration startFadeIn, startFadeOut;
+        te::TimePosition startOfClip;
     };
 
     static constexpr int edgeGrab = 6, handleSize = 9;
@@ -684,6 +729,12 @@ private:
     TimelineView& view;
     DragState drag;
     te::EditItemID hoverClip;
+    bool draggingPlayhead = false;
+
+    bool nearPlayhead (int x) const
+    {
+        return std::abs (x - (TrackHeader::width + view.timeToX (session.position()))) <= 5;
+    }
     std::map<juce::String, std::unique_ptr<te::SmartThumbnail>> thumbnails;
 };
 
@@ -722,6 +773,20 @@ void ArrangeView::addTrack()
         t->setColour (colours::trackColour (n));
 
     rebuildHeaders();
+}
+
+bool ArrangeView::isInterestedInDragSource (const SourceDetails& d)
+{
+    return d.description.toString().startsWith ("effect:");
+}
+
+void ArrangeView::itemDropped (const SourceDetails& d)
+{
+    auto inLanes = lanes->getLocalPoint (this, d.localPosition);
+    auto trackIndex = inLanes.y / trackHeight;
+
+    if (trackIndex < session.numTracks() && onEffectDropped)
+        onEffectDropped (d.description.toString().fromFirstOccurrenceOf ("effect:", false, false), trackIndex);
 }
 
 bool ArrangeView::isInterestedInFileDrag (const juce::StringArray& files)
@@ -857,6 +922,7 @@ void ArrangeView::rebuildHeaders()
         h->onArmWithoutInput = [this] (int index) { if (onArmWithoutInput) onArmWithoutInput (index); };
         h->onMenuRequested = [this] (int index) { if (onContextMenu) onContextMenu (nullptr, index, session.position()); };
         h->onTunerRequested = [this] (int index, juce::Component& anchor) { if (onTunerRequested) onTunerRequested (index, anchor); };
+        h->onShowEffects = [this] (int index) { if (onShowEffects) onShowEffects (index); };
         lanes->addAndMakeVisible (h);
     }
 

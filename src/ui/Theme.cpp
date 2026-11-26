@@ -193,11 +193,22 @@ void Theme::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, flo
     auto size = juce::jmin (r.getWidth(), r.getHeight());
     r = r.withSizeKeepingCentre (size, size);
 
-    g.setColour (colours::line2);
-    g.drawEllipse (r.reduced (1.0f), 2.0f);
-
     auto angle = start + pos * (end - start);
     auto c = r.getCentre();
+    auto arcRadius = size * 0.5f - 1.5f;
+
+    // Track and value arcs
+    juce::Path track, value;
+    track.addCentredArc (c.x, c.y, arcRadius, arcRadius, 0.0f, start, end, true);
+    value.addCentredArc (c.x, c.y, arcRadius, arcRadius, 0.0f, start, angle, true);
+    g.setColour (colours::line2);
+    g.strokePath (track, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    if (size >= 30.0f)
+    {
+        g.setColour (colours::accent);
+        g.strokePath (value, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
     auto radius = size * 0.5f - 3.5f;
     juce::Line<float> pointer (c.getPointOnCircumference (radius * 0.25f, angle), c.getPointOnCircumference (radius, angle));
     g.setColour (colours::text);

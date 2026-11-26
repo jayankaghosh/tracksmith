@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Widgets.h"
+#include "effects/Registry.h"
 
 namespace ts
 {
@@ -10,16 +11,25 @@ class SidePanel : public juce::Component
 {
 public:
     SidePanel();
+    ~SidePanel() override;
+
+    /** Double-clicking an effect (id) or a chain ("chain:<name>") asks to add it to the selected track. */
+    std::function<void (const juce::String&)> onAdd;
 
     void paint (juce::Graphics&) override;
+    void resized() override;
     void mouseUp (const juce::MouseEvent&) override;
 
     static constexpr int width = 240;
 
 private:
+    class EffectList;
     juce::Rectangle<int> tabBounds (int index) const;
 
     juce::StringArray tabs { "Effects", "Plugins", "Drums", "Files" };
     int current = 0;
+    juce::TextEditor search;
+    std::unique_ptr<EffectList> list;
+    juce::Viewport viewport;
 };
 }

@@ -21,6 +21,20 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     setWantsKeyboardFocus (true);
 
     addAndMakeVisible (sidePanel);
+    sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
+
+    for (auto* tab : { &mixerTab, &effectsTab })
+    {
+        addAndMakeVisible (tab);
+        tab->setClickingTogglesState (true);
+        tab->setRadioGroupId (101);
+        tab->setWantsKeyboardFocus (false);
+        tab->setColour (juce::TextButton::buttonOnColourId, colours::raised2);
+    }
+
+    mixerTab.setToggleState (true, juce::dontSendNotification);
+    mixerTab.onClick = [this] { showBottomTab (false); };
+    effectsTab.onClick = [this] { showBottomTab (true); };
 
     addChildComponent (banner);
 
@@ -62,6 +76,7 @@ MainComponent::~MainComponent()
     if (session != nullptr)
         session->stop();
 
+    rack = nullptr;
     mixer = nullptr;
     arrange = nullptr;
     transport = nullptr;
@@ -126,6 +141,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
         saveSong (true);
     }
 
+    rack = nullptr;
     mixer = nullptr;
     arrange = nullptr;
     transport = nullptr;
@@ -143,6 +159,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
     }
 
     session->setLiveMonitoring (properties.getUserSettings()->getBoolValue ("hearYourself", false));
+    session->setLowLatencyMonitoring (properties.getUserSettings()->getBoolValue ("lowLatencyMonitoring", true));
     autosaver = std::make_unique<Autosaver> (*session);
     session->onRecordingStopped = [this] { if (autosaver) autosaver->saveNow(); };
     session->onRecordingInterrupted = [] (const juce::String& reason)
@@ -185,6 +202,14 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
     mixer = std::make_unique<MixerPanel> (*session);
     addAndMakeVisible (*mixer);
+
+    rack = std::make_unique<EffectsRack> (*session, selection);
+    rack->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    addChildComponent (*rack);
+    showBottomTab (effectsTab.getToggleState());
+
+    arrange->onEffectDropped = [this] (const juce::String& key, int trackIndex) { addFromLibrary (key, trackIndex); };
+    arrange->onShowEffects = [this] (int trackIndex) { selection.selectTrack (trackIndex); effectsTab.setToggleState (true, juce::sendNotification); };
 
     properties.getUserSettings()->setValue (lastSongKey, folder.root.getFullPathName());
     properties.saveIfNeeded();
@@ -277,12 +302,45 @@ void MainComponent::showAudioSettings()
     auto* panel = new AudioSettingsPanel (engine);
     juce::Component::SafePointer<MainComponent> safe (this);
     panel->onMeasureLatency = [safe] { if (safe != nullptr) safe->showCalibration(); };
+    panel->getOffsetMs = [safe] { return safe != nullptr && safe->session != nullptr ? safe->session->recordingOffsetMs() : 0.0; };
+    panel->setOffsetMs = [safe] (double ms) { if (safe != nullptr && safe->session != nullptr) safe->session->setRecordingOffsetMs (ms); };
     o.content.setOwned (panel);
     o.dialogTitle = "Audio Settings";
     o.dialogBackgroundColour = colours::panel;
     o.useNativeTitleBar = true;
     o.resizable = false;
     o.launchAsync();
+}
+
+void MainComponent::showBottomTab (bool effects)
+{
+    if (mixer != nullptr) mixer->setVisible (! effects);
+    if (rack != nullptr)  rack->setVisible (effects);
+    effectsTab.setToggleState (effects, juce::dontSendNotification);
+    mixerTab.setToggleState (! effects, juce::dontSendNotification);
+}
+
+void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
+{
+    if (session == nullptr)
+        return;
+
+    if (session->isRecording())
+    {
+        banner.show ("Effects can't be added while recording.");
+        return;
+    }
+
+    auto ok = key.startsWith ("chain:") ? session->applyChain (trackIndex, key.fromFirstOccurrenceOf ("chain:", false, false))
+                                        : session->addEffect (trackIndex, key) != nullptr;
+
+    if (ok)
+    {
+        if (trackIndex >= 0)
+            selection.selectTrack (trackIndex);
+
+        showBottomTab (true);
+    }
 }
 
 void MainComponent::showCalibration()
@@ -331,6 +389,13 @@ void MainComponent::record()
 void MainComponent::paint (juce::Graphics& g)
 {
     g.fillAll (colours::base);
+
+    // Tab strip above the bottom panel
+    auto strip = getLocalBounds().removeFromBottom (MixerPanel::height + 30).removeFromTop (30);
+    g.setColour (colours::panel);
+    g.fillRect (strip);
+    g.setColour (colours::line);
+    g.drawHorizontalLine (strip.getY(), 0.0f, (float) getWidth());
 }
 
 void MainComponent::resized()
@@ -342,8 +407,15 @@ void MainComponent::resized()
 
     banner.setBounds (getLocalBounds().withTop (TransportBar::height).withHeight (DeviceBanner::height));
 
-    if (mixer != nullptr)
-        mixer->setBounds (r.removeFromBottom (MixerPanel::height));
+    auto bottom = r.removeFromBottom (MixerPanel::height + 30);
+    auto tabs = bottom.removeFromTop (30);
+    tabs.removeFromLeft (10);
+    mixerTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
+    tabs.removeFromLeft (4);
+    effectsTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
+
+    if (mixer != nullptr) mixer->setBounds (bottom);
+    if (rack != nullptr)  rack->setBounds (bottom);
 
     sidePanel.setBounds (r.removeFromRight (SidePanel::width));
 
@@ -399,6 +471,7 @@ void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePos
         m.addSectionHeader (clip->getName());
         m.addCommandItem (&commandManager, commands::splitAtPlayhead);
         m.addCommandItem (&commandManager, commands::duplicate);
+        m.addCommandItem (&commandManager, commands::moveBy);
 
         if (ac != nullptr)
         {
@@ -550,6 +623,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case commands::splitAtPlayhead:
             info.setActive (hasSong && ! recording && clipForPlayheadEdit() != nullptr); break;
         case commands::duplicate: case commands::nudgeLeft: case commands::nudgeRight:
+        case commands::nudgeLeftFine: case commands::nudgeRightFine: case commands::moveBy:
             info.setActive (hasSong && ! recording && selectedClip() != nullptr); break;
         case commands::toggleSnap:
             info.setActive (hasSong); info.setTicked (hasSong && session->grid != GridSize::off); break;
@@ -561,6 +635,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong && ! recording); break;
         case commands::measureLatency:
             info.setActive (hasSong && ! recording); break;
+        case commands::lowLatency:
+            info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->lowLatencyMonitoring()); break;
         case commands::toggleLoop:
             info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->looping()); break;
         case commands::togglePunch:
@@ -590,6 +666,13 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
         case commands::measureLatency:   showCalibration(); break;
+        case commands::lowLatency:
+            session->setLowLatencyMonitoring (! session->lowLatencyMonitoring());
+            properties.getUserSettings()->setValue ("lowLatencyMonitoring", session->lowLatencyMonitoring());
+            properties.saveIfNeeded();
+            banner.show (session->lowLatencyMonitoring() ? "Low-latency monitoring on: effects that add delay pause while you record."
+                                                         : "Low-latency monitoring off: all effects stay on while you record.");
+            break;
         case commands::deleteSelection:  deleteSelection(); break;
         case commands::addTrack:         arrange->addTrack(); selection.selectTrack (session->numTracks() - 1); break;
         case commands::togglePlay:       session->togglePlay(); break;
@@ -613,12 +696,33 @@ bool MainComponent::perform (const InvocationInfo& info)
                     selection.selectClip (copy->itemID, index);
             break;
 
-        case commands::nudgeLeft: case commands::nudgeRight:
+        case commands::nudgeLeft: case commands::nudgeRight: case commands::nudgeLeftFine: case commands::nudgeRightFine:
             if (auto* c = selectedClip())
             {
-                auto step = session->gridStepNow();
-                auto start = c->getPosition().getStart();
-                session->moveClip (*c, info.commandID == commands::nudgeLeft ? start - step : start + step, index);
+                auto fine = info.commandID == commands::nudgeLeftFine || info.commandID == commands::nudgeRightFine;
+                auto left = info.commandID == commands::nudgeLeft || info.commandID == commands::nudgeLeftFine;
+                auto step = session->nudgeStep (fine);
+                session->moveClipBy (*c, left ? te::TimeDuration() - step : step);
+            }
+            break;
+
+        case commands::moveBy:
+            if (auto* c = selectedClip())
+            {
+                auto* w = new juce::AlertWindow ("Move recording", "Milliseconds to move (negative = earlier):", juce::MessageBoxIconType::NoIcon);
+                w->addTextEditor ("ms", "0");
+                w->addButton ("Move", 1, juce::KeyPress (juce::KeyPress::returnKey));
+                w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+                juce::Component::SafePointer<MainComponent> safe (this);
+                auto id = c->itemID;
+                w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, id] (int r)
+                {
+                    if (safe == nullptr || safe->session == nullptr || r != 1)
+                        return;
+
+                    if (auto* clip = te::findClipForID (safe->session->edit(), id))
+                        safe->session->moveClipBy (*clip, te::TimeDuration::fromSeconds (w->getTextEditorContents ("ms").getDoubleValue() / 1000.0));
+                }), true);
             }
             break;
 
@@ -715,7 +819,9 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         m.addSeparator();
         for (auto id : { commands::splitAtPlayhead, commands::duplicate, commands::deleteSelection }) add (id);
         m.addSeparator();
-        for (auto id : { commands::nudgeLeft, commands::nudgeRight, commands::addMarker }) add (id);
+        for (auto id : { commands::nudgeLeft, commands::nudgeRight, commands::nudgeLeftFine, commands::nudgeRightFine, commands::moveBy }) add (id);
+        m.addSeparator();
+        add (commands::addMarker);
         return m;
     }
 

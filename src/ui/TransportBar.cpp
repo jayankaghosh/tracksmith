@@ -64,7 +64,7 @@ TransportBar::TransportBar (Session& s) : session (s)
     snapBox.onChange = [this] { session.grid = (GridSize) (snapBox.getSelectedId() - 1); };
 
     addAndMakeVisible (hearYourself);
-    hearYourself.setTooltip ("Hear the armed track's input live while you play or sing. Use headphones to avoid feedback.");
+    hearYourself.setTooltip ("Hear your interface's inputs live while you play or sing, with or without a track. Armed tracks are heard with their effects. Use headphones: on a computer's own speakers only armed tracks are heard, to avoid feedback.");
     hearYourself.setToggleState (session.liveMonitoring(), juce::dontSendNotification);
     hearYourself.onClick = [this]
     {
@@ -327,6 +327,10 @@ void TransportBar::timerCallback()
         }
     }
     clock = formatClock (pos);
+
+    if (session.isRecording())
+        if (auto paused = session.pausedEffectNames(); ! paused.isEmpty())
+            clock = "Low latency: " + juce::String (paused.size()) + " paused";
     tempo = juce::String (bpm, 2);
     timeSig = juce::String (sig.numerator.get()) + "/" + juce::String (sig.denominator.get());
     songName = session.folder().name();
@@ -352,9 +356,13 @@ void TransportBar::timerCallback()
         deviceText = {};
     }
 
-    setTooltip (isLikelyBluetooth (deviceText)
-                    ? deviceText + ". Bluetooth headphones add 150-250 ms of delay that no app can remove. Record and listen through your audio interface instead."
-                    : deviceText);
+    if (session.isRecording() && ! session.pausedEffectNames().isEmpty())
+        setTooltip ("Paused while recording so you hear yourself with no extra delay: "
+                    + session.pausedEffectNames().joinIntoString (", ") + ". They come back when you stop.");
+    else
+        setTooltip (isLikelyBluetooth (deviceText)
+                        ? deviceText + ". Bluetooth headphones add 150-250 ms of delay that no app can remove. Record and listen through your audio interface instead."
+                        : deviceText);
 
     playButton.setIcon (session.isPlaying() ? [] { juce::Path p; p.addRoundedRectangle (4.0f, 3.0f, 3.0f, 10.0f, 1.0f);
                                                    p.addRoundedRectangle (9.0f, 3.0f, 3.0f, 10.0f, 1.0f); return p; }()

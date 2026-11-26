@@ -242,6 +242,29 @@ struct EditingTests : juce::UnitTest
             expectWithinAbsoluteError (s->markers()[0].first.inSeconds(), 4.0, 1e-6);
         }
 
+        beginTest ("recordings move freely by default and nudge by 10 ms or 1 ms");
+        {
+            auto s = newSession();
+            expect (s->grid == GridSize::off, "snap is off by default");
+            expectWithinAbsoluteError (s->snap (at (1.2345)).inSeconds(), 1.2345, 1e-9);
+            expectWithinAbsoluteError (s->nudgeStep (false).inSeconds(), 0.010, 1e-9);
+            expectWithinAbsoluteError (s->nudgeStep (true).inSeconds(), 0.001, 1e-9);
+
+            s->grid = GridSize::beat;
+            expectWithinAbsoluteError (s->nudgeStep (false).inSeconds(), 0.5, 1e-9);
+            expectWithinAbsoluteError (s->nudgeStep (true).inSeconds(), 0.001, 1e-9, "Option always nudges 1 ms");
+        }
+
+        beginTest ("move by an exact number of milliseconds");
+        {
+            auto s = newSession();
+            s->moveClip (first (*s), at (1.0), 0);
+            expect (s->moveClipBy (first (*s), te::TimeDuration::fromSeconds (-0.012)));
+            expectWithinAbsoluteError (start (first (*s)), 0.988, 1e-9);
+            s->undo();
+            expectWithinAbsoluteError (start (first (*s)), 1.0, 1e-9);
+        }
+
         beginTest ("each edit is one undo step");
         {
             auto s = newSession();
