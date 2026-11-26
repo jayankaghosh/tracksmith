@@ -24,6 +24,13 @@ struct EditingTests : juce::UnitTest
         return s;
     }
 
+    static ProjectFolder s_folderForMarkers()
+    {
+        ProjectFolder f;
+        ProjectFolder::create (test::tempDir(), "Markers", f);
+        return f;
+    }
+
     static te::Clip& first (Session& s, int track = 0)   { return *s.track (track)->getClips().getFirst(); }
     static double start (te::Clip& c)                     { return c.getPosition().getStart().inSeconds(); }
     static double length (te::Clip& c)                    { return c.getPosition().getLength().inSeconds(); }
@@ -154,6 +161,50 @@ struct EditingTests : juce::UnitTest
             s->cancelGesture();
             expectEquals (s->track (0)->getClips().size(), 2);
             expectWithinAbsoluteError (start (first (*s)), 0.0, 1e-6);
+        }
+
+        beginTest ("tempo is clamped, undoable and leaves recordings in place");
+        {
+            auto s = newSession();
+            expect (s->setTempo (500.0));
+            expectWithinAbsoluteError (s->edit().tempoSequence.getBpmAt ({}), 300.0, 1e-6);
+            expect (s->setTempo (90.0));
+            expectWithinAbsoluteError (s->edit().tempoSequence.getBpmAt ({}), 90.0, 1e-6);
+            expectWithinAbsoluteError (start (*s->track (0)->getClips()[1]), 4.0, 1e-6);
+            s->undo();
+            expectWithinAbsoluteError (s->edit().tempoSequence.getBpmAt ({}), 300.0, 1e-6);
+        }
+
+        beginTest ("time signature accepts only sensible values");
+        {
+            auto s = newSession();
+            expect (s->setTimeSignature (3, 4));
+            expectEquals (s->edit().tempoSequence.getTimeSigAt (te::TimePosition()).numerator.get(), 3);
+            expect (! s->setTimeSignature (7, 5));
+            expect (! s->setTimeSignature (0, 4));
+            expectEquals (s->edit().tempoSequence.getTimeSigAt (te::TimePosition()).denominator.get(), 4);
+        }
+
+        beginTest ("markers add, rename, delete and persist");
+        {
+            auto folder = s_folderForMarkers();
+            {
+                auto s = Session::open (test::engine(), folder);
+                expect (s->addMarker (at (4.0), "Chorus"));
+                expect (s->addMarker (at (1.0), "Verse"));
+                auto m = s->markers();
+                expectEquals (m.size(), 2);
+                expectEquals (m[0].second, juce::String ("Verse"));
+                expect (s->renameMarker (0, "Intro"));
+                expect (s->deleteMarker (1));
+                expect (! s->deleteMarker (5));
+                s->save();
+            }
+            auto s = Session::open (test::engine(), folder);
+            auto m = s->markers();
+            expectEquals (m.size(), 1);
+            expectEquals (m[0].second, juce::String ("Intro"));
+            expectWithinAbsoluteError (m[0].first.inSeconds(), 1.0, 1e-6);
         }
 
         beginTest ("each edit is one undo step");

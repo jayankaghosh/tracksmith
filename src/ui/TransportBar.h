@@ -18,7 +18,11 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     static constexpr int height = 52;
 
@@ -32,6 +36,14 @@ private:
                recordButton { "Record on armed tracks (R)", icons::record(), IconButton::Style::record },
                settingsButton { "Audio settings", icons::gear() };
     PillToggle hearYourself { "Hear yourself", icons::headphones() };
+    juce::TextButton tapButton { "Tap" };
+    juce::ComboBox snapBox;
+    juce::Array<double> tapTimes;
+    double dragStartBpm = 0.0;
+    bool draggingTempo = false;
+
+    void showTimeSignatureMenu();
+    void editTempoAsText();
 
     juce::Rectangle<int> brandArea, transportGroup, lcdArea, tempoArea, timeSigArea, statusArea, cpuArea;
     juce::String bars, clock, tempo, timeSig, songName, songInfo, deviceText;

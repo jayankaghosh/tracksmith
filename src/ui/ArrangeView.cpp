@@ -74,6 +74,27 @@ public:
             }
         });
 
+        // Markers: a small accent flag with the name
+        auto markers = session.markers();
+
+        for (int i = 0; i < markers.size(); ++i)
+        {
+            auto x = view.timeToX (markers[i].first);
+
+            if (x < -100 || x > getWidth())
+                continue;
+
+            auto label = markers[i].second;
+            auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (10.0f, fonts::Weight::semibold), label) + 12;
+            juce::Rectangle<float> flag ((float) x, 3.0f, (float) w, 14.0f);
+            g.setColour (colours::accent);
+            g.fillRoundedRectangle (flag, 3.0f);
+            g.fillRect ((float) x, 3.0f, 1.5f, (float) getHeight() - 3.0f);
+            g.setColour (juce::Colours::white);
+            g.setFont (fonts::ui (10.0f, fonts::Weight::semibold));
+            g.drawText (label, flag.withTrimmedLeft (5.0f), juce::Justification::centredLeft, false);
+        }
+
         auto px = view.timeToX (session.position());
 
         if (px >= -6 && px <= getWidth() + 6)
@@ -89,10 +110,69 @@ public:
         g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
     }
 
-    void mouseDown (const juce::MouseEvent& e) override  { session.setPosition (view.xToTime (e.x)); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        auto marker = markerAt (e.getPosition());
+
+        if (e.mods.isPopupMenu())
+        {
+            if (marker >= 0)
+            {
+                juce::PopupMenu m;
+                m.addSectionHeader (session.markers()[marker].second);
+                m.addItem ("Rename marker", [this, marker] { renameMarker (marker); });
+                m.addItem ("Delete marker", [this, marker] { session.deleteMarker (marker); repaint(); });
+                m.showMenuAsync ({});
+            }
+            return;
+        }
+
+        session.setPosition (marker >= 0 ? session.markers()[marker].first : view.xToTime (e.x));
+    }
+
     void mouseDrag (const juce::MouseEvent& e) override  { session.setPosition (view.xToTime (juce::jmax (0, e.x))); }
 
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (auto marker = markerAt (e.getPosition()); marker >= 0)
+            renameMarker (marker);
+    }
+
 private:
+    int markerAt (juce::Point<int> p) const
+    {
+        auto markers = session.markers();
+
+        for (int i = markers.size(); --i >= 0;)
+        {
+            auto x = view.timeToX (markers[i].first);
+            auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (10.0f, fonts::Weight::semibold), markers[i].second) + 12;
+
+            if (p.y < 18 && p.x >= x - 2 && p.x <= x + w)
+                return i;
+        }
+
+        return -1;
+    }
+
+    void renameMarker (int index)
+    {
+        auto* w = new juce::AlertWindow ("Rename marker", {}, juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", session.markers()[index].second);
+        w->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+        juce::Component::SafePointer<Ruler> safe (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, index] (int result)
+        {
+            if (safe != nullptr && result == 1)
+            {
+                safe->session.renameMarker (index, w->getTextEditorContents ("name").trim());
+                safe->repaint();
+            }
+        }), true);
+    }
+
     Session& session;
     TimelineView& view;
 };

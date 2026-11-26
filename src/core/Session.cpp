@@ -267,6 +267,95 @@ bool Session::setClipFades (te::Clip& clip, te::TimeDuration fadeIn, te::TimeDur
     return true;
 }
 
+bool Session::setTempo (double bpm)
+{
+    auto* tempo = editPtr->tempoSequence.getTempo (0);
+
+    if (tempo == nullptr || ! beginEdit ("Tempo"))
+        return false;
+
+    // Recorded audio stays where it was played; Tracktion would otherwise move clips with the bars.
+    std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> positions;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+        for (auto* c : t->getClips())
+            positions.emplace_back (c, c->getPosition());
+
+    tempo->setBpm (juce::jlimit (30.0, 300.0, bpm));
+
+    for (auto& [clip, pos] : positions)
+        clip->setPosition (pos);
+
+    return true;
+}
+
+bool Session::setTimeSignature (int numerator, int denominator)
+{
+    auto* sig = editPtr->tempoSequence.getTimeSig (0);
+    auto validDenominator = denominator == 2 || denominator == 4 || denominator == 8 || denominator == 16;
+
+    if (sig == nullptr || numerator < 1 || numerator > 16 || ! validDenominator || ! beginEdit ("Time signature"))
+        return false;
+
+    sig->setStringTimeSig (juce::String (numerator) + "/" + juce::String (denominator));
+    return true;
+}
+
+juce::ReferenceCountedArray<te::MarkerClip> Session::sortedMarkers() const
+{
+    auto list = editPtr->getMarkerManager().getMarkers();
+    std::sort (list.begin(), list.end(), [] (auto* a, auto* b) { return a->getPosition().getStart() < b->getPosition().getStart(); });
+    return list;
+}
+
+bool Session::addMarker (te::TimePosition at, const juce::String& name)
+{
+    if (! beginEdit ("Add marker"))
+        return false;
+
+    editPtr->ensureMarkerTrack();
+    auto& mm = editPtr->getMarkerManager();
+    auto marker = mm.createMarker (mm.getNextUniqueID(), at, te::TimeDuration::fromSeconds (0.5), nullptr);
+
+    if (marker == nullptr)
+        return false;
+
+    marker->setName (name);
+    return true;
+}
+
+bool Session::renameMarker (int index, const juce::String& name)
+{
+    auto list = sortedMarkers();
+
+    if (! juce::isPositiveAndBelow (index, list.size()) || ! beginEdit ("Rename marker"))
+        return false;
+
+    list[index]->setName (name);
+    return true;
+}
+
+bool Session::deleteMarker (int index)
+{
+    auto list = sortedMarkers();
+
+    if (! juce::isPositiveAndBelow (index, list.size()) || ! beginEdit ("Delete marker"))
+        return false;
+
+    list[index]->removeFromParent();
+    return true;
+}
+
+juce::Array<std::pair<te::TimePosition, juce::String>> Session::markers() const
+{
+    juce::Array<std::pair<te::TimePosition, juce::String>> out;
+
+    for (auto* m : sortedMarkers())
+        out.add ({ m->getPosition().getStart(), m->getName() });
+
+    return out;
+}
+
 void Session::undo()             { if (! isRecording()) editPtr->undo(); }
 void Session::redo()             { if (! isRecording()) editPtr->redo(); }
 bool Session::canUndo() const    { return editPtr->getUndoManager().canUndo(); }

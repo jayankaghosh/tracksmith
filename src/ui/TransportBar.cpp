@@ -8,6 +8,30 @@ TransportBar::TransportBar (Session& s) : session (s)
     for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &settingsButton })
         addAndMakeVisible (b);
 
+    addAndMakeVisible (tapButton);
+    tapButton.setTooltip ("Tap in time to set the tempo");
+    tapButton.onClick = [this]
+    {
+        auto now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+
+        if (! tapTimes.isEmpty() && now - tapTimes.getLast() > 2.0)
+            tapTimes.clear();
+
+        tapTimes.add (now);
+
+        while (tapTimes.size() > 5)
+            tapTimes.remove (0);
+
+        if (tapTimes.size() >= 3)
+            session.setTempo (60.0 * (tapTimes.size() - 1) / (tapTimes.getLast() - tapTimes.getFirst()));
+    };
+
+    addAndMakeVisible (snapBox);
+    snapBox.setTooltip ("Snap recordings to the grid while dragging (G toggles, hold Option to drag freely)");
+    for (auto g : { GridSize::off, GridSize::bar, GridSize::beat, GridSize::half, GridSize::quarter, GridSize::eighth })
+        snapBox.addItem ("Snap  " + gridName (g), (int) g + 1);
+    snapBox.onChange = [this] { session.grid = (GridSize) (snapBox.getSelectedId() - 1); };
+
     addAndMakeVisible (hearYourself);
     hearYourself.setTooltip ("Hear the armed track's input live while you play or sing. Use headphones to avoid feedback.");
     hearYourself.setToggleState (session.liveMonitoring(), juce::dontSendNotification);
@@ -47,7 +71,10 @@ void TransportBar::resized()
     lcdArea = r.removeFromLeft (210).withSizeKeepingCentre (210, 34);
     r.removeFromLeft (14);
     tempoArea = r.removeFromLeft (56);
+    tapButton.setBounds (r.removeFromLeft (36).withSizeKeepingCentre (36, 22));
+    r.removeFromLeft (10);
     timeSigArea = r.removeFromLeft (40);
+    snapBox.setBounds (r.removeFromLeft (104).withSizeKeepingCentre (104, 26));
     r.removeFromLeft (8);
     hearYourself.setBounds (r.removeFromLeft (128).withSizeKeepingCentre (128, 28));
 
@@ -139,10 +166,83 @@ void TransportBar::paint (juce::Graphics& g)
     g.drawText ("CPU " + juce::String (juce::roundToInt (cpu * 100.0f)) + "%", cpuArea.withTrimmedLeft (6), juce::Justification::centredLeft);
 }
 
+void TransportBar::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (tempoArea.contains (e.getPosition()) ? juce::MouseCursor::UpDownResizeCursor
+                    : timeSigArea.contains (e.getPosition()) || statusArea.contains (e.getPosition()) ? juce::MouseCursor::PointingHandCursor
+                    : juce::MouseCursor::NormalCursor);
+}
+
+void TransportBar::mouseDown (const juce::MouseEvent& e)
+{
+    if (tempoArea.contains (e.getPosition()) && ! session.isRecording())
+    {
+        dragStartBpm = session.edit().tempoSequence.getBpmAt ({});
+        draggingTempo = true;
+        session.beginGesture ("Tempo");
+    }
+}
+
+void TransportBar::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! draggingTempo)
+        return;
+
+    // Up is faster; Shift for fine steps.
+    auto perPixel = e.mods.isShiftDown() ? 0.05 : 0.5;
+    session.setTempo (std::round ((dragStartBpm - e.getDistanceFromDragStartY() * perPixel) * 100.0) / 100.0);
+}
+
 void TransportBar::mouseUp (const juce::MouseEvent& e)
 {
+    if (draggingTempo)
+    {
+        session.endGesture();
+        draggingTempo = false;
+        return;
+    }
+
     if (statusArea.contains (e.getPosition()) && onSettingsPressed)
         onSettingsPressed();
+    else if (timeSigArea.contains (e.getPosition()))
+        showTimeSignatureMenu();
+}
+
+void TransportBar::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (tempoArea.contains (e.getPosition()))
+        editTempoAsText();
+}
+
+void TransportBar::editTempoAsText()
+{
+    auto* w = new juce::AlertWindow ("Tempo", "Beats per minute (30 to 300):", juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("bpm", juce::String (session.edit().tempoSequence.getBpmAt ({}), 2));
+    w->addButton ("Set", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<TransportBar> safe (this);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+    {
+        if (safe != nullptr && result == 1)
+            if (auto bpm = w->getTextEditorContents ("bpm").getDoubleValue(); bpm > 0.0)
+                safe->session.setTempo (bpm);
+    }), true);
+}
+
+void TransportBar::showTimeSignatureMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Time signature");
+    auto& sig = session.edit().tempoSequence.getTimeSigAt (te::TimePosition());
+
+    for (auto [n, d] : { std::pair { 4, 4 }, { 3, 4 }, { 2, 4 }, { 6, 8 }, { 5, 4 }, { 7, 8 }, { 12, 8 }, { 2, 2 } })
+        m.addItem (juce::PopupMenu::Item (juce::String (n) + "/" + juce::String (d))
+                       .setTicked (sig.numerator.get() == n && sig.denominator.get() == d)
+                       .setEnabled (! session.isRecording())
+                       .setAction ([this, n, d] { session.setTimeSignature (n, d); }));
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (timeSigArea)));
 }
 
 void TransportBar::timerCallback()
@@ -187,6 +287,7 @@ void TransportBar::timerCallback()
                                                    p.addRoundedRectangle (9.0f, 3.0f, 3.0f, 10.0f, 1.0f); return p; }()
                                             : icons::play());
     recordButton.setToggleState (session.isRecording(), juce::dontSendNotification);
+    snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
     repaint();
 }
 }

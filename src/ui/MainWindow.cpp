@@ -499,6 +499,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong && ! recording && selectedClip() != nullptr); break;
         case commands::toggleSnap:
             info.setActive (hasSong); info.setTicked (hasSong && session->grid != GridSize::off); break;
+        case commands::addMarker:
+            info.setActive (hasSong && ! recording); break;
         default:
             info.setActive (false); break; // arrives with later tasks
     }
@@ -555,6 +557,10 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::toggleSnap:
             session->grid = session->grid == GridSize::off ? GridSize::beat : GridSize::off;
             banner.show (session->grid == GridSize::off ? "Snap off: recordings move freely." : "Snap on: recordings snap to the beat.");
+            break;
+
+        case commands::addMarker:
+            session->addMarker (session->position(), "Marker " + juce::String (session->markers().size() + 1));
             break;
 
         case commands::selectPrevTrack:

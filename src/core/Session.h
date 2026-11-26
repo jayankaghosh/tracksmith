@@ -65,6 +65,17 @@ public:
     /** Reverts everything done since beginGesture(). */
     void cancelGesture();
 
+    /** Song tempo, clamped to 30..300 BPM. Recordings keep their time positions. */
+    bool setTempo (double bpm);
+    /** Numerator 1..16, denominator 2, 4, 8 or 16. */
+    bool setTimeSignature (int numerator, int denominator);
+
+    /** Markers, sorted by time. */
+    bool addMarker (te::TimePosition, const juce::String& name);
+    bool renameMarker (int index, const juce::String& name);
+    bool deleteMarker (int index);
+    juce::Array<std::pair<te::TimePosition, juce::String>> markers() const;
+
     void undo();
     void redo();
     bool canUndo() const;
@@ -128,6 +139,7 @@ private:
     bool anyTrackArmed() const;
     bool beginEdit (const juce::String& name);
     int indexOf (const te::Track*) const;
+    juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
     void stopTransport();
 
     /** The playhead and the input-device bookkeeping live in the edit too, but Tracktion changes them on its
