@@ -186,6 +186,12 @@ public:
         to ring out. Returns false (and writes nothing) if the song is empty. */
     bool renderTo (const juce::File& wavFile, double sampleRate, te::TimeDuration tail = {});
 
+    /** Renders a stretch of the song into memory (stereo, 32-bit float). `tracks` limits it to those
+        tracks (for stems; include the return tracks to keep their sends); `masterPlugins` false skips
+        the master chain. Returns false if nothing could be rendered. */
+    bool renderRange (te::TimeRange, double sampleRate, juce::AudioBuffer<float>& out,
+                      const juce::Array<te::Track*>* tracks = nullptr, bool masterPlugins = true);
+
     //==============================================================================
     /** Names of the enabled audio inputs (from the current audio interface). */
     juce::StringArray availableInputs() const;

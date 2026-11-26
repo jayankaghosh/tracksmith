@@ -1052,6 +1052,47 @@ bool Session::renderTo (const juce::File& wavFile, double sampleRate, te::TimeDu
     return te::Renderer::renderToFile ("Render", params) != juce::File();
 }
 
+bool Session::renderRange (te::TimeRange range, double sampleRate, juce::AudioBuffer<float>& out,
+                           const juce::Array<te::Track*>* tracks, bool masterPlugins)
+{
+    if (range.getLength() <= te::TimeDuration() || sampleRate <= 0.0)
+        return false;
+
+    auto temp = juce::File::createTempFile (".wav");
+    te::Renderer::Parameters params (*editPtr);
+    params.destFile = temp;
+    params.audioFormat = editPtr->engine.getAudioFileFormatManager().getWavFormat();
+    params.bitDepth = 32;
+    params.sampleRateForAudio = sampleRate;
+    params.time = range;
+    params.tracksToDo = te::toBitSet (tracks != nullptr ? *tracks : te::getAllTracks (*editPtr));
+    params.usePlugins = true;
+    params.useMasterPlugins = masterPlugins;
+
+    auto rendered = te::Renderer::renderToFile ("Export", params);
+
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (rendered != juce::File() ? formats.createReaderFor (temp) : nullptr);
+    auto ok = reader != nullptr;
+
+    if (ok)
+    {
+        auto wanted = (int) std::lround (range.getLength().inSeconds() * sampleRate);
+        out.setSize (2, wanted);
+        out.clear();
+        auto n = (int) juce::jmin ((juce::int64) wanted, reader->lengthInSamples);
+        reader->read (&out, 0, n, 0, true, reader->numChannels > 1);
+
+        if (reader->numChannels == 1)
+            out.copyFrom (1, 0, out, 0, 0, n);
+    }
+
+    reader.reset();
+    temp.deleteFile();
+    return ok;
+}
+
 //==============================================================================
 juce::String Session::inputLabel (const juce::String& deviceName, int channelIndex)
 {

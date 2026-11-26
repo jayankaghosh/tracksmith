@@ -27,6 +27,7 @@ set(TS_CORE_SOURCES
     src/core/InputTap.cpp
     src/core/DirectMonitor.cpp
     src/core/Loudness.cpp
+    src/core/Exporter.cpp
     src/core/LatencyProbe.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
@@ -78,8 +79,21 @@ if(WIN32)
 endif()
 set_target_properties(ts_ebur128 PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
 
+# MP3 encoder (LAME, LGPL): the encoder library only
+file(GLOB TS_LAME_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libs/lame/libmp3lame/*.c)
+list(FILTER TS_LAME_SOURCES EXCLUDE REGEX "mpglib_interface\\.c$")
+add_library(ts_lame STATIC ${TS_LAME_SOURCES})
+target_include_directories(ts_lame PUBLIC libs/lame/include
+    PRIVATE cmake/lame libs/lame/libmp3lame)
+target_compile_definitions(ts_lame PRIVATE HAVE_CONFIG_H)
+if(NOT MSVC)
+    target_compile_options(ts_lame PRIVATE -w)
+endif()
+set_target_properties(ts_lame PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+
 set(TS_LIBS
     ts_ebur128
+    ts_lame
     tracktion::tracktion_core
     tracktion::tracktion_engine
     tracktion::tracktion_graph
