@@ -19,6 +19,7 @@ public:
     std::function<void (int trackIndex)> onArmWithoutInput;
     std::function<void (int trackIndex)> onMenuRequested;
     std::function<void (int trackIndex, juce::Component& anchor)> onTunerRequested;
+    std::function<void (int trackIndex)> onShowEffects;
 
     /** Opens the name for editing. */
     void startRename() { nameLabel.showEditor(); }
@@ -44,6 +45,7 @@ private:
     IconButton deleteButton { "Delete track", icons::cross() };
     juce::ComboBox inputBox;
     IconButton tunerButton { "Tuner", icons::tuningFork() };
+    juce::TextButton fxBadge;
     LevelMeter meter { LevelMeter::Orientation::horizontal, 1 };
     juce::StringArray listedInputs;
 };

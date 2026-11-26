@@ -2,7 +2,135 @@
 
 namespace ts
 {
-SidePanel::SidePanel() = default;
+//==============================================================================
+/** The effect catalogue grouped by category: click to select, double-click to add, drag onto a track. */
+class SidePanel::EffectList : public juce::Component
+{
+public:
+    explicit EffectList (SidePanel& o) : owner (o) { rebuild ({}); }
+
+    struct Row { bool header; juce::String text, sub, key; };
+
+    void rebuild (const juce::String& filter)
+    {
+        rows.clear();
+
+        auto matches = [&] (const juce::String& s) { return filter.isEmpty() || s.containsIgnoreCase (filter); };
+
+        if (! effects::chains().empty())
+        {
+            bool any = false;
+            for (auto& c : effects::chains())
+                if (matches (c.name) || matches ("chain"))
+                {
+                    if (! any) rows.push_back ({ true, "Chains", {}, {} });
+                    any = true;
+                    rows.push_back ({ false, c.name, juce::String ((int) c.steps.size()) + " effects", "chain:" + c.name });
+                }
+        }
+
+        for (auto& category : effects::categories())
+        {
+            bool any = false;
+
+            for (auto& e : effects::catalogue())
+            {
+                if (e.category != category || ! (matches (e.name) || matches (e.category) || matches (e.description)))
+                    continue;
+
+                if (! any) rows.push_back ({ true, category, {}, {} });
+                any = true;
+                rows.push_back ({ false, e.name, e.description, e.id });
+            }
+        }
+
+        setSize (SidePanel::width, (int) rows.size() * rowHeight + 8);
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            auto r = juce::Rectangle<int> (0, (int) i * rowHeight, getWidth(), rowHeight);
+            auto& row = rows[i];
+
+            if (row.header)
+            {
+                g.setColour (colours::faint);
+                g.setFont (fonts::caps());
+                g.drawText (row.text.toUpperCase(), r.reduced (14, 0).withTrimmedTop (8), juce::Justification::centredLeft);
+                continue;
+            }
+
+            if ((int) i == selected)
+            {
+                g.setColour (colours::raised);
+                g.fillRect (r);
+            }
+
+            g.setColour (colours::text);
+            g.setFont (fonts::ui (12.0f, fonts::Weight::medium));
+            g.drawText (row.text, r.reduced (14, 0).removeFromLeft (r.getWidth() / 2 + 10), juce::Justification::centredLeft, true);
+            g.setColour (colours::faint);
+            g.setFont (fonts::ui (10.5f));
+            g.drawText (row.sub, r.reduced (14, 0).withTrimmedLeft (r.getWidth() / 2 - 4), juce::Justification::centredRight, true);
+        }
+    }
+
+    int rowAt (int y) const { auto i = y / rowHeight; return juce::isPositiveAndBelow (i, (int) rows.size()) && ! rows[(size_t) i].header ? i : -1; }
+
+    void mouseDown (const juce::MouseEvent& e) override { selected = rowAt (e.y); repaint(); }
+
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (auto i = rowAt (e.y); i >= 0 && owner.onAdd)
+            owner.onAdd (rows[(size_t) i].key);
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (selected < 0 || e.getDistanceFromDragStart() < 6)
+            return;
+
+        if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (! container->isDragAndDropActive())
+                container->startDragging ("effect:" + rows[(size_t) selected].key, this);
+    }
+
+    static constexpr int rowHeight = 30;
+    SidePanel& owner;
+    std::vector<Row> rows;
+    int selected = -1;
+};
+
+SidePanel::SidePanel()
+{
+    list = std::make_unique<EffectList> (*this);
+    addAndMakeVisible (search);
+    search.setTextToShowWhenEmpty ("Search effects", colours::faint);
+    search.setFont (fonts::ui (12.0f));
+    search.onTextChange = [this] { list->rebuild (search.getText().trim()); };
+    addAndMakeVisible (viewport);
+    viewport.setViewedComponent (list.get(), false);
+    viewport.setScrollBarsShown (true, false);
+    viewport.setScrollBarThickness (8);
+}
+
+SidePanel::~SidePanel()
+{
+    viewport.setViewedComponent (nullptr, false);
+}
+
+void SidePanel::resized()
+{
+    auto r = getLocalBounds().withTrimmedTop (35);
+    search.setBounds (r.removeFromTop (40).reduced (10, 7));
+    viewport.setBounds (r);
+    list->setSize (r.getWidth() - 8, list->getHeight());
+    search.setVisible (current == 0);
+    viewport.setVisible (current == 0);
+}
 
 juce::Rectangle<int> SidePanel::tabBounds (int index) const
 {
@@ -31,9 +159,12 @@ void SidePanel::paint (juce::Graphics& g)
         }
     }
 
+    if (current == 0)
+        return; // the effects list draws itself
+
     static const char* titles[] = { "Effects library", "Your plugins", "Drum styles", "Song files" };
-    static const char* lines[] = { "Reverb, echo, EQ, compression, amp sims and 60+ ready-made effects arrive with the mixer milestone.",
-                                   "Your VST3 and Audio Unit plugins will be scanned and listed here.",
+    static const char* lines[] = { "",
+                                   "Your VST3 and Audio Unit plugins will be scanned and listed here in the next milestone.",
                                    "Ready-made beats (rock, pop, funk, hip-hop and more) you drag onto a drum track.",
                                    "Audio files in this song. Drag them onto a track." };
 
@@ -66,6 +197,7 @@ void SidePanel::mouseUp (const juce::MouseEvent& e)
         if (tabBounds (i).contains (e.getPosition()))
             current = i;
 
+    resized();
     repaint();
 }
 }

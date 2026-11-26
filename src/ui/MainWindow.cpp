@@ -21,6 +21,20 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     setWantsKeyboardFocus (true);
 
     addAndMakeVisible (sidePanel);
+    sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
+
+    for (auto* tab : { &mixerTab, &effectsTab })
+    {
+        addAndMakeVisible (tab);
+        tab->setClickingTogglesState (true);
+        tab->setRadioGroupId (101);
+        tab->setWantsKeyboardFocus (false);
+        tab->setColour (juce::TextButton::buttonOnColourId, colours::raised2);
+    }
+
+    mixerTab.setToggleState (true, juce::dontSendNotification);
+    mixerTab.onClick = [this] { showBottomTab (false); };
+    effectsTab.onClick = [this] { showBottomTab (true); };
 
     addChildComponent (banner);
 
@@ -62,6 +76,7 @@ MainComponent::~MainComponent()
     if (session != nullptr)
         session->stop();
 
+    rack = nullptr;
     mixer = nullptr;
     arrange = nullptr;
     transport = nullptr;
@@ -126,6 +141,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
         saveSong (true);
     }
 
+    rack = nullptr;
     mixer = nullptr;
     arrange = nullptr;
     transport = nullptr;
@@ -185,6 +201,14 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
     mixer = std::make_unique<MixerPanel> (*session);
     addAndMakeVisible (*mixer);
+
+    rack = std::make_unique<EffectsRack> (*session, selection);
+    rack->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    addChildComponent (*rack);
+    showBottomTab (effectsTab.getToggleState());
+
+    arrange->onEffectDropped = [this] (const juce::String& key, int trackIndex) { addFromLibrary (key, trackIndex); };
+    arrange->onShowEffects = [this] (int trackIndex) { selection.selectTrack (trackIndex); effectsTab.setToggleState (true, juce::sendNotification); };
 
     properties.getUserSettings()->setValue (lastSongKey, folder.root.getFullPathName());
     properties.saveIfNeeded();
@@ -287,6 +311,37 @@ void MainComponent::showAudioSettings()
     o.launchAsync();
 }
 
+void MainComponent::showBottomTab (bool effects)
+{
+    if (mixer != nullptr) mixer->setVisible (! effects);
+    if (rack != nullptr)  rack->setVisible (effects);
+    effectsTab.setToggleState (effects, juce::dontSendNotification);
+    mixerTab.setToggleState (! effects, juce::dontSendNotification);
+}
+
+void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
+{
+    if (session == nullptr)
+        return;
+
+    if (session->isRecording())
+    {
+        banner.show ("Effects can't be added while recording.");
+        return;
+    }
+
+    auto ok = key.startsWith ("chain:") ? session->applyChain (trackIndex, key.fromFirstOccurrenceOf ("chain:", false, false))
+                                        : session->addEffect (trackIndex, key) != nullptr;
+
+    if (ok)
+    {
+        if (trackIndex >= 0)
+            selection.selectTrack (trackIndex);
+
+        showBottomTab (true);
+    }
+}
+
 void MainComponent::showCalibration()
 {
     if (session == nullptr || session->isRecording())
@@ -333,6 +388,13 @@ void MainComponent::record()
 void MainComponent::paint (juce::Graphics& g)
 {
     g.fillAll (colours::base);
+
+    // Tab strip above the bottom panel
+    auto strip = getLocalBounds().removeFromBottom (MixerPanel::height + 30).removeFromTop (30);
+    g.setColour (colours::panel);
+    g.fillRect (strip);
+    g.setColour (colours::line);
+    g.drawHorizontalLine (strip.getY(), 0.0f, (float) getWidth());
 }
 
 void MainComponent::resized()
@@ -344,8 +406,15 @@ void MainComponent::resized()
 
     banner.setBounds (getLocalBounds().withTop (TransportBar::height).withHeight (DeviceBanner::height));
 
-    if (mixer != nullptr)
-        mixer->setBounds (r.removeFromBottom (MixerPanel::height));
+    auto bottom = r.removeFromBottom (MixerPanel::height + 30);
+    auto tabs = bottom.removeFromTop (30);
+    tabs.removeFromLeft (10);
+    mixerTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
+    tabs.removeFromLeft (4);
+    effectsTab.setBounds (tabs.removeFromLeft (76).reduced (0, 4));
+
+    if (mixer != nullptr) mixer->setBounds (bottom);
+    if (rack != nullptr)  rack->setBounds (bottom);
 
     sidePanel.setBounds (r.removeFromRight (SidePanel::width));
 

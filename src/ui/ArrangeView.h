@@ -10,6 +10,7 @@ namespace ts
     left, lane with recordings on the right) and the playhead. */
 class ArrangeView : public juce::Component,
                     public juce::FileDragAndDropTarget,
+                    public juce::DragAndDropTarget,
                     private juce::Timer,
                     private juce::ChangeListener
 {
@@ -23,6 +24,13 @@ public:
     std::function<void (te::Clip*, int trackIndex, te::TimePosition)> onContextMenu;
     std::function<void (int trackIndex, juce::Component& anchor)> onTunerRequested;
     std::function<void (const juce::String& message)> onMessage;
+    /** An effect or chain from the library dropped on a track ("chain:Vocal" or an effect id). */
+    std::function<void (const juce::String& key, int trackIndex)> onEffectDropped;
+    std::function<void (int trackIndex)> onShowEffects;
+
+    // DragAndDropTarget (effects from the library)
+    bool isInterestedInDragSource (const SourceDetails&) override;
+    void itemDropped (const SourceDetails&) override;
 
     /** Imports files onto a track at a time (snapped), end to end; trackIndex past the last track
         makes a new track per file. Returns how many were imported. */

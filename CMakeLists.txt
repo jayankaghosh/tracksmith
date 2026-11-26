@@ -50,6 +50,8 @@ set(TS_UI_SOURCES
     src/ui/SidePanel.cpp
     src/ui/TunerView.cpp
     src/ui/CalibrationDialog.cpp
+    src/ui/EffectPanel.cpp
+    src/ui/EffectsRack.cpp
     src/ui/TransportBar.cpp
     src/ui/TrackHeader.cpp
     src/ui/ArrangeView.cpp

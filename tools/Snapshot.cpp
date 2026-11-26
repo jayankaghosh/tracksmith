@@ -25,7 +25,7 @@ int main (int argc, char** argv)
     juce::PropertiesFile::Options options;
     options.applicationName = "TracksmithSnapshot";
     options.filenameSuffix = "settings";
-    options.folderName = settingsDir.getFullPathName();
+    options.osxLibrarySubFolder = "Application Support";
     properties.setStorageParameters (options);
     properties.getUserSettings()->setValue ("lastSong", juce::File (argv[1]).getFullPathName());
 
@@ -37,6 +37,9 @@ int main (int argc, char** argv)
         auto content = std::make_unique<ts::MainComponent> (*engine, properties);
         content->setSize (width, height);
         content->openStartupSong();
+
+        if (juce::SystemStats::getEnvironmentVariable ("TRACKSMITH_SNAPSHOT_EFFECTS", {}).isNotEmpty())
+            content->showEffectsFor (0);
 
         for (int i = 0; i < 30; ++i)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);

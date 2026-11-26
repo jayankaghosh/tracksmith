@@ -836,6 +836,29 @@ bool Session::applyPreset (te::Plugin& plugin, const juce::String& presetName)
     return false;
 }
 
+bool Session::applyChain (int trackIndex, const juce::String& chainName)
+{
+    for (auto& chain : effects::chains())
+    {
+        if (chain.name != chainName)
+            continue;
+
+        if (chainFor (trackIndex) == nullptr || isRecording())
+            return false;
+
+        beginGesture ("Add " + chainName + " chain");
+
+        for (auto& [effectId, presetName] : chain.steps)
+            if (auto* p = addEffect (trackIndex, effectId))
+                applyPreset (*p, presetName);
+
+        endGesture();
+        return true;
+    }
+
+    return false;
+}
+
 void Session::updateEffectTempo()
 {
     auto bpm = editPtr->tempoSequence.getBpmAt ({});

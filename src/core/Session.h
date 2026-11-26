@@ -160,6 +160,8 @@ public:
     bool moveEffect (te::Plugin&, int newPosition);
     bool setEffectBypassed (te::Plugin&, bool bypassed);
     bool applyPreset (te::Plugin&, const juce::String& presetName);
+    /** Appends a ready-made chain (e.g. "Vocal") as one undo step. */
+    bool applyChain (int trackIndex, const juce::String& chainName);
     /** The user's effects on a track (or the master), in order. */
     juce::Array<te::Plugin*> effectsOn (int trackIndex) const;
 

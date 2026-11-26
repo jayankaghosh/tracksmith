@@ -22,6 +22,12 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
 
     deleteButton.onClick = [this] { if (onDeleteRequested) onDeleteRequested (index); };
     tunerButton.onClick = [this] { if (onTunerRequested) onTunerRequested (index, tunerButton); };
+    addChildComponent (fxBadge);
+    fxBadge.setWantsKeyboardFocus (false);
+    fxBadge.setTooltip ("Show this track's effects");
+    fxBadge.setColour (juce::TextButton::buttonColourId, colours::accent.withAlpha (0.2f));
+    fxBadge.setColour (juce::TextButton::textColourOffId, colours::accent);
+    fxBadge.onClick = [this] { if (onShowEffects) onShowEffects (index); };
 
     armButton.onClick = [this]
     {
@@ -89,6 +95,10 @@ void TrackHeader::refresh()
     armButton.setEnabled (! recording);
     inputBox.setEnabled (! recording);
     tunerButton.setEnabled (current.isNotEmpty());
+
+    auto effectCount = session.effectsOn (index).size();
+    fxBadge.setButtonText ("FX " + juce::String (effectCount));
+    fxBadge.setVisible (effectCount > 0);
     deleteButton.setEnabled (! recording);
 
 
@@ -140,6 +150,8 @@ void TrackHeader::resized()
     r.removeFromTop (8);
     auto mid = r.removeFromTop (22);
     tunerButton.setBounds (mid.removeFromRight (26));
+    mid.removeFromRight (4);
+    fxBadge.setBounds (mid.removeFromRight (40));
     mid.removeFromRight (4);
     inputBox.setBounds (mid);
 

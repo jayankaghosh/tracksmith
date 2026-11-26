@@ -775,6 +775,20 @@ void ArrangeView::addTrack()
     rebuildHeaders();
 }
 
+bool ArrangeView::isInterestedInDragSource (const SourceDetails& d)
+{
+    return d.description.toString().startsWith ("effect:");
+}
+
+void ArrangeView::itemDropped (const SourceDetails& d)
+{
+    auto inLanes = lanes->getLocalPoint (this, d.localPosition);
+    auto trackIndex = inLanes.y / trackHeight;
+
+    if (trackIndex < session.numTracks() && onEffectDropped)
+        onEffectDropped (d.description.toString().fromFirstOccurrenceOf ("effect:", false, false), trackIndex);
+}
+
 bool ArrangeView::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
@@ -908,6 +922,7 @@ void ArrangeView::rebuildHeaders()
         h->onArmWithoutInput = [this] (int index) { if (onArmWithoutInput) onArmWithoutInput (index); };
         h->onMenuRequested = [this] (int index) { if (onContextMenu) onContextMenu (nullptr, index, session.position()); };
         h->onTunerRequested = [this] (int index, juce::Component& anchor) { if (onTunerRequested) onTunerRequested (index, anchor); };
+        h->onShowEffects = [this] (int index) { if (onShowEffects) onShowEffects (index); };
         lanes->addAndMakeVisible (h);
     }
 
