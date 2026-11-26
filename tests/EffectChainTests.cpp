@@ -27,9 +27,70 @@ struct EffectChainTests : juce::UnitTest
         return out;
     }
 
+    static juce::File writeImpulse (const juce::File& dest, double atSeconds, float gain)
+    {
+        juce::AudioBuffer<float> b (1, 96000);
+        b.clear();
+        b.setSample (0, (int) (atSeconds * 48000.0), gain);
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (dest), 48000.0, 1, 24, {}, 0));
+        writer->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        return dest;
+    }
+
     void runTest() override
     {
         auto& engine = test::engine();
+
+        beginTest ("bypass is the effect's own undoable switch, not Tracktion's");
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            auto* comp = s->addEffect (0, "compressor");
+            s->edit().getUndoManager().clearUndoHistory();
+            expect (s->setEffectBypassed (*comp, true));
+            expect (s->isEffectBypassed (*comp));
+            expect (comp->isEnabled(), "Tracktion keeps processing it, so its timing never changes");
+            s->undo();
+            expect (! s->isEffectBypassed (*comp));
+        }
+
+        beginTest ("a bypassed lookahead effect keeps its track in time");
+        {
+            auto s = Session::open (engine, newFolder());
+            for (auto* p : s->effectsOn (-1))
+                s->removeEffect (*p);
+
+            auto impulse = writeImpulse (test::tempDir().getChildFile ("click.wav"), 1.0, 0.25f);
+            s->addTrack ("A");
+            s->addTrack ("B");
+            s->importAudio (0, impulse, {});
+            s->importAudio (1, impulse, {});
+            auto* limiter = s->addEffect (0, "limiter");
+            s->setEffectBypassed (*limiter, true);
+
+            auto out = test::tempDir().getChildFile ("aligned.wav");
+            expect (s->renderTo (out, 48000.0));
+            std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (new juce::FileInputStream (out), true));
+            juce::AudioBuffer<float> b ((int) reader->numChannels, (int) reader->lengthInSamples);
+            reader->read (&b, 0, b.getNumSamples(), 0, true, true);
+
+            int loud = 0;
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                if (std::abs (b.getSample (0, i)) > 0.3f)
+                    ++loud;
+
+            expectEquals (loud, 1, "both clicks land on the same sample");
+        }
+
+        beginTest ("effects are never freed twice when a song closes");
+        for (int round = 0; round < 5; ++round)
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            for (auto id : { "eq", "compressor", "reverb", "pitch", "convolution" })
+                s->addEffect (0, id);
+        }
 
         beginTest ("catalogue lists the core effects, each with a preset");
         {
@@ -60,7 +121,7 @@ struct EffectChainTests : juce::UnitTest
             expect (ids (*s, 0) == juce::StringArray { "compressor", "eq" });
 
             expect (s->setEffectBypassed (*comp, true));
-            expect (! comp->isEnabled());
+            expect (s->isEffectBypassed (*comp));
 
             expect (s->removeEffect (*comp));
             expect (ids (*s, 0) == juce::StringArray { "eq" });
@@ -81,7 +142,7 @@ struct EffectChainTests : juce::UnitTest
             expect (ids (*s, 0) == juce::StringArray { "eq" });
             s->setEffectBypassed (*eq, true);
             s->undo();
-            expect (eq->isEnabled());
+            expect (! s->isEffectBypassed (*eq));
         }
 
         beginTest ("presets set parameter values");
@@ -110,7 +171,7 @@ struct EffectChainTests : juce::UnitTest
             auto s = Session::open (engine, folder);
             expect (ids (*s, 0) == juce::StringArray { "overdrive", "eq" });
             auto* eq = s->effectsOn (0)[1];
-            expect (! eq->isEnabled());
+            expect (s->isEffectBypassed (*eq), "bypass is saved");
             expectWithinAbsoluteError (eq->getAutomatableParameterByID ("lowcut")->getCurrentValue(), 120.0f, 0.5f);
         }
 

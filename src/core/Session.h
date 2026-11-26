@@ -161,6 +161,7 @@ public:
     bool removeEffect (te::Plugin&);
     bool moveEffect (te::Plugin&, int newPosition);
     bool setEffectBypassed (te::Plugin&, bool bypassed);
+    bool isEffectBypassed (te::Plugin&) const;
     bool applyPreset (te::Plugin&, const juce::String& presetName);
     /** Appends a ready-made chain (e.g. "Vocal") as one undo step. */
     bool applyChain (int trackIndex, const juce::String& chainName);

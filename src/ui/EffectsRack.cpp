@@ -50,7 +50,7 @@ void EffectsRack::timerCallback()
     juce::String signature (target());
 
     for (auto* p : session.effectsOn (target()))
-        signature << "|" << p->itemID.toString() << (p->isEnabled() ? "1" : "0")
+        signature << "|" << p->itemID.toString() << (session.isEffectBypassed (*p) ? "0" : "1")
                   << (dynamic_cast<Effect*> (p) != nullptr ? dynamic_cast<Effect*> (p)->presetName() : juce::String());
 
     if (signature != lastSignature)
@@ -68,7 +68,7 @@ void EffectsRack::rebuild()
     juce::String signature (target());
 
     for (auto* p : chain)
-        signature << "|" << p->itemID.toString() << (p->isEnabled() ? "1" : "0")
+        signature << "|" << p->itemID.toString() << (session.isEffectBypassed (*p) ? "0" : "1")
                   << (dynamic_cast<Effect*> (p) != nullptr ? dynamic_cast<Effect*> (p)->presetName() : juce::String());
 
     lastSignature = signature;
@@ -140,16 +140,17 @@ void EffectsRack::paint (juce::Graphics& g)
         auto* fx = dynamic_cast<Effect*> (p);
         auto colour = fx != nullptr ? categoryColour (fx->info().category) : colours::dim;
         auto selected = p == open;
+        auto on = ! session.isEffectBypassed (*p);
 
         g.setColour (selected ? colours::raised2 : colours::raised);
         g.fillRoundedRectangle (r, 6.0f);
         g.setColour (selected ? colours::accent : colours::line);
         g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, selected ? 1.5f : 1.0f);
-        g.setColour (p->isEnabled() ? colour : colours::faint);
+        g.setColour (on ? colour : colours::faint);
         g.fillRoundedRectangle (r.withWidth (3.0f).reduced (0, 6), 1.5f);
 
         auto text = r.toNearestInt().reduced (12, 6).withTrimmedRight (40);
-        g.setColour (p->isEnabled() ? colours::text : colours::faint);
+        g.setColour (on ? colours::text : colours::faint);
         g.setFont (fonts::ui (12.0f, fonts::Weight::semibold));
         g.drawText (p->getName(), text.removeFromTop (18), juce::Justification::centredLeft, true);
         g.setColour (colours::dim);
@@ -159,7 +160,7 @@ void EffectsRack::paint (juce::Graphics& g)
 
         // Power (bypass) and remove buttons drawn on the card
         auto power = r.toNearestInt().removeFromRight (36).removeFromTop (cardHeight / 2).withSizeKeepingCentre (16, 16).toFloat();
-        g.setColour (p->isEnabled() ? colours::accent : colours::faint);
+        g.setColour (on ? colours::accent : colours::faint);
         g.drawEllipse (power.reduced (2.0f), 1.6f);
         g.fillRect (power.getCentreX() - 0.8f, power.getY(), 1.6f, power.getHeight() * 0.5f);
 
@@ -223,7 +224,7 @@ void EffectsRack::mouseDown (const juce::MouseEvent& e)
             return;
 
         if (local.y < cardHeight / 2)
-            session.setEffectBypassed (*p, p->isEnabled());
+            session.setEffectBypassed (*p, ! session.isEffectBypassed (*p));
         else
             session.removeEffect (*p);
 
@@ -235,8 +236,8 @@ void EffectsRack::mouseDown (const juce::MouseEvent& e)
     {
         juce::PopupMenu m;
         m.addSectionHeader (p->getName());
-        m.addItem (p->isEnabled() ? "Bypass" : "Turn on", ! session.isRecording(), false,
-                   [this, p] { session.setEffectBypassed (*p, p->isEnabled()); rebuild(); });
+        m.addItem (! session.isEffectBypassed (*p) ? "Bypass" : "Turn on", ! session.isRecording(), false,
+                   [this, p] { session.setEffectBypassed (*p, ! session.isEffectBypassed (*p)); rebuild(); });
         m.addSeparator();
         m.addItem ("Delete effect", ! session.isRecording(), false, [this, p] { session.removeEffect (*p); rebuild(); });
         m.showMenuAsync ({});

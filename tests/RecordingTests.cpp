@@ -358,19 +358,32 @@ struct RecordingTests : juce::UnitTest
             for (auto* p : s->effectsOn (-1)) if (p->getLatencySeconds() > 0.0) masterLimiter = p;
             expect (masterLimiter != nullptr);
 
+            s->addTrack ("Backing");
+            auto* backingPitch = s->addEffect (1, "pitch");
+
             s->toggleRecord();
             player.process (4800);
             expect (s->isRecording());
-            expect (! trackLimiter->isEnabled() && ! masterLimiter->isEnabled(), "lookahead effects paused");
-            expect (eq->isEnabled(), "effects without delay keep running");
+
+            // Tracktion delays what you hear by the largest delay anywhere in the song, so all of it must go.
+            for (auto* p : te::getAllPlugins (s->edit(), false))
+                expect (p->getLatencySeconds() == 0.0, p->getName() + " still delays monitoring");
+
+            expect (s->pausedEffectNames().contains (backingPitch->getName()), "effects on other tracks are paused too");
+            expect (eq->getLatencySeconds() == 0.0 && ! s->isEffectBypassed (*eq), "effects without delay keep running");
+
+            // Pausing is never part of the song: saving mid-take keeps every effect as the user set it.
+            expect (trackLimiter->isEnabled() && ! s->isEffectBypassed (*trackLimiter) && ! s->isEffectBypassed (*masterLimiter));
 
             s->toggleRecord();
             for (int i = 0; i < 20 && s->isRecording(); ++i)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
 
-            expect (trackLimiter->isEnabled() && masterLimiter->isEnabled(), "restored after recording");
-            expect (! userBypassed->isEnabled(), "an effect the user had bypassed stays bypassed");
+            expect (trackLimiter->getLatencySeconds() > 0.0 && masterLimiter->getLatencySeconds() > 0.0
+                    && backingPitch->getLatencySeconds() > 0.0, "restored after recording");
+            expect (s->pausedEffectNames().isEmpty());
+            expect (s->isEffectBypassed (*userBypassed), "an effect the user had bypassed stays bypassed");
         }
 
         beginTest ("with low-latency monitoring off nothing is touched");
@@ -384,7 +397,7 @@ struct RecordingTests : juce::UnitTest
 
             s->toggleRecord();
             player.process (4800);
-            expect (lim->isEnabled());
+            expect (lim->isEnabled() && lim->getLatencySeconds() > 0.0);
             s->toggleRecord();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         }

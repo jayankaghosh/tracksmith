@@ -21,12 +21,12 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 
 ## Status
 
-Milestones 1 and 2 are in place.
+Milestones 1, 2 and 3 are in place.
 
 **Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
 - Any audio interface; each input channel is its own mono input; one armed track per input.
-- "Hear yourself" switch for live monitoring; 128-sample buffer by default; Bluetooth devices flagged.
+- "Hear yourself" switch for live monitoring, with or without a track: armed tracks are heard through their effects, every other input straight from the interface; 128-sample buffer by default; Bluetooth devices flagged.
 - Metronome (never in exports), count-in, loop recording with takes, punch in/out.
 - Latency calibration (Audio > Measure Latency) with a loopback cable or headphones against a mic, or type a Recording offset in Audio Settings; corrects new takes and can shift older ones.
 - Never lose a take: autosave, crash recovery, and recording stops safely with a reason if the interface, an input or the disk fails.
@@ -35,6 +35,20 @@ Milestones 1 and 2 are in place.
 - Drag recordings left/right or onto other tracks (free by default, Shift for fine moves, snap selector for the grid), trim edges, drag fade handles; Move By... for an exact number of milliseconds.
 - Split, duplicate, nudge, clip gain, fades, takes, all undoable.
 - Tempo (drag, type or tap), time signature, markers, drag-and-drop import, a tuner on every track.
+
+**Mixing and effects**
+- Mixer with a strip per track, Reverb and Delay send buses and their return strips, and the master. New songs get a master limiter.
+- 29 built-in effects with 65 ready-made presets, in six groups:
+  - Space: Reverb, Convolution Reverb (room, hall, plate, spring), Delay, Ping-Pong Delay, Tape Echo
+  - Tone: EQ, Tilt EQ, Filter with sweep, Auto-Wah
+  - Dynamics: Compressor, Limiter, Noise Gate, De-esser, Transient Shaper, Multiband Compressor
+  - Modulation: Chorus, Flanger, Phaser, Tremolo, Vibrato, Rotary Speaker, Stereo Widener
+  - Drive & Amp: Overdrive, Amp + Cab, Tape, Distortion / Fuzz, Bitcrusher
+  - Pitch & Utility: Pitch Shifter, Utility
+- Ready-made chains: Vocal, Acoustic Guitar, Electric Clean, Electric Crunch, Bass DI and Master Bus.
+- The Effects tab shows the selected track's chain (or the master's) as cards: drag to reorder, click the power icon to bypass, drag effects in from the library on the right.
+- Low-latency mode: while recording, effects that would delay what you hear are paused and come back when you stop.
+- Pitch shifting uses Signalsmith Stretch (MIT).
 
 **Shortcuts**
 
@@ -54,10 +68,12 @@ Milestones 1 and 2 are in place.
 
 Playback pauses by itself after the last recording.
 
-Next milestones: mixer and effects (60+ ready-made effects), VST3/AU plugins, drum generator, export, automation and packaging.
+Next milestones: VST3/AU plugins, drum generator, export (with loudness for Instagram and streaming), automation and packaging.
+
+To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`.
 
 To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png`.
 
 ## Licence
 
-GPLv3. See `LICENSE`. Built on JUCE and Tracktion Engine.
+GPLv3. See `LICENSE`. Built on JUCE, Tracktion Engine and Signalsmith Stretch.

@@ -11,6 +11,12 @@ namespace ts
 class DirectMonitor : public juce::AudioIODeviceCallback
 {
 public:
+    /** True for a computer's own speakers: an input straight into them would howl, so it's never sent there. */
+    static bool isBuiltInSpeaker (const juce::String& outputDeviceName)
+    {
+        return outputDeviceName.containsIgnoreCase ("speaker");
+    }
+
     /** Which device input channels to hear (bit n = input n). */
     void setHeardInputs (const juce::BigInteger& inputs);
 

@@ -803,12 +803,24 @@ bool Session::moveEffect (te::Plugin& plugin, int newPosition)
     return true;
 }
 
+bool Session::isEffectBypassed (te::Plugin& plugin) const
+{
+    if (auto* fx = dynamic_cast<Effect*> (&plugin))
+        return fx->isBypassed();
+
+    return ! plugin.isEnabled();
+}
+
 bool Session::setEffectBypassed (te::Plugin& plugin, bool bypassed)
 {
     if (! beginEdit (bypassed ? "Bypass effect" : "Enable effect"))
         return false;
 
-    plugin.setEnabled (! bypassed);
+    if (auto* fx = dynamic_cast<Effect*> (&plugin))
+        fx->setBypassed (bypassed, &editPtr->getUndoManager());
+    else
+        plugin.setEnabled (! bypassed);
+
     return true;
 }
 
@@ -1188,6 +1200,12 @@ juce::BigInteger Session::directlyHeardInputs() const
     if (! liveMonitoringOn)
         return heard;
 
+    // A computer's own mic straight into its own speakers howls; armed tracks can still be heard there.
+    auto& audio = editPtr->engine.getDeviceManager().deviceManager;
+
+    if (audio.getCurrentAudioDevice() != nullptr && DirectMonitor::isBuiltInSpeaker (audio.getAudioDeviceSetup().outputDeviceName))
+        return heard;
+
     // Inputs an armed track listens to are heard through that track (with its effects).
     juce::Array<te::InputDevice*> taken;
 
@@ -1197,7 +1215,7 @@ juce::BigInteger Session::directlyHeardInputs() const
                 taken.addIfNotAlreadyThere (&in->getInputDevice());
 
     for (auto* wave : editPtr->engine.getDeviceManager().getWaveInputDevices())
-        if (! taken.contains (wave))
+        if (wave->isEnabled() && ! taken.contains (wave))
             for (auto& c : wave->getChannels())
                 if (c.indexInDevice >= 0)
                     heard.setBit (c.indexInDevice);
@@ -1376,28 +1394,34 @@ void Session::pauseLatentEffects()
     if (! lowLatencyOn)
         return;
 
-    juce::Array<int> chains { -1 };
+    // Tracktion delays everything, monitoring included, to match the slowest path in the song,
+    // so every effect with lookahead sits out the take, wherever it is. Effects only know their
+    // delay once prepared, so bring the graph up to date first.
+    editPtr->getTransport().ensureContextAllocated (true);
 
-    for (int i = 0; i < numTracks(); ++i)
-        if (isArmed (i))
-            chains.add (i);
+    for (auto* p : te::getAllPlugins (*editPtr, false))
+        if (auto* fx = dynamic_cast<Effect*> (p); fx != nullptr && fx->getLatencySeconds() > 0.0)
+        {
+            fx->setPaused (true);   // not part of the song: no undo step, never saved
+            pausedForRecording.add (p);
+        }
 
-    for (auto index : chains)
-        for (auto* p : effectsOn (index))
-            if (p->isEnabled() && p->getLatencySeconds() > 0.0)
-            {
-                // Not an edit: no undo step, and restored as soon as the take ends.
-                p->state.setProperty (te::IDs::enabled, false, nullptr);
-                pausedForRecording.add (p);
-            }
+    // Rebuild the playback graph now, while stopped, so it knows those delays are gone.
+    if (! pausedForRecording.isEmpty())
+        editPtr->getTransport().ensureContextAllocated (true);
 }
 
 void Session::restorePausedEffects()
 {
+    if (pausedForRecording.isEmpty())
+        return;
+
     for (auto& p : pausedForRecording)
-        p->state.setProperty (te::IDs::enabled, true, nullptr);
+        if (auto* fx = dynamic_cast<Effect*> (p.get()))
+            fx->setPaused (false);
 
     pausedForRecording.clear();
+    editPtr->restartPlayback();
 }
 
 juce::StringArray Session::pausedEffectNames() const

@@ -20,6 +20,14 @@ struct DirectMonitorTests : juce::UnitTest
         const float* inputs[] = { in0.data(), in2.data() };
         float* outputs[] = { out0.data(), out1.data() };
 
+        beginTest ("built-in speakers are recognised (a mic into them would howl)");
+        {
+            expect (DirectMonitor::isBuiltInSpeaker ("MacBook Pro Speakers"));
+            expect (DirectMonitor::isBuiltInSpeaker ("Mac mini Speakers"));
+            expect (! DirectMonitor::isBuiltInSpeaker ("Scarlett 2i2 USB"));
+            expect (! DirectMonitor::isBuiltInSpeaker ("External Headphones"));
+        }
+
         beginTest ("nothing is heard until an input is chosen");
         {
             DirectMonitor m;
