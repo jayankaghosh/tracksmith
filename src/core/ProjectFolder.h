@@ -23,6 +23,15 @@ struct ProjectFolder
     /** Opens an existing project folder (recreating its Audio folder if it went missing). */
     static juce::Result open (const juce::File& root, ProjectFolder& out);
 
+    /** "base", or "base 2", "base 3"... whichever song folder doesn't exist yet in parentDir. */
+    static juce::String firstFreeName (const juce::File& parentDir, const juce::String& base);
+
+    /** Where new songs go: ~/Music/Tracksmith */
+    static juce::File defaultSongsDir()
+    {
+        return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Tracksmith");
+    }
+
     /** Turns any user-typed name into something safe to use as a folder name. */
     static juce::String sanitiseName (const juce::String&);
 };

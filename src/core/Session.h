@@ -24,6 +24,9 @@ public:
     te::AudioTrack* track (int index) const;
     te::AudioTrack* addTrack (const juce::String& name);
 
+    /** Removes the track (its recordings stay in the Audio folder). Out-of-range indexes are ignored. */
+    void deleteTrack (int index);
+
     /** Places an audio file on a track. Files from outside the song are copied into its Audio folder first. */
     te::WaveAudioClip* importAudio (int trackIndex, const juce::File&, te::TimePosition start);
 
@@ -75,10 +78,15 @@ private:
     bool anyTrackArmed() const;
     void stopTransport();
 
-    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override { dirty = true; }
-    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override             { dirty = true; }
-    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override      { dirty = true; }
-    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override              { dirty = true; }
+    /** The playhead and the input-device bookkeeping live in the edit too, but Tracktion changes them on its
+        own (e.g. when an interface is missing), so they don't count as unsaved changes. Input choices are still
+        saved by the next save; the app always saves when a song is closed. */
+    static bool isSongContent (const juce::ValueTree&);
+
+    void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier&) override { dirty = dirty || isSongContent (v); }
+    void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree&) override              { dirty = dirty || isSongContent (p); }
+    void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree&, int) override       { dirty = dirty || isSongContent (p); }
+    void valueTreeChildOrderChanged (juce::ValueTree& p, int, int) override               { dirty = dirty || isSongContent (p); }
 
     ProjectFolder projectFolder;
     std::unique_ptr<te::Edit> editPtr;

@@ -14,6 +14,17 @@ juce::String ProjectFolder::sanitiseName (const juce::String& name)
     return cleaned.isEmpty() ? juce::String ("Untitled") : cleaned;
 }
 
+juce::String ProjectFolder::firstFreeName (const juce::File& parentDir, const juce::String& base)
+{
+    auto clean = sanitiseName (base);
+    auto name = clean;
+
+    for (int n = 2; parentDir.getChildFile (name + folderExtension).exists(); ++n)
+        name = clean + " " + juce::String (n);
+
+    return name;
+}
+
 juce::Result ProjectFolder::create (const juce::File& parentDir, const juce::String& name, ProjectFolder& out)
 {
     auto root = parentDir.getChildFile (sanitiseName (name) + folderExtension);

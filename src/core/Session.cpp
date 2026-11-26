@@ -62,6 +62,15 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     watchedState.addListener (this);
 }
 
+bool Session::isSongContent (const juce::ValueTree& v)
+{
+    for (auto t = v; t.isValid(); t = t.getParent())
+        if (t.hasType (te::IDs::TRANSPORT) || t.hasType (te::IDs::INPUTDEVICES))
+            return false;
+
+    return true;
+}
+
 Session::~Session()
 {
     watchedState.removeListener (this);
@@ -86,6 +95,20 @@ te::AudioTrack* Session::addTrack (const juce::String& name)
         t->setName (name);
 
     return t.get();
+}
+
+void Session::deleteTrack (int index)
+{
+    if (auto* t = track (index))
+    {
+        if (auto* in = inputFeeding (index))
+        {
+            in->setRecordingEnabled (t->itemID, false);
+            [[maybe_unused]] auto r = in->removeTarget (t->itemID, &editPtr->getUndoManager());
+        }
+
+        editPtr->deleteTrack (t);
+    }
 }
 
 te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& source, te::TimePosition start)

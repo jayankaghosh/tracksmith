@@ -40,6 +40,18 @@ struct SessionTests : juce::UnitTest
             expectEquals (s->track (0)->getName(), juce::String ("Guitar"));
         }
 
+        beginTest ("delete track");
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            s->addTrack ("Vocal");
+            s->deleteTrack (0);
+            expectEquals (s->numTracks(), 1);
+            expectEquals (s->track (0)->getName(), juce::String ("Vocal"));
+            s->deleteTrack (5); // out of range is ignored
+            expectEquals (s->numTracks(), 1);
+        }
+
         beginTest ("import copies into Audio");
         {
             auto src = test::writeSineWav (test::tempDir().getChildFile ("sine.wav"), 2.0, 440.0, 48000.0);

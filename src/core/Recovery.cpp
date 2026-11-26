@@ -36,11 +36,14 @@ int recoverOrphanedTakes (Session& session)
         repairWavHeader (f);
 
     auto used = filesUsedByClips (session.edit());
+    auto editFile = session.folder().editFile();
+    auto lastSave = editFile.existsAsFile() ? editFile.getLastModificationTime() : juce::Time();
     int recovered = 0;
 
     for (auto& f : wavs)
     {
-        if (used.contains (f))
+        // Files older than the last save were deliberately left unused (e.g. a deleted clip).
+        if (used.contains (f) || f.getLastModificationTime() < lastSave)
             continue;
 
         auto trackIndex = indexOfTrackNamed (session, "Recovered");

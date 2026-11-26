@@ -32,6 +32,11 @@ set(TS_CORE_SOURCES
 set(TS_UI_SOURCES
     src/ui/AudioSettingsPanel.cpp
     src/ui/DeviceBanner.cpp
+    src/ui/Theme.cpp
+    src/ui/TransportBar.cpp
+    src/ui/TrackHeader.cpp
+    src/ui/ArrangeView.cpp
+    src/ui/MainWindow.cpp
 )
 
 set(TS_DEFINITIONS

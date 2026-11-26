@@ -42,6 +42,17 @@ struct ProjectFolderTests : juce::UnitTest
         expectEquals (ProjectFolder::sanitiseName ("  "), juce::String ("Untitled"));
         expectEquals (ProjectFolder::sanitiseName ("  Riff 1 "), juce::String ("Riff 1"));
 
+        beginTest ("firstFreeName adds a number when taken");
+        {
+            auto tmp = test::tempDir();
+            expectEquals (ProjectFolder::firstFreeName (tmp, "Untitled"), juce::String ("Untitled"));
+            ProjectFolder f;
+            ProjectFolder::create (tmp, "Untitled", f);
+            expectEquals (ProjectFolder::firstFreeName (tmp, "Untitled"), juce::String ("Untitled 2"));
+            ProjectFolder::create (tmp, "Untitled 2", f);
+            expectEquals (ProjectFolder::firstFreeName (tmp, "Untitled"), juce::String ("Untitled 3"));
+        }
+
         beginTest ("open rejects non-project");
         {
             auto tmp = test::tempDir();

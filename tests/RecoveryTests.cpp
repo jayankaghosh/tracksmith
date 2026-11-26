@@ -62,6 +62,17 @@ struct RecoveryTests : juce::UnitTest
             expect (trackNamed (*s, "Recovered") == nullptr);
         }
 
+        beginTest ("unused files older than the last save are left alone");
+        {
+            // e.g. a take whose clip the user deleted before the song was saved
+            auto s = newSession();
+            auto old = test::writeSineWav (s->folder().audioDir().getChildFile ("deleted.wav"), 1.0, 440.0, 48000.0);
+            s->addTrack ("Guitar");
+            s->save();
+            old.setLastModificationTime (s->folder().editFile().getLastModificationTime() - juce::RelativeTime::minutes (5));
+            expectEquals (recoverOrphanedTakes (*s), 0);
+        }
+
         beginTest ("second call adds nothing");
         {
             auto s = newSession();
@@ -83,6 +94,15 @@ struct RecoveryTests : juce::UnitTest
 
             auto reopened = Session::open (test::engine(), s->folder());
             expect (! reopened->hasUnsavedChanges());
+
+            reopened->setPosition (te::TimePosition::fromSeconds (3.0));
+            expect (! reopened->hasUnsavedChanges(), "moving the playhead is not a change to the song");
+
+            // Tracktion adds and drops input-device entries as interfaces come and go.
+            auto inputs = reopened->edit().state.getOrCreateChildWithName (te::IDs::INPUTDEVICES, nullptr);
+            reopened->save();
+            inputs.appendChild (juce::ValueTree (te::IDs::INPUTDEVICE), nullptr);
+            expect (! reopened->hasUnsavedChanges(), "device bookkeeping is not a change to the song");
         }
     }
 };
