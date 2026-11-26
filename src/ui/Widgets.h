@@ -18,6 +18,8 @@ namespace icons
     juce::Path cross();
     juce::Path headphones();
     juce::Path metronome();
+    juce::Path loop();
+    juce::Path punch();
 }
 
 /** A square icon button. Styles: plain, primary (white with the logo's indigo icon), record. */

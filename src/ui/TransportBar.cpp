@@ -5,8 +5,11 @@ namespace ts
 {
 TransportBar::TransportBar (Session& s) : session (s)
 {
-    for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &settingsButton })
+    for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &settingsButton, &loopButton, &punchButton })
         addAndMakeVisible (b);
+
+    loopButton.onClick = [this] { session.setLooping (! session.looping()); };
+    punchButton.onClick = [this] { session.setPunch (! session.punch()); };
 
     addAndMakeVisible (tapButton);
     tapButton.setTooltip ("Tap in time to set the tempo");
@@ -79,20 +82,20 @@ void TransportBar::resized()
 {
     auto r = getLocalBounds().reduced (14, 0);
 
-    brandArea = r.removeFromLeft (196);
+    brandArea = r.removeFromLeft (172);
     r.removeFromLeft (8);
 
-    transportGroup = r.removeFromLeft (4 * 32 + 3 * 2 + 4).withSizeKeepingCentre (4 * 32 + 3 * 2 + 4, 32);
+    transportGroup = r.removeFromLeft (6 * 32 + 5 * 2 + 4).withSizeKeepingCentre (6 * 32 + 5 * 2 + 4, 32);
     auto g = transportGroup.reduced (2);
 
-    for (auto* b : { &toStart, &stopButton, &playButton, &recordButton })
+    for (auto* b : { &toStart, &stopButton, &playButton, &recordButton, &loopButton, &punchButton })
     {
         b->setBounds (g.removeFromLeft (32));
         g.removeFromLeft (2);
     }
 
     r.removeFromLeft (12);
-    lcdArea = r.removeFromLeft (172).withSizeKeepingCentre (172, 34);
+    lcdArea = r.removeFromLeft (164).withSizeKeepingCentre (164, 34);
     r.removeFromLeft (14);
     tempoArea = r.removeFromLeft (56);
     tapButton.setBounds (r.removeFromLeft (36).withSizeKeepingCentre (36, 22));
@@ -355,6 +358,8 @@ void TransportBar::timerCallback()
     recordButton.setToggleState (session.isRecording(), juce::dontSendNotification);
     snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
     metronomeButton.setToggleState (session.metronome(), juce::dontSendNotification);
+    loopButton.setToggleState (session.looping(), juce::dontSendNotification);
+    punchButton.setToggleState (session.punch(), juce::dontSendNotification);
 
     switch (session.countIn())
     {

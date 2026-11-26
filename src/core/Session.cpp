@@ -313,6 +313,79 @@ float Session::metronomeVolume() const               { return editPtr->getClickT
 void Session::setCountIn (te::Edit::CountIn c)       { editPtr->setCountInMode (c); }
 te::Edit::CountIn Session::countIn() const           { return editPtr->getCountInMode(); }
 
+void Session::setLoopRange (te::TimeRange r)   { editPtr->getTransport().setLoopRange (r); }
+te::TimeRange Session::loopRange() const        { return editPtr->getTransport().getLoopRange(); }
+void Session::setLooping (bool on)
+{
+    editPtr->getTransport().looping = on;
+
+    if (on)
+        editPtr->recordingPunchInOut = false;
+}
+bool Session::looping() const                   { return editPtr->getTransport().looping.get(); }
+void Session::setPunch (bool on)
+{
+    editPtr->recordingPunchInOut = on;
+
+    if (on)
+        editPtr->getTransport().looping = false;
+}
+bool Session::punch() const                     { return editPtr->recordingPunchInOut.get(); }
+
+// Tracktion's own take switching needs a Tracktion Project and removes the take otherwise,
+// so takes are switched here by pointing the clip at the take's file. Every take stays on disk
+// and in the clip's take list.
+namespace
+{
+    const juce::Identifier currentTakeId ("tracksmithTake");
+
+    juce::ValueTree takesOf (te::Clip& c)   { return c.state.getChildWithName (te::IDs::TAKES); }
+
+    juce::File takeFile (te::Clip& c, int index)
+    {
+        auto take = takesOf (c).getChild (index);
+        return take.isValid() ? te::SourceFileReference::findFileFromString (c.edit, take[te::IDs::source].toString()) : juce::File();
+    }
+}
+
+int Session::numTakes (te::Clip& c) const
+{
+    if (dynamic_cast<te::WaveAudioClip*> (&c) == nullptr)
+        return 1;
+
+    return juce::jmax (1, takesOf (c).getNumChildren());
+}
+
+int Session::currentTake (te::Clip& c) const
+{
+    if (c.state.hasProperty (currentTakeId))
+        return juce::jlimit (0, numTakes (c) - 1, (int) c.state[currentTakeId]);
+
+    if (auto* wc = dynamic_cast<te::WaveAudioClip*> (&c))
+        for (int i = 0; i < takesOf (c).getNumChildren(); ++i)
+            if (takeFile (c, i) == wc->getOriginalFile())
+                return i;
+
+    return 0;
+}
+
+bool Session::setCurrentTake (te::Clip& c, int index)
+{
+    auto* wc = dynamic_cast<te::WaveAudioClip*> (&c);
+
+    if (wc == nullptr || ! juce::isPositiveAndBelow (index, takesOf (c).getNumChildren()))
+        return false;
+
+    auto file = takeFile (c, index);
+
+    if (! file.existsAsFile() || ! beginEdit ("Choose take"))
+        return false;
+
+    wc->getSourceFileReference().setToFile (file, te::SourceFileReference::PathStyle::alwaysRelative, false);
+    c.state.setProperty (currentTakeId, index, &editPtr->getUndoManager());
+    return true;
+}
+
 juce::ReferenceCountedArray<te::MarkerClip> Session::sortedMarkers() const
 {
     auto list = editPtr->getMarkerManager().getMarkers();
@@ -668,10 +741,21 @@ void Session::toggleRecord()
         return;
     }
 
-    if (! anyTrackArmed())
+    if (recordProblem().isNotEmpty())
         return;
 
     transport.record (false);
+}
+
+juce::String Session::recordProblem() const
+{
+    if (! anyTrackArmed())
+        return "Arm a track first: pick its input, then press its red R button.";
+
+    if (looping() && loopRange().getLength() < te::TimeDuration::fromSeconds (2.0))
+        return "To record in a loop, make the loop at least 2 seconds long.";
+
+    return {};
 }
 
 bool Session::isRecording() const

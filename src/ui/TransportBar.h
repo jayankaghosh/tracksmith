@@ -34,7 +34,9 @@ private:
                stopButton { "Stop", icons::stop() },
                playButton { "Play / pause (Space)", icons::play(), IconButton::Style::primary },
                recordButton { "Record on armed tracks (R)", icons::record(), IconButton::Style::record },
-               settingsButton { "Audio settings", icons::gear() };
+               settingsButton { "Audio settings", icons::gear() },
+               loopButton { "Loop (L). Drag across the ruler to set the loop.", icons::loop() },
+               punchButton { "Punch in/out (P): record only inside the loop region", icons::punch() };
     PillToggle hearYourself { "Hear yourself", icons::headphones() };
     juce::TextButton tapButton { "Tap" };
     IconButton metronomeButton { "Metronome (K). Right-click for volume.", icons::metronome() };

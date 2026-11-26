@@ -74,6 +74,22 @@ public:
             }
         });
 
+        // Loop region band
+        if (auto loop = session.loopRange(); loop.getLength() > te::TimeDuration())
+        {
+            auto x1 = view.timeToX (loop.getStart()), x2 = view.timeToX (loop.getEnd());
+            auto band = juce::Rectangle<float> ((float) x1, (float) getHeight() - 7.0f, (float) (x2 - x1), 5.0f);
+            g.setColour (session.looping() ? colours::accent : colours::line2);
+            g.fillRoundedRectangle (band, 2.5f);
+
+            if (session.punch())
+            {
+                g.setColour (colours::record);
+                g.fillRect ((float) x1, 0.0f, 1.5f, (float) getHeight());
+                g.fillRect ((float) x2 - 1.5f, 0.0f, 1.5f, (float) getHeight());
+            }
+        }
+
         // Markers: a small accent flag with the name
         auto markers = session.markers();
 
@@ -130,7 +146,27 @@ public:
         session.setPosition (marker >= 0 ? session.markers()[marker].first : view.xToTime (e.x));
     }
 
-    void mouseDrag (const juce::MouseEvent& e) override  { session.setPosition (view.xToTime (juce::jmax (0, e.x))); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        // Dragging across the ruler sets the loop region (snapped to the grid unless Option is held).
+        if (e.getDistanceFromDragStartX() == 0 || session.isRecording())
+            return;
+
+        auto snap = [&] (int x) { auto t = view.xToTime (juce::jmax (0, x)); return e.mods.isAltDown() ? t : session.snap (t); };
+        auto a = snap (e.getMouseDownX()), b = snap (e.x);
+
+        if (a != b)
+        {
+            session.setLoopRange ({ juce::jmin (a, b), juce::jmax (a, b) });
+            repaint();
+        }
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (std::abs (e.getDistanceFromDragStartX()) > 3 && ! session.looping() && ! session.punch())
+            session.setLooping (true);
+    }
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
@@ -236,6 +272,18 @@ public:
             g.setFont (fonts::ui (12.0f));
             g.drawText ("Press + or Cmd+T to add one, pick its input, arm it and press R.",
                         lane.withTrimmedTop (lane.getHeight() / 2 - 8).withHeight (20), juce::Justification::centred);
+        }
+
+        if (auto loop = session.loopRange(); (session.looping() || session.punch()) && loop.getLength() > te::TimeDuration())
+        {
+            auto x1 = juce::jmax (lane.getX(), lane.getX() + view.timeToX (loop.getStart()));
+            auto x2 = juce::jmin (lane.getRight(), lane.getX() + view.timeToX (loop.getEnd()));
+
+            if (x2 > x1)
+            {
+                g.setColour ((session.punch() ? colours::record : colours::accent).withAlpha (0.06f));
+                g.fillRect (x1, 0, x2 - x1, getHeight());
+            }
         }
 
         auto px = lane.getX() + view.timeToX (session.position());
@@ -550,7 +598,10 @@ private:
         if (! box.intersects (row))
             return;
 
-        paintClipBox (g, box, colour, clip.getName(), clip.itemID == selection.selectedClip());
+        auto takes = session.numTakes (clip);
+        paintClipBox (g, box, colour, takes > 1 ? clip.getName() + "   " + juce::String (session.currentTake (clip) + 1) + "/" + juce::String (takes) + " takes"
+                                                : clip.getName(),
+                      clip.itemID == selection.selectedClip());
 
         if (auto* thumb = thumbnailFor (clip))
         {

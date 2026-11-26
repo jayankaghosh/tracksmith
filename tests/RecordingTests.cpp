@@ -226,6 +226,96 @@ struct RecordingTests : juce::UnitTest
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
         }
 
+        beginTest ("loop recording keeps every pass");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (1.0) });
+            s->setLooping (true);
+            expect (s->looping());
+            expect (s->recordProblem().isNotEmpty(), "a 1 s loop is too short to record in");
+            s->toggleRecord();
+            expect (! s->isRecording());
+
+            s->setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (2.5) });
+            expect (s->recordProblem().isEmpty());
+            s->toggleRecord();
+            expect (s->isRecording());
+            for (int i = 0; i < 60; ++i)            // 6 s: two full passes and part of a third
+            {
+                auto block = sine (2, 4800, 48000.0);
+                player.process (block);
+            }
+            s->toggleRecord();
+            for (int i = 0; i < 50 && s->isRecording(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+
+            auto clips = s->track (0)->getClips();
+            expect (clips.size() >= 1);
+            int takes = 0;
+            for (auto* c : clips)
+                takes += juce::jmax (1, s->numTakes (*c));
+            logMessage ("clips " + juce::String (clips.size()) + ", takes " + juce::String (takes));
+            expect (takes >= 2, "each loop pass is kept");
+
+            double recordedSeconds = 0.0;
+            for (auto& f : s->folder().audioDir().findChildFiles (juce::File::findFiles, true, "*.wav"))
+                recordedSeconds += test::readInfo (f).seconds;
+            expect (recordedSeconds >= 5.0, "no audio thrown away: " + juce::String (recordedSeconds));
+
+            if (auto* c = clips.getFirst(); c != nullptr && s->numTakes (*c) > 1)
+            {
+                auto before = dynamic_cast<te::WaveAudioClip&> (*c).getOriginalFile();
+                expect (s->setCurrentTake (*c, (s->currentTake (*c) + 1) % s->numTakes (*c)));
+                expect (dynamic_cast<te::WaveAudioClip&> (*c).getOriginalFile() != before, "switching takes changes the audio");
+                auto takesBefore = s->numTakes (*c);
+                for (int i = 0; i < takesBefore; ++i)
+                    s->setCurrentTake (*c, i);
+                expectEquals (s->numTakes (*c), takesBefore, "switching never removes takes");
+                expectEquals (s->currentTake (*c), takesBefore - 1);
+                s->undo();
+                expectEquals (s->currentTake (*c), takesBefore - 2);
+            }
+
+            s->setLooping (false);
+        }
+
+        beginTest ("punch records only inside the range");
+        {
+            auto s = newSession();
+            s->addTrack ("Vocal");
+            s->setTrackInput (0, s->availableInputs()[1]);
+            s->setArmed (0, true);
+            s->setLoopRange ({ te::TimePosition::fromSeconds (1.0), te::TimePosition::fromSeconds (2.0) });
+            s->setLooping (true);
+            s->setPunch (true);
+            expect (s->punch());
+            expect (! s->looping(), "punch and loop recording are either-or");
+
+            s->toggleRecord();
+            for (int i = 0; i < 30; ++i)
+            {
+                auto block = sine (2, 4800, 48000.0);
+                player.process (block);
+            }
+            s->toggleRecord();
+            for (int i = 0; i < 50 && s->isRecording(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+
+            auto clips = s->track (0)->getClips();
+            expectEquals (clips.size(), 1);
+            if (auto* c = clips.getFirst())
+            {
+                expectWithinAbsoluteError (c->getPosition().getStart().inSeconds(), 1.0, 0.02);
+                expectWithinAbsoluteError (c->getPosition().getEnd().inSeconds(), 2.0, 0.02);
+            }
+            s->setPunch (false);
+        }
+
         beginTest ("playback pauses after the last recording ends");
         {
             auto s = newSession();

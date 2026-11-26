@@ -96,6 +96,25 @@ namespace icons
         return p;
     }
 
+    juce::Path loop()
+    {
+        juce::Path p;
+        p.addRoundedRectangle (2.0f, 4.5f, 12.0f, 7.0f, 3.5f);
+        juce::Path stroke;
+        juce::PathStrokeType (1.6f).createStrokedPath (stroke, p);
+        stroke.addTriangle (8.5f, 2.2f, 8.5f, 6.8f, 11.5f, 4.5f);
+        return stroke;
+    }
+
+    juce::Path punch()
+    {
+        juce::Path p;
+        p.addRoundedRectangle (1.5f, 3.0f, 1.6f, 10.0f, 0.8f);
+        p.addRoundedRectangle (12.9f, 3.0f, 1.6f, 10.0f, 0.8f);
+        p.addEllipse (5.0f, 5.0f, 6.0f, 6.0f);
+        return p;
+    }
+
     juce::Path cross()
     {
         juce::Path p;

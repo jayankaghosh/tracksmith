@@ -79,6 +79,20 @@ public:
     void setCountIn (te::Edit::CountIn);
     te::Edit::CountIn countIn() const;
 
+    /** Loop region; with looping on, playback repeats it and recording keeps every pass as a take. */
+    void setLoopRange (te::TimeRange);
+    te::TimeRange loopRange() const;
+    void setLooping (bool);
+    bool looping() const;
+    /** Punch: record only inside the loop range. Turning punch on turns looping off, and vice versa. */
+    void setPunch (bool);
+    bool punch() const;
+
+    /** Takes on a recording (1 when it has none). */
+    int numTakes (te::Clip&) const;
+    int currentTake (te::Clip&) const;
+    bool setCurrentTake (te::Clip&, int index);
+
     /** Markers, sorted by time. */
     bool addMarker (te::TimePosition, const juce::String& name);
     bool renameMarker (int index, const juce::String& name);
@@ -128,7 +142,10 @@ public:
     void setLiveMonitoring (bool on);
     bool liveMonitoring() const { return liveMonitoringOn; }
 
-    /** Starts recording on the armed tracks, or stops and keeps the take. Does nothing if no track is armed. */
+    /** Why recording can't start right now (empty when it can), e.g. no armed track or a loop under 2 s. */
+    juce::String recordProblem() const;
+
+    /** Starts recording on the armed tracks, or stops and keeps the take. Does nothing if recordProblem() isn't empty. */
     void toggleRecord();
     bool isRecording() const;
 

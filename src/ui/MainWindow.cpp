@@ -279,14 +279,9 @@ void MainComponent::record()
         return;
     }
 
-    bool anyArmed = false;
-
-    for (int i = 0; i < session->numTracks(); ++i)
-        anyArmed = anyArmed || session->isArmed (i);
-
-    if (! anyArmed)
+    if (auto problem = session->recordProblem(); problem.isNotEmpty())
     {
-        banner.show ("Arm a track first: pick its input, then press its red R button.");
+        banner.show (problem);
         return;
     }
 
@@ -397,6 +392,19 @@ void MainComponent::showContextMenu (te::Clip* clip, int trackIndex, te::TimePos
             m.addSubMenu ("Gain", gain, editable);
         }
 
+        if (auto takes = session->numTakes (*clip); takes > 1)
+        {
+            juce::PopupMenu takeMenu;
+            auto current = session->currentTake (*clip);
+
+            for (int i = 0; i < takes; ++i)
+                takeMenu.addItem (juce::PopupMenu::Item ("Take " + juce::String (i + 1)).setTicked (i == current).setEnabled (editable)
+                                      .setAction (withClip ([i] (Session& s, te::Clip& c) { s.setCurrentTake (c, i); })));
+
+            m.addSeparator();
+            m.addSubMenu ("Takes (" + juce::String (takes) + ")", takeMenu, editable);
+        }
+
         m.addSeparator();
         m.addCommandItem (&commandManager, commands::deleteSelection, "Delete recording");
     }
@@ -503,6 +511,10 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong && ! recording); break;
         case commands::toggleMetronome:
             info.setActive (hasSong); info.setTicked (hasSong && session->metronome()); break;
+        case commands::toggleLoop:
+            info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->looping()); break;
+        case commands::togglePunch:
+            info.setActive (hasSong && ! recording); info.setTicked (hasSong && session->punch()); break;
         default:
             info.setActive (false); break; // arrives with later tasks
     }
@@ -563,6 +575,16 @@ bool MainComponent::perform (const InvocationInfo& info)
 
         case commands::toggleMetronome:
             session->setMetronome (! session->metronome());
+            break;
+
+        case commands::toggleLoop:
+            if (! session->looping() && session->loopRange().getLength() < te::TimeDuration::fromSeconds (0.1))
+                session->setLoopRange ({ te::TimePosition(), session->edit().tempoSequence.toTime (tracktion::BeatPosition::fromBeats (8.0)) });
+            session->setLooping (! session->looping());
+            break;
+
+        case commands::togglePunch:
+            session->setPunch (! session->punch());
             break;
 
         case commands::addMarker:
