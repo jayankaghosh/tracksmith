@@ -122,6 +122,16 @@ target_link_libraries(Tracksmith PRIVATE TracksmithAssets)
 target_sources(Tracksmith PRIVATE src/Main.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
 ts_configure(Tracksmith)
 
+# Local builds are signed with a stable certificate when there is one, so macOS remembers the
+# microphone permission across rebuilds. Set to empty to keep ad-hoc signing.
+set(TS_SIGN_IDENTITY "Tracksmith Local Signing" CACHE STRING "Code-signing certificate for local builds")
+
+if(APPLE AND TS_SIGN_IDENTITY)
+    add_custom_command(TARGET Tracksmith POST_BUILD
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/sign-local.sh "${TS_SIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:Tracksmith>"
+        VERBATIM)
+endif()
+
 # ---- Tests ----
 juce_add_console_app(TracksmithTests PRODUCT_NAME "TracksmithTests")
 juce_generate_juce_header(TracksmithTests)
