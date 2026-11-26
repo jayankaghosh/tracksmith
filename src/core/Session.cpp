@@ -1053,6 +1053,31 @@ bool Session::renderTo (const juce::File& wavFile, double sampleRate, te::TimeDu
 }
 
 //==============================================================================
+juce::String Session::inputLabel (const juce::String& deviceName, int channelIndex)
+{
+    auto label = "Input " + juce::String (juce::jmax (0, channelIndex) + 1);
+    auto raw = deviceName.trim();
+
+    // Bare numbers and generic "Input n" names say nothing the socket number doesn't.
+    auto generic = raw.isEmpty() || raw.containsOnly ("0123456789")
+                    || (raw.startsWithIgnoreCase ("input ") && raw.substring (6).trim().containsOnly ("0123456789"));
+
+    return generic ? label : label + " (" + raw + ")";
+}
+
+namespace
+{
+    juce::String labelOf (const te::InputDevice& d)
+    {
+        auto* wave = dynamic_cast<const te::WaveInputDevice*> (&d);
+
+        if (wave == nullptr || wave->getChannels().getNumChannels() == 0)
+            return d.getName();
+
+        return Session::inputLabel (d.getName(), wave->getChannels()[0].indexInDevice);
+    }
+}
+
 juce::StringArray Session::availableInputs() const
 {
     juce::StringArray names;
@@ -1060,7 +1085,7 @@ juce::StringArray Session::availableInputs() const
 
     for (int i = 0; i < dm.getNumWaveInDevices(); ++i)
         if (auto* d = dm.getWaveInDevice (i); d != nullptr && d->isEnabled())
-            names.add (d->getName());
+            names.add (labelOf (*d));
 
     return names;
 }
@@ -1071,7 +1096,7 @@ te::InputDeviceInstance* Session::inputNamed (const juce::String& name) const
 
     for (auto* in : editPtr->getAllInputDevices())
         if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice
-             && in->getInputDevice().getName() == name)
+             && labelOf (in->getInputDevice()) == name)
             return in;
 
     return nullptr;
@@ -1100,7 +1125,7 @@ void Session::setTrackInput (int trackIndex, const juce::String& inputName)
 
     if (auto* current = inputFeeding (trackIndex))
     {
-        if (current->getInputDevice().getName() == inputName)
+        if (labelOf (current->getInputDevice()) == inputName)
             return;
 
         current->setRecordingEnabled (t->itemID, false);
@@ -1124,7 +1149,7 @@ void Session::setTrackInput (int trackIndex, const juce::String& inputName)
 juce::String Session::trackInput (int trackIndex) const
 {
     if (auto* in = inputFeeding (trackIndex))
-        return in->getInputDevice().getName();
+        return labelOf (in->getInputDevice());
 
     return {};
 }
@@ -1132,7 +1157,7 @@ juce::String Session::trackInput (int trackIndex) const
 int Session::deviceChannelFor (const juce::String& inputName) const
 {
     for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
-        if (d->getName() == inputName && d->getChannels().getNumChannels() > 0)
+        if (labelOf (*d) == inputName && d->getChannels().getNumChannels() > 0)
             return d->getChannels()[0].indexInDevice;
 
     return -1;
@@ -1374,7 +1399,7 @@ juce::String Session::diagnoseInterruption() const
         bool present = false;
 
         for (auto* d : dm.getWaveInputDevices())
-            present = present || (d->getName() == name && d->isEnabled());
+            present = present || (labelOf (*d) == name && d->isEnabled());
 
         if (! present)
             return "The input \"" + name + "\" for track \"" + track (i)->getName() + "\" is no longer available.";
@@ -1382,7 +1407,7 @@ juce::String Session::diagnoseInterruption() const
 
     for (auto* d : dm.getWaveInputDevices())
         if (! d->isEnabled())
-            return "The input \"" + d->getName() + "\" was turned off.";
+            return "The input \"" + labelOf (*d) + "\" was turned off.";
 
     return "The audio engine stopped unexpectedly.";
 }
@@ -1479,7 +1504,7 @@ void Session::checkRecordingHealth()
         bool present = false;
 
         for (auto* d : dm.getWaveInputDevices())
-            if (d->getName() == name && d->isEnabled())
+            if (labelOf (*d) == name && d->isEnabled())
                 present = true;
 
         if (! present)

@@ -20,6 +20,16 @@ struct SessionTests : juce::UnitTest
     {
         auto& engine = test::engine();
 
+        beginTest ("inputs are named by their socket number, so two never look the same");
+        {
+            // Some interfaces call every channel "Input 1"; others give real names or bare numbers.
+            expectEquals (Session::inputLabel ("Input 1", 0), juce::String ("Input 1"));
+            expectEquals (Session::inputLabel ("Input 1", 1), juce::String ("Input 2"));
+            expectEquals (Session::inputLabel ("2", 1), juce::String ("Input 2"));
+            expectEquals (Session::inputLabel ("Mic/Inst 1", 0), juce::String ("Input 1 (Mic/Inst 1)"));
+            expectEquals (Session::inputLabel ("", 3), juce::String ("Input 4"));
+        }
+
         beginTest ("new session is empty");
         {
             auto s = Session::open (engine, newFolder());

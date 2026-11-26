@@ -190,6 +190,10 @@ public:
     /** Names of the enabled audio inputs (from the current audio interface). */
     juce::StringArray availableInputs() const;
 
+    /** What an input is called in Tracksmith: its socket number on the interface, plus the
+        interface's own name for it when that adds something (some name every channel "Input 1"). */
+    static juce::String inputLabel (const juce::String& deviceName, int channelIndex);
+
     /** Routes an input to a track; an empty name disconnects the track's input. Ignored while recording. */
     void setTrackInput (int trackIndex, const juce::String& inputName);
     juce::String trackInput (int trackIndex) const;
