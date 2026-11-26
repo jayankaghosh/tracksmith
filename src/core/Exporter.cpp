@@ -218,6 +218,11 @@ juce::AudioBuffer<float> normaliseLoudness (juce::AudioBuffer<float> input, doub
         gainDb += miss;   // limiting takes some loudness away; ask for a little more
     }
 
+    // Whatever the passes managed, the ceiling is a promise: trim any last overshoot with plain gain.
+    auto final = measureLoudness (out, sampleRate);
+    if (std::isfinite (final.truePeakDb) && final.truePeakDb > ceilingDbtp)
+        out.applyGain ((float) juce::Decibels::decibelsToGain (ceilingDbtp - final.truePeakDb - 0.05));
+
     return out;
 }
 
@@ -275,9 +280,7 @@ bool writeAudioFile (const juce::AudioBuffer<float>& source, double sampleRate, 
         return false;
     }
 
-    file.deleteFile();
-
-    if (! partial.moveFileTo (file))
+    if (! partial.moveFileTo (file))   // replaces any existing file in one step
     {
         error = "Couldn't save " + file.getFullPathName();
         return false;
@@ -286,15 +289,40 @@ bool writeAudioFile (const juce::AudioBuffer<float>& source, double sampleRate, 
     return true;
 }
 
-ExportResult exportSong (Session& session, const ExportSettings& st, std::function<void (float)> onProgress)
+namespace
 {
-    ExportResult result;
+    /** Track names made unique for stem files: "Guitar", "Guitar 2", ... */
+    juce::StringArray uniqueStemNames (Session& session)
+    {
+        juce::StringArray names, lower;
+
+        for (int i = 0; i < session.numTracks(); ++i)
+        {
+            auto base = safeFileName (session.track (i)->getName());
+            auto name = base;
+
+            for (int n = 2; lower.contains (name.toLowerCase()); ++n)
+                name = base + " " + juce::String (n);
+
+            names.add (name);
+            lower.add (name.toLowerCase());
+        }
+
+        return names;
+    }
+}
+
+bool renderForExport (Session& session, const ExportSettings& st, ExportJob& job, std::function<void (float)> onProgress)
+{
     auto progress = [&] (float p) { if (onProgress) onProgress (p); };
+    job = {};
+    job.settings = st;
+    job.sampleRate = st.sampleRate;
 
     if (session.isRecording())
     {
-        result.error = "Stop recording before exporting.";
-        return result;
+        job.result.error = "Stop recording before exporting.";
+        return false;
     }
 
     if (session.isPlaying())
@@ -302,8 +330,8 @@ ExportResult exportSong (Session& session, const ExportSettings& st, std::functi
 
     if (session.length() <= te::TimeDuration())
     {
-        result.error = "There's nothing to export yet. Record or import something first.";
-        return result;
+        job.result.error = "There's nothing to export yet. Record or import something first.";
+        return false;
     }
 
     te::TimeRange range;
@@ -314,8 +342,8 @@ ExportResult exportSong (Session& session, const ExportSettings& st, std::functi
 
         if (range.getLength() <= te::TimeDuration::fromSeconds (0.01))
         {
-            result.error = "Set a loop region first (drag along the strip under the ruler).";
-            return result;
+            job.result.error = "Set a loop region first (drag along the strip under the ruler).";
+            return false;
         }
     }
     else
@@ -324,81 +352,124 @@ ExportResult exportSong (Session& session, const ExportSettings& st, std::functi
     }
 
     auto rate = st.sampleRate;
-    juce::AudioBuffer<float> mix;
-    progress (0.05f);
+    auto stemCount = st.stems ? session.numTracks() : 0;
+    progress (0.02f);
 
-    if (! session.renderRange (range, rate, mix))
+    if (! session.renderRange (range, rate, job.mix))
     {
-        result.error = "The song couldn't be rendered.";
-        return result;
+        job.result.error = "The song couldn't be rendered.";
+        return false;
     }
-
-    progress (0.4f);
 
     if (st.loopRegionOnly)
     {
         // A short fade so the cut at the end of the loop doesn't click.
-        auto fade = juce::jmin (mix.getNumSamples(), (int) (0.01 * rate));
-        mix.applyGainRamp (mix.getNumSamples() - fade, fade, 1.0f, 0.0f);
+        auto fade = juce::jmin (job.mix.getNumSamples(), (int) (0.01 * rate));
+        job.mix.applyGainRamp (job.mix.getNumSamples() - fade, fade, 1.0f, 0.0f);
     }
     else
     {
         // Keep everything up to the last clip, plus the tail until it falls silent.
         auto songEnd = (int) std::lround (session.length().inSeconds() * rate);
-        trimTo (mix, juce::jmax (songEnd, lastAudibleSample (mix) + 1));
+        trimTo (job.mix, juce::jmax (songEnd, lastAudibleSample (job.mix) + 1));
     }
 
-    if (st.normalise)
-        mix = normaliseLoudness (std::move (mix), rate, st.targetLufs, st.ceilingDbtp);
+    progress (0.5f / (float) (1 + stemCount));
 
-    progress (0.6f);
-    result.loudness = measureLoudness (mix, rate);
-
-    auto ext = ExportSettings::extensionFor (st.format);
-    auto folder = st.destination.getParentDirectory();
-    auto baseName = safeFileName (st.destination.getFileNameWithoutExtension());
-    auto mixFile = folder.getChildFile (baseName + ext);
-
-    if (! writeAudioFile (mix, rate, st, mixFile, result.error))
-        return result;
-
-    result.files.add (mixFile);
-
-    if (st.stems)
+    if (stemCount > 0)
     {
-        auto stemFolder = folder.getChildFile (baseName + " stems");
         juce::Array<te::Track*> returns;
 
         for (int bus = 0; bus < 2; ++bus)
             if (auto* r = session.returnTrack (bus))
                 returns.add (r);
 
-        for (int i = 0; i < session.numTracks(); ++i)
+        auto names = uniqueStemNames (session);
+
+        for (int i = 0; i < stemCount; ++i)
         {
-            auto* t = session.track (i);
             juce::Array<te::Track*> tracks (returns);
-            tracks.add (t);
+            tracks.add (session.track (i));
 
             juce::AudioBuffer<float> stem;
             if (! session.renderRange (range, rate, stem, &tracks, false))
             {
-                result.error = "The track \"" + t->getName() + "\" couldn't be rendered.";
-                return result;
+                job.result.error = "The track \"" + session.track (i)->getName() + "\" couldn't be rendered.";
+                return false;
             }
 
-            trimTo (stem, mix.getNumSamples());   // every stem lines up with the mix
-
-            auto stemFile = stemFolder.getChildFile (safeFileName (t->getName()) + ext);
-            if (! writeAudioFile (stem, rate, st, stemFile, result.error))
-                return result;
-
-            result.files.add (stemFile);
-            progress (0.6f + 0.4f * (float) (i + 1) / (float) session.numTracks());
+            trimTo (stem, job.mix.getNumSamples());   // every stem lines up with the mix
+            job.stems.push_back ({ names[i], std::move (stem) });
+            progress (0.5f * (float) (i + 2) / (float) (1 + stemCount));
         }
+    }
+
+    // The render ran through the live loudness meter too; start its song reading afresh.
+    session.resetLoudness();
+    return true;
+}
+
+void finishExport (ExportJob& job, std::function<void (float)> onProgress)
+{
+    auto progress = [&] (float p) { if (onProgress) onProgress (p); };
+    auto& st = job.settings;
+    auto& result = job.result;
+    auto rate = job.sampleRate;
+    auto ext = ExportSettings::extensionFor (st.format);
+    auto integerFormat = ! (st.format == ExportSettings::Format::wav && st.bitDepth == 32);
+
+    if (st.normalise)
+    {
+        job.mix = normaliseLoudness (std::move (job.mix), rate, st.targetLufs, st.ceilingDbtp);
+    }
+    else if (integerFormat && job.mix.getMagnitude (0, job.mix.getNumSamples()) > 1.0f)
+    {
+        // Only 32-bit float can hold sound above full scale; anything else would clip, so limit just the overs.
+        auto peak = juce::Decibels::gainToDecibels (job.mix.getMagnitude (0, job.mix.getNumSamples()));
+        limit (job.mix, rate, -0.3);
+        auto r = measureLoudness (job.mix, rate);
+        if (std::isfinite (r.truePeakDb) && r.truePeakDb > 0.0)
+            job.mix.applyGain ((float) juce::Decibels::decibelsToGain (-0.05 - r.truePeakDb));
+        result.warning = "The mix went " + juce::String (peak, 1) + " dB over full scale, so its loudest moments were "
+                         "limited to stop it clipping. Turn the master down for a clean master.";
+    }
+
+    progress (0.7f);
+    result.loudness = measureLoudness (job.mix, rate);
+
+    auto folder = st.destination.getParentDirectory();
+    auto baseName = safeFileName (st.destination.getFileNameWithoutExtension());
+    auto mixFile = folder.getChildFile (baseName + ext);
+
+    if (! writeAudioFile (job.mix, rate, st, mixFile, result.error))
+        return;
+
+    result.files.add (mixFile);
+    auto stemFolder = folder.getChildFile (baseName + " stems");
+
+    for (size_t i = 0; i < job.stems.size(); ++i)
+    {
+        auto stemFile = stemFolder.getChildFile (job.stems[i].first + ext);
+
+        if (! writeAudioFile (job.stems[i].second, rate, st, stemFile, result.error))
+            return;
+
+        result.files.add (stemFile);
+        progress (0.75f + 0.25f * (float) (i + 1) / (float) job.stems.size());
     }
 
     progress (1.0f);
     result.ok = true;
-    return result;
+}
+
+ExportResult exportSong (Session& session, const ExportSettings& st, std::function<void (float)> onProgress)
+{
+    ExportJob job;
+
+    if (! renderForExport (session, st, job, onProgress))
+        return job.result;
+
+    finishExport (job, onProgress);
+    return job.result;
 }
 }

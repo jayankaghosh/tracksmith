@@ -60,6 +60,11 @@ struct LoudnessMeterTests : juce::UnitTest
             expectWithinAbsoluteError (l.shortTerm, -20.0, 0.5);
             expectWithinAbsoluteError (l.momentary, -20.0, 0.5);
             expectWithinAbsoluteError (l.integrated, -20.0, 0.5);
+
+            // What you hear: the master fader counts.
+            s->edit().getMasterVolumePlugin()->setVolumeDb (-6.0f);
+            player.process (48000 * 1);
+            expectWithinAbsoluteError (s->loudness().shortTerm, -26.0, 0.7);
             s->stop();
         }
     }

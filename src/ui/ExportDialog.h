@@ -6,7 +6,8 @@
 namespace ts
 {
 /** Export the song: a preset for the usual jobs, or format, quality, rate, range, stems and loudness by hand. */
-class ExportDialog : public juce::Component
+class ExportDialog : public juce::Component,
+                     private juce::Timer
 {
 public:
     explicit ExportDialog (Session&);
@@ -22,6 +23,8 @@ private:
     void startExport();
     void runExport();
     void setStatus (const juce::String&, bool good = false);
+    void showResult (const ExportResult&);
+    void timerCallback() override;
 
     Session& session;
     ExportSettings settings;
@@ -35,5 +38,8 @@ private:
     bool statusGood = false, busy = false;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::File lastExport;
+    double progress = 0.0;
+    std::shared_ptr<std::atomic<float>> sharedProgress = std::make_shared<std::atomic<float>> (0.0f);
+    juce::ProgressBar progressBar { progress };
 };
 }

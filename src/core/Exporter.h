@@ -37,15 +37,35 @@ const std::vector<ExportPreset>& exportPresets();
 /** The first preset, saving to "<song folder>/Exports/<song name>.<ext>". */
 ExportSettings defaultExportSettings (const Session&);
 
+
+
 struct ExportResult
 {
     bool ok = false;
     juce::String error;
+    juce::String warning;            // set when the exporter had to step in (e.g. stop a too-hot mix clipping)
     juce::Array<juce::File> files;   // the mix first, then any stems
     LoudnessResult loudness;         // of the exported mix
 };
 
-/** Renders the song (or loop region) and writes it. Runs on the message thread; refuses while recording
+/** An export in two halves: rendering reads the song, so it runs on the message thread; finishing
+    (normalising, measuring, encoding, writing) touches only these buffers, so it can run on any thread. */
+struct ExportJob
+{
+    ExportSettings settings;
+    double sampleRate = 48000.0;
+    juce::AudioBuffer<float> mix;
+    std::vector<std::pair<juce::String, juce::AudioBuffer<float>>> stems;   // file name, audio
+    ExportResult result;
+};
+
+/** Message thread. Returns false (with job.result.error set) if there's nothing to export or it can't render. */
+bool renderForExport (Session&, const ExportSettings&, ExportJob&, std::function<void (float progress)> onProgress = {});
+
+/** Any thread. Fills job.result. */
+void finishExport (ExportJob&, std::function<void (float progress)> onProgress = {});
+
+/** Both halves in one go, on the message thread. Renders the song (or loop region) and writes it. Runs on the message thread; refuses while recording
     and stops playback first. The metronome is never included. */
 ExportResult exportSong (Session&, const ExportSettings&, std::function<void (float progress)> onProgress = {});
 

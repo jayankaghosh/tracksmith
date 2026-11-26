@@ -53,8 +53,14 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
         return {};
 
     if (isNew)
+    {
         if (auto lim = edit->getPluginCache().createNewPlugin (effects::pluginTypeFor ("limiter"), {}))
             edit->getMasterPluginList().insertPlugin (lim, 0, nullptr);
+
+        // The limiter already keeps peaks under -1 dB; Tracktion's -3 dB master default would only waste headroom.
+        if (auto vol = edit->getMasterVolumePlugin())
+            vol->setVolumeDb (0.0f);
+    }
 
     edit->resetChangedStatus();
 
@@ -918,10 +924,21 @@ void Session::ensureLoudnessMeter()
 
 LiveLoudness Session::loudness()
 {
-    if (auto* m = loudnessMeter())
-        return m->collect();
+    LiveLoudness l;
 
-    return {};
+    if (auto* m = loudnessMeter())
+        l = m->collect();
+
+    // The meter sits before the master fader in Tracktion's graph; add the fader so it reads what you hear.
+    if (auto vol = editPtr->getMasterVolumePlugin())
+    {
+        auto db = (double) vol->getVolumeDb();
+        l.momentary += db;
+        l.shortTerm += db;
+        l.integrated += db;
+    }
+
+    return l;
 }
 
 void Session::resetLoudness()
@@ -1114,6 +1131,7 @@ bool Session::renderRange (te::TimeRange range, double sampleRate, juce::AudioBu
     params.tracksToDo = te::toBitSet (tracks != nullptr ? *tracks : te::getAllTracks (*editPtr));
     params.usePlugins = true;
     params.useMasterPlugins = masterPlugins;
+    params.checkNodesForAudio = false;   // a track with nothing on it renders as silence, not an error
 
     auto rendered = te::Renderer::renderToFile ("Export", params);
 

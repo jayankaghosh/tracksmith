@@ -224,6 +224,12 @@ struct EffectChainTests : juce::UnitTest
             expectEquals (s->track (1)->getName(), juce::String ("Guitar"));
         }
 
+        beginTest ("new songs start with the master fader at 0 dB");
+        {
+            auto s = Session::open (engine, newFolder());
+            expectWithinAbsoluteError (s->edit().getMasterVolumePlugin()->getVolumeDb(), 0.0f, 0.01f);
+        }
+
         beginTest ("new songs get a master limiter; existing songs are left alone");
         {
             auto s = Session::open (engine, newFolder());

@@ -68,6 +68,18 @@ struct ExportTests : juce::UnitTest
             expectEquals (out.getNumSamples(), 48000 * 10, "same length: the limiter's lookahead is compensated");
         }
 
+        beginTest ("the true-peak ceiling holds even when pushed hard with peaks between samples");
+        {
+            // A quarter-rate sine sampled 45 degrees off its crest: sample peaks sit 3 dB under the true peak.
+            juce::AudioBuffer<float> b (2, 48000 * 6);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                    b.setSample (ch, i, 0.2f * (float) std::sin (juce::MathConstants<double>::halfPi * i + juce::MathConstants<double>::pi / 4.0));
+            auto out = normaliseLoudness (b, 48000.0, -6.0, -1.0);
+            auto r = measureLoudness (out, 48000.0);
+            expect (r.truePeakDb <= -1.0, "true peak " + juce::String (r.truePeakDb));
+        }
+
         beginTest ("normalising silence leaves silence");
         {
             juce::AudioBuffer<float> b (2, 48000);
@@ -189,6 +201,45 @@ struct ExportTests : juce::UnitTest
             auto stems = st.destination.getParentDirectory().getChildFile ("My Song stems");
             expect (stems.getChildFile ("Lead- Vocal.wav").existsAsFile());
             expect (stems.getChildFile ("Guitar.wav").existsAsFile());
+        }
+
+        beginTest ("an export without normalising never clips; it says so when it had to step in");
+        {
+            auto s = songWith ({ { "Guitar", 220.0 }, { "Bass", 110.0 } });
+            for (auto* p : s->effectsOn (-1))
+                s->removeEffect (*p);
+            for (int t = 0; t < 2; ++t)
+                s->importAudio (t, test::writeSineWav (test::tempDir().getNonexistentChildFile ("loud", ".wav"), 4.0, 220.0 / (t + 1), 48000.0, 0.95f), {});
+            ExportSettings st;
+            st.normalise = false;
+            st.bitDepth = 24;
+            st.destination = test::tempDir().getChildFile ("hot.wav");
+            auto r = exportSong (*s, st);
+            expect (r.ok, r.error);
+            expect (r.warning.isNotEmpty(), "the user is told the mix was too hot");
+            double rate = 0; int bits = 0;
+            auto b = read (r.files[0], rate, bits);
+            expect (b.getMagnitude (0, b.getNumSamples()) <= 1.0f, juce::String (b.getMagnitude (0, b.getNumSamples())));
+            expect (r.loudness.truePeakDb <= 0.0, juce::String (r.loudness.truePeakDb));
+        }
+
+        beginTest ("stems: same-named tracks don't overwrite each other, and an empty track gives a silent stem");
+        {
+            auto s = songWith ({ { "Guitar", 220.0 }, { "Guitar", 330.0 } });
+            s->addTrack ("Ideas");   // no recordings yet
+            ExportSettings st;
+            st.stems = true;
+            st.destination = test::tempDir().getChildFile ("dupes").getChildFile ("Song.wav");
+            auto r = exportSong (*s, st);
+            expect (r.ok, r.error);
+            expectEquals (r.files.size(), 4);
+            auto stems = st.destination.getParentDirectory().getChildFile ("Song stems");
+            expect (stems.getChildFile ("Guitar.wav").existsAsFile() && stems.getChildFile ("Guitar 2.wav").existsAsFile());
+            double rate = 0; int bits = 0;
+            auto mix = read (r.files[0], rate, bits);
+            auto empty = read (stems.getChildFile ("Ideas.wav"), rate, bits);
+            expectEquals (empty.getNumSamples(), mix.getNumSamples(), "every stem lines up with the mix");
+            expect (empty.getMagnitude (0, empty.getNumSamples()) < 0.001f);
         }
 
         beginTest ("an empty song or a recording session refuses to export");

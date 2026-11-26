@@ -70,6 +70,9 @@ ExportDialog::ExportDialog (Session& s) : session (s), settings (defaultExportSe
     };
 
     exportButton.setColour (juce::TextButton::buttonColourId, colours::accent);
+    addChildComponent (progressBar);
+    progressBar.setColour (juce::ProgressBar::foregroundColourId, colours::accent);
+    progressBar.setColour (juce::ProgressBar::backgroundColourId, colours::well);
     presetBox.setSelectedId (1, juce::sendNotificationSync);
     setSize (520, 420);
 }
@@ -199,37 +202,77 @@ void ExportDialog::runExport()
     busy = true;
     exportButton.setEnabled (false);
     revealButton.setVisible (false);
-    setStatus ("Exporting...");
+    sharedProgress->store (0.0f);
+    progress = 0.0;
+    progressBar.setVisible (true);
+    setStatus ("Rendering...");
+    startTimerHz (20);
 
-    // Rendering holds the message thread; let the status paint first.
+    // Rendering reads the song, so it runs here on the message thread; let the status paint first.
     juce::Component::SafePointer<ExportDialog> safe (this);
     juce::Timer::callAfterDelay (30, [safe]
     {
         if (safe == nullptr)
             return;
 
-        auto result = exportSong (safe->session, safe->settings);
-        safe->busy = false;
-        safe->exportButton.setEnabled (true);
+        auto job = std::make_shared<ExportJob>();
+        auto shared = safe->sharedProgress;
 
-        if (! result.ok)
+        if (! renderForExport (safe->session, safe->settings, *job, [shared] (float p) { shared->store (p); }))
         {
-            safe->setStatus (result.error);
+            safe->showResult (job->result);
             return;
         }
 
-        safe->lastExport = result.files.getFirst();
-        safe->revealButton.setVisible (true);
+        safe->setStatus ("Finishing...");
 
-        auto lufs = result.loudness.integratedLufs;
-        auto peak = result.loudness.truePeakDb;
-        juce::String text ("Saved " + safe->lastExport.getFileName());
-        if (result.files.size() > 1)
-            text << " and " << (result.files.size() - 1) << " stems";
-        text << ".  Loudness " << (std::isfinite (lufs) ? juce::String (lufs, 1) + " LUFS" : juce::String ("silent"))
-             << ", peak " << (std::isfinite (peak) ? juce::String (peak, 1) + " dB" : juce::String ("none")) << ".";
-        safe->setStatus (text, true);
+        // Normalising and encoding touch only the rendered audio, so they run in the background.
+        juce::Thread::launch ([safe, job, shared]
+        {
+            finishExport (*job, [shared] (float p) { shared->store (p); });
+
+            juce::MessageManager::callAsync ([safe, job]
+            {
+                if (safe != nullptr)
+                    safe->showResult (job->result);
+            });
+        });
     });
+}
+
+void ExportDialog::showResult (const ExportResult& result)
+{
+    busy = false;
+    stopTimer();
+    progressBar.setVisible (false);
+    exportButton.setEnabled (true);
+
+    if (! result.ok)
+    {
+        setStatus (result.error);
+        return;
+    }
+
+    lastExport = result.files.getFirst();
+    revealButton.setVisible (true);
+
+    auto lufs = result.loudness.integratedLufs;
+    auto peak = result.loudness.truePeakDb;
+    juce::String text ("Saved " + lastExport.getFileName());
+    if (result.files.size() > 1)
+        text << " and " << (result.files.size() - 1) << " stems";
+    text << ".  Loudness " << (std::isfinite (lufs) ? juce::String (lufs, 1) + " LUFS" : juce::String ("silent"))
+         << ", peak " << (std::isfinite (peak) ? juce::String (peak, 1) + " dB" : juce::String ("none")) << ".";
+
+    if (result.warning.isNotEmpty())
+        text << "\n" << result.warning;
+
+    setStatus (text, result.warning.isEmpty());
+}
+
+void ExportDialog::timerCallback()
+{
+    progress = (double) sharedProgress->load();
 }
 
 void ExportDialog::setStatus (const juce::String& text, bool good)
@@ -309,5 +352,6 @@ void ExportDialog::resized()
     buttons.removeFromRight (8);
     exportButton.setBounds (buttons.removeFromRight (110));
     revealButton.setBounds (buttons.removeFromLeft (130));
+    progressBar.setBounds (getLocalBounds().reduced (20, 16).removeFromBottom (32 + 8 + 36).removeFromTop (36).removeFromBottom (6));
 }
 }
