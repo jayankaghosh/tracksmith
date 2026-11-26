@@ -298,6 +298,25 @@ struct EffectChainTests : juce::UnitTest
             expect (! s->applyChain (-1, "No Such Chain"));
         }
 
+        beginTest ("a full chain refuses more effects cleanly");
+        {
+            auto s = Session::open (engine, newFolder());
+            s->addTrack ("Guitar");
+            int added = 0;
+            for (int i = 0; i < 60; ++i)
+                if (s->addEffect (0, "utility") != nullptr)
+                    ++added;
+            expect (added >= 16, "room for a real chain: " + juce::String (added));
+            expectEquals (s->effectsOn (0).size(), added, "every effect that was reported added is really there");
+
+            int onMaster = 0;
+            for (int i = 0; i < 60; ++i)
+                if (s->addEffect (-1, "utility") != nullptr)
+                    ++onMaster;
+            expect (onMaster >= 8, "room on the master: " + juce::String (onMaster));
+            expectEquals (s->effectsOn (-1).size(), onMaster + 1, "plus the master limiter");
+        }
+
         beginTest ("chain changes are refused while recording");
         {
             te::test_utilities::EnginePlayer player (engine, { .sampleRate = 48000.0, .blockSize = 256,

@@ -25,6 +25,15 @@ struct TracksmithBehaviour : te::EngineBehaviour
 
     bool autoInitialiseDeviceManager() override { return openAudioDevice; }
 
+    /** Room for real chains: Tracktion's defaults allow only 4 plugins on the master. */
+    te::EditLimits getEditLimits() override
+    {
+        te::EditLimits limits;
+        limits.maxPluginsOnTrack = 32;
+        limits.maxNumMasterPlugins = 24;
+        return limits;
+    }
+
     /** Every input channel is its own mono input (a guitar on input 2 records on its own),
         outputs stay in stereo pairs. */
     bool isDescriptionOfWaveDevicesSupported() override { return true; }

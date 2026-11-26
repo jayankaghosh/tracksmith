@@ -735,7 +735,15 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
 {
     auto* list = chainFor (trackIndex);
 
-    if (list == nullptr || effects::find (effectId) == nullptr || ! beginEdit ("Add effect"))
+    if (list == nullptr || effects::find (effectId) == nullptr)
+        return nullptr;
+
+    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
+
+    if (list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack))
+        return nullptr;   // the chain is full
+
+    if (! beginEdit ("Add effect"))
         return nullptr;
 
     auto plugin = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {});
@@ -760,6 +768,10 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
         index = juce::jmin (index, list->indexOf (existing.getLast()) + 1);
 
     list->insertPlugin (plugin, index, nullptr);
+
+    // Tracktion turns plugins away when a chain is full.
+    if (! list->contains (plugin.get()))
+        return nullptr;
 
     if (auto* fx = dynamic_cast<Effect*> (plugin.get()))
         fx->setBpm (editPtr->tempoSequence.getBpmAt ({}));

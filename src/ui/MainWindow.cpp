@@ -342,6 +342,10 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
 
         showBottomTab (true);
     }
+    else if (! key.startsWith ("chain:"))
+    {
+        banner.show ("That chain is full. Remove an effect to make room.");
+    }
 }
 
 void MainComponent::showExport()
