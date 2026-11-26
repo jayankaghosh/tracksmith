@@ -50,8 +50,8 @@ void DrumKitPlugin::initialise (const te::PluginInitialisationInfo& info)
 
 void DrumKitPlugin::reset()
 {
-    for (auto& p : playing)
-        p.voice = -1;
+    // Called on the message thread while the audio thread may still be playing: ask, don't touch.
+    clearVoices = true;
 }
 
 void DrumKitPlugin::setKit (const juce::String& id)
@@ -164,6 +164,10 @@ void DrumKitPlugin::applyToBuffer (const te::PluginRenderContext& fc)
     if (fc.destBuffer == nullptr || fc.bufferNumSamples <= 0)
         return;
 
+    if (clearVoices.exchange (false))
+        for (auto& p : playing)
+            p.voice = -1;
+
     {
         const juce::SpinLock::ScopedTryLockType tl (handoverLock);
 
@@ -173,8 +177,9 @@ void DrumKitPlugin::applyToBuffer (const te::PluginRenderContext& fc)
             active = std::move (pending);
             pending = nullptr;
 
-            for (auto& p : playing)   // sounds from the old kit stop
-                p.voice = -1;
+            for (auto& p : playing)   // sounds from the old kit fade out quickly instead of clicking
+                if (p.voice >= 0 && p.fadeLeft < 0)
+                    p.fadeLeft = fadeSamples;
         }
     }
 

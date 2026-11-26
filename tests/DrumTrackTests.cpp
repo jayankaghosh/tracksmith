@@ -186,6 +186,89 @@ struct DrumTrackTests : juce::UnitTest
             expect (! s->setDrumKit (5, "studio"));
         }
 
+        beginTest ("the next free bar after a pattern whose end is a hair past a bar line");
+        {
+            auto s = newSession();
+            s->setTempo (120.0);
+            s->addDrumTrack();
+            auto* c = s->addDrumClip (0, rimOnOneAndThree(), te::TimePosition(), "Beat");
+            // An end a whisker past bar 2, as tempo round trips produce.
+            c->setEnd (te::TimePosition::fromSeconds (2.0 + 1.0e-9), true);
+            auto at = s->nextFreeBar (0, te::TimePosition::fromSeconds (0.5));
+            expect (at >= c->getPosition().getEnd());
+            expectWithinAbsoluteError (at.inSeconds(), 2.0, 1.0e-6);
+            expectWithinAbsoluteError (s->nextFreeBar (0, te::TimePosition::fromSeconds (5.0)).inSeconds(), 4.0, 1.0e-6);
+        }
+
+        beginTest ("dragging a pattern's end writes its notes once, at the end of the drag, as one undo step");
+        {
+            auto s = newSession();
+            s->setTempo (120.0);
+            s->addDrumTrack();
+            auto* c = s->addDrumClip (0, rimOnOneAndThree(), te::TimePosition(), "Beat");
+            s->beginGesture ("Trim");
+            s->trimClipEnd (*c, te::TimePosition::fromSeconds (3.0));
+            s->trimClipEnd (*c, te::TimePosition::fromSeconds (5.0));
+            s->trimClipEnd (*c, te::TimePosition::fromSeconds (6.0));
+            expectEquals (noteCount (c), 2);   // not rewritten while dragging
+            s->endGesture();
+            expectEquals (noteCount (c), 6);
+            s->undo();
+            expectWithinAbsoluteError (c->getPosition().getEnd().inSeconds(), 2.0, 1.0e-6);
+            expectEquals (noteCount (c), 2);
+        }
+
+        beginTest ("a pattern clip can't be made longer than 64 bars");
+        {
+            auto s = newSession();
+            s->setTempo (120.0);
+            s->addDrumTrack();
+            auto* c = s->addDrumClip (0, rimOnOneAndThree(), te::TimePosition(), "Beat");
+            s->trimClipEnd (*c, te::TimePosition::fromSeconds (600.0));
+            expectWithinAbsoluteError (c->getPosition().getEnd().inSeconds(), 128.0, 1.0e-6);
+        }
+
+        beginTest ("patterns stay on drum tracks and recordings stay off them");
+        {
+            auto s = newSession();
+            s->addDrumTrack();
+            s->addTrack ("Guitar");
+            auto* c = s->addDrumClip (0, rimOnOneAndThree(), te::TimePosition(), "Beat");
+            expect (! s->moveClip (*c, te::TimePosition::fromSeconds (1.0), 1));
+            expect (s->track (0)->getClips().contains (c));
+            auto* rec = s->importAudio (1, test::writeSineWav (test::tempDir().getChildFile ("g.wav"), 1.0, 220.0, 48000.0), {});
+            expect (! s->moveClip (*rec, te::TimePosition(), 0));
+            expect (s->moveClip (*c, te::TimePosition::fromSeconds (4.0), 0));
+        }
+
+        beginTest ("a duplicated pattern keeps the same humanized feel");
+        {
+            auto s = newSession();
+            s->setTempo (120.0);
+            s->addDrumTrack();
+            auto p = rimOnOneAndThree();
+            p.humanize = 1.0f;
+            auto* c = s->addDrumClip (0, p, te::TimePosition(), "Beat");
+            auto* copy = s->duplicateClip (*c);
+            expect (copy != nullptr);
+            s->setDrumPattern (*copy, p);   // rewrites the copy's notes
+            auto& a = dynamic_cast<te::MidiClip*> (c)->getSequence();
+            auto& b = dynamic_cast<te::MidiClip*> (copy)->getSequence();
+            expectEquals (a.getNotes().size(), b.getNotes().size());
+            for (int i = 0; i < a.getNotes().size(); ++i)
+                expectWithinAbsoluteError (a.getNotes()[i]->getStartBeat().inBeats(), b.getNotes()[i]->getStartBeat().inBeats(), 1.0e-9);
+        }
+
+        beginTest ("adding a style with no drum track is one undo step");
+        {
+            auto s = newSession();
+            auto* c = s->addDrumStyleOnNewTrack ("rock", te::TimePosition(), 4);
+            expect (c != nullptr);
+            expect (s->isDrumTrack (0));
+            s->undo();
+            expectEquals (s->numTracks(), 0);
+        }
+
         beginTest ("the closed hat cuts the open hat short");
         {
             auto s = newSession();

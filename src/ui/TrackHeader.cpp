@@ -33,7 +33,7 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
     kitChip.setColour (juce::TextButton::textColourOffId, colours::dim);
     kitChip.setWantsKeyboardFocus (false);
     kitChip.setTooltip ("This drum track's kit");
-    kitChip.onClick = [this] { drumui::showKitMenu (session, index, kitChip, kitChooser); };
+    kitChip.onClick = [this] { drumui::showKitMenu (session, index, kitChip); };
 
     addChildComponent (fxBadge);
     fxBadge.setWantsKeyboardFocus (false);

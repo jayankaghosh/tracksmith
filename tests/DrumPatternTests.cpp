@@ -121,6 +121,8 @@ struct DrumPatternTests : juce::UnitTest
             expect (back.has_value() && *back == p);
             expect (! DrumPattern::fromString ("nonsense").has_value());
             expect (! DrumPattern::fromString ({}).has_value());
+            auto nan = DrumPattern::fromString (p.toString().replace ("drums1 4 4 1 0.4000", "drums1 4 4 1 nan"));
+            expect (! nan.has_value() || (std::isfinite (nan->swing) && nan->swing >= 0.0f && nan->swing <= 1.0f));
         }
 
         beginTest ("changing steps per beat keeps hits in place");

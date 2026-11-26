@@ -52,7 +52,14 @@ public:
     te::Clip* addDrumClip (int trackIndex, const DrumPattern&, te::TimePosition start, const juce::String& name);
     /** Adds a phrase of a style (groove, groove, variation, fill...) fitted to the time signature. */
     te::Clip* addDrumStyle (int trackIndex, const juce::String& styleId, te::TimePosition start, int bars);
+    /** The same, on a new drum track, as one undo step. */
+    te::Clip* addDrumStyleOnNewTrack (const juce::String& styleId, te::TimePosition start, int bars);
+    /** Where a new pattern should go on a track: the bar at or before `near`, moved past any
+        pattern already covering it to the first bar line at or after that pattern's end. */
+    te::TimePosition nextFreeBar (int trackIndex, te::TimePosition near) const;
     std::optional<DrumPattern> drumPattern (const te::Clip&) const;
+    /** Quick check, without reading the pattern. */
+    static bool isDrumClip (const te::Clip&);
     /** Replaces a clip's pattern (undoable); the notes are written again to fill the clip. */
     bool setDrumPattern (te::Clip&, const DrumPattern&);
 
@@ -288,6 +295,7 @@ private:
     bool anyTrackArmed() const;
     bool beginEdit (const juce::String& name);
     void writeDrumNotes (te::Clip&);
+    juce::Array<te::EditItemID> drumsToRewrite;   // pattern clips trimmed during an open gesture
     int indexOf (const te::Track*) const;
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
     juce::Array<te::AudioTrack*> userTracks() const;

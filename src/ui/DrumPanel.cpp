@@ -47,34 +47,7 @@ namespace drumui
 
     te::TimePosition placeForPattern (Session& s, int trackIndex, te::TimePosition near)
     {
-        auto& tempo = s.edit().tempoSequence;
-        auto barAt = [&] (te::TimePosition t)
-        {
-            auto beats = tempo.toBeats (t).inBeats();
-            auto bpb = (double) tempo.getTimeSigAt (t).numerator.get();
-            return tempo.toTime (te::BeatPosition::fromBeats (std::floor (beats / bpb + 1.0e-6) * bpb));
-        };
-
-        auto start = barAt (near);
-        auto* t = s.track (trackIndex);
-
-        // Past any pattern that already covers this point, to the first bar line at or after its end.
-        for (bool moved = true; moved && t != nullptr;)
-        {
-            moved = false;
-
-            for (auto* c : t->getClips())
-                if (c->getPosition().time.contains (start))
-                {
-                    auto end = c->getPosition().getEnd();
-                    auto beats = tempo.toBeats (end).inBeats();
-                    auto bpb = (double) tempo.getTimeSigAt (end).numerator.get();
-                    start = tempo.toTime (te::BeatPosition::fromBeats (std::ceil (beats / bpb - 1.0e-6) * bpb));
-                    moved = true;
-                }
-        }
-
-        return start;
+        return s.nextFreeBar (trackIndex, near);
     }
 
     te::Clip* addStyle (Session& s, Selection& sel, const juce::String& styleId, int trackIndex, te::TimePosition near, juce::String& problem)
@@ -86,15 +59,26 @@ namespace drumui
         }
 
         if (trackIndex < 0 || ! s.isDrumTrack (trackIndex))
-            trackIndex = targetDrumTrack (s, sel, true);
+            trackIndex = targetDrumTrack (s, sel, false);
+
+        te::Clip* clip = nullptr;
 
         if (trackIndex < 0)
         {
-            problem = "Couldn't add a drum track.";
-            return nullptr;
+            // No drum track yet: make one and fill it in a single undo step.
+            clip = s.addDrumStyleOnNewTrack (styleId, s.nextFreeBar (-1, near), 4);
+            trackIndex = s.numTracks() - 1;
+
+            if (auto* t = s.track (trackIndex); clip != nullptr && t != nullptr)
+                t->setColour (colours::trackColour (3));
+        }
+        else
+        {
+            clip = s.addDrumStyle (trackIndex, styleId, placeForPattern (s, trackIndex, near), 4);
         }
 
-        auto* clip = s.addDrumStyle (trackIndex, styleId, placeForPattern (s, trackIndex, near), 4);
+        if (clip == nullptr)
+            problem = "Couldn't add the drums.";
 
         if (clip != nullptr)
             sel.selectClip (clip->itemID, trackIndex);
@@ -102,34 +86,43 @@ namespace drumui
         return clip;
     }
 
-    void showKitMenu (Session& s, int trackIndex, juce::Component& anchor, std::unique_ptr<juce::FileChooser>& chooser)
+    void showKitMenu (Session& s, int trackIndex, juce::Component& anchor)
     {
         auto* kit = s.drumKit (trackIndex);
 
         if (kit == nullptr)
             return;
 
+        // The anchor (a track header, the step editor or the library) is destroyed before the
+        // session, so while it exists the session does too; the kit is found again by its track.
+        juce::Component::SafePointer<juce::Component> safe (&anchor);
+        auto kitId = kit->getKit();
+        auto apply = [safe, &s, trackIndex] (const juce::String& id)
+        {
+            if (safe != nullptr)
+                s.setDrumKit (trackIndex, id);
+        };
+
         juce::PopupMenu m;
         m.addSectionHeader ("Drum kit");
 
         for (auto& [id, name] : builtInKits())
-            m.addItem (juce::PopupMenu::Item (name).setTicked (kit->getKit() == id)
-                           .setAction ([&s, trackIndex, id = id] { s.setDrumKit (trackIndex, id); }));
+            m.addItem (juce::PopupMenu::Item (name).setTicked (kitId == id).setAction ([apply, id = id] { apply (id); }));
 
-        if (kit->getKit().startsWith ("folder:"))
-            m.addItem (juce::PopupMenu::Item (kitDisplayName (kit->getKit())).setTicked (true));
+        if (kitId.startsWith ("folder:"))
+            m.addItem (juce::PopupMenu::Item (kitDisplayName (kitId)).setTicked (true));
 
         m.addSeparator();
-        juce::Component::SafePointer<juce::Component> safeAnchor (&anchor);
-        m.addItem ("Load a folder of sounds...", [&s, trackIndex, &chooser]
+        m.addItem ("Load a folder of sounds...", [apply]
         {
+            static std::unique_ptr<juce::FileChooser> chooser;
             chooser = std::make_unique<juce::FileChooser> ("Choose a folder of drum sounds (kick, snare, hat... in the file names)",
                                                            juce::File::getSpecialLocation (juce::File::userMusicDirectory));
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-                                  [&s, trackIndex] (const juce::FileChooser& fc)
+                                  [apply] (const juce::FileChooser& fc)
             {
                 if (auto dir = fc.getResult(); dir.isDirectory())
-                    s.setDrumKit (trackIndex, "folder:" + dir.getFullPathName());
+                    apply ("folder:" + dir.getFullPathName());
             });
         });
 
@@ -249,7 +242,7 @@ DrumLibrary::DrumLibrary (Session& s, Selection& sel) : session (s), selection (
     kitButton.onClick = [this]
     {
         auto t = drumui::targetDrumTrack (session, selection, false);
-        if (t >= 0) drumui::showKitMenu (session, t, kitButton, chooser);
+        if (t >= 0) drumui::showKitMenu (session, t, kitButton);
     };
 
     startTimerHz (5);
@@ -325,8 +318,10 @@ public:
 
         auto cw = cellWidth(), rh = rowHeight();
         auto& p = *pattern;
+        auto clip = g.getClipBounds();
+        auto first = juce::jmax (0, clip.getX() / cw), last = juce::jmin (p.numSteps() - 1, clip.getRight() / cw);
 
-        for (int s = 0; s < p.numSteps(); ++s)
+        for (int s = first; s <= last; ++s)
         {
             auto beat = s / p.stepsPerBeat;
             auto x = s * cw;
@@ -416,6 +411,7 @@ public:
 
         paintValue = current > 0 ? 0 : 100;
         paintRow = v;
+        owner.lockedClip = owner.editedClip() != nullptr ? owner.editedClip()->itemID : te::EditItemID();
         owner.session.beginGesture (paintValue > 0 ? "Add drum hits" : "Remove drum hits");
         painting = true;
         setCell (v, s, paintValue, false);
@@ -439,6 +435,7 @@ public:
             owner.session.endGesture();
 
         painting = false;
+        owner.lockedClip = {};
     }
 
     void setCell (int v, int s, int vel, bool ownStep)
@@ -534,7 +531,7 @@ StepEditor::StepEditor (Session& s, Selection& sel) : session (s), selection (se
     kitButton.onClick = [this]
     {
         if (auto* c = editedClip())
-            drumui::showKitMenu (session, session.trackIndexOf (*c), kitButton, chooser);
+            drumui::showKitMenu (session, session.trackIndexOf (*c), kitButton);
     };
 
     addChildComponent (emptyButton);
@@ -553,6 +550,10 @@ StepEditor::~StepEditor()
 
 te::Clip* StepEditor::editedClip() const
 {
+    // While a stroke is being painted it stays on the clip it started on.
+    if (lockedClip != te::EditItemID())
+        return findClip (session, lockedClip);
+
     if (selection.hasClip())
         if (auto* c = findClip (session, selection.selectedClip()); c != nullptr && session.drumPattern (*c))
             return c;
@@ -596,6 +597,9 @@ void StepEditor::refreshControls()
     {
         steps16.setToggleState (p->stepsPerBeat == 4, juce::dontSendNotification);
         steps32.setToggleState (p->stepsPerBeat == 8, juce::dontSendNotification);
+        if (barsBox.indexOfItemId (p->bars) < 0)
+            barsBox.addItem (juce::String (p->bars) + " bars", p->bars);
+
         barsBox.setSelectedId (p->bars, juce::dontSendNotification);
 
         if (! swing.isMouseButtonDown())    swing.setValue (p->swing * 100.0, juce::dontSendNotification);
@@ -620,6 +624,9 @@ void StepEditor::refreshControls()
 
 void StepEditor::timerCallback()
 {
+    if (! isShowing() || grid->painting)
+        return;
+
     auto* c = editedClip();
     auto p = c != nullptr ? session.drumPattern (*c) : std::nullopt;
     auto state = p.has_value() ? p->toString() : juce::String();
@@ -629,7 +636,7 @@ void StepEditor::timerCallback()
     if (id != shownClip && c != nullptr && selection.selectedClip() == id && onDrumClipChosen)
         onDrumClipChosen();
 
-    if (id != shownClip || (state != shownState && ! grid->painting))
+    if (id != shownClip || state != shownState)
         refreshControls();
 
     // Light up the step that is playing.
@@ -643,8 +650,10 @@ void StepEditor::timerCallback()
 
     if (playing != grid->playingStep)
     {
+        auto column = [this] (int step) { return juce::Rectangle<int> (step * grid->cellWidth(), 0, grid->cellWidth(), grid->getHeight()); };
+        if (grid->playingStep >= 0) grid->repaint (column (grid->playingStep));
         grid->playingStep = playing;
-        grid->repaint();
+        if (playing >= 0) grid->repaint (column (playing));
     }
 }
 

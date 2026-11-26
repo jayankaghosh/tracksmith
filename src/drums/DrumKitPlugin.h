@@ -69,6 +69,7 @@ private:
 
     static constexpr int maxPlaying = 32, fadeSamples = 96;
     std::array<Playing, maxPlaying> playing;
+    std::atomic<bool> clearVoices { false };   // set by reset() on the message thread
     juce::AbstractFifo auditionFifo { 32 };
     std::array<std::pair<int, int>, 32> auditions;
 };

@@ -11,7 +11,7 @@ namespace
     /** A repeatable value in -1..1 from a few integers. */
     double hashUnit (int a, int b, int c, int d)
     {
-        auto h = (juce::uint32) (a * 73856093) ^ (juce::uint32) (b * 19349663) ^ (juce::uint32) (c * 83492791) ^ (juce::uint32) (d * 2654435761u);
+        auto h = (juce::uint32) a * 73856093u ^ (juce::uint32) b * 19349663u ^ (juce::uint32) c * 83492791u ^ (juce::uint32) d * 2654435761u;
         h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
         return (double) (h & 0xffffff) / (double) 0x7fffff - 1.0;
     }
@@ -169,9 +169,10 @@ std::optional<DrumPattern> DrumPattern::fromString (const juce::String& text)
         return std::nullopt;
 
     DrumPattern p (head[1].getIntValue(), head[2].getIntValue(), head[3].getIntValue());
-    p.swing = juce::jlimit (0.0f, 1.0f, head[4].getFloatValue());
+    auto unit = [] (float v) { return std::isfinite (v) ? juce::jlimit (0.0f, 1.0f, v) : 0.0f; };
+    p.swing = unit (head[4].getFloatValue());
     p.swingEighths = head[5].getIntValue() != 0;
-    p.humanize = juce::jlimit (0.0f, 1.0f, head[6].getFloatValue());
+    p.humanize = unit (head[6].getFloatValue());
 
     for (int v = 0; v < numDrumVoices; ++v)
     {

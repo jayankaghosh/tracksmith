@@ -287,7 +287,7 @@ public:
                 {
                     if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
                         paintClip (g, *wc, t->getColour(), row.withTrimmedTop (5).withTrimmedBottom (6));
-                    else if (session.drumPattern (*c).has_value())
+                    else if (Session::isDrumClip (*c))
                         paintDrumClip (g, *c, t->getColour(), row.withTrimmedTop (5).withTrimmedBottom (6));
                 }
 

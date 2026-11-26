@@ -54,7 +54,7 @@ Milestones 1 to 5 are in place.
 - Drum tracks play pattern clips on the timeline (track menu > Add drum track, or the Drums tab on the right).
 - Twelve styles, each with a groove, a variation and a fill: Rock, Pop, Funk, Hip-hop, R&B, Reggae, Ballad, Shuffle / Blues, Metal, Bossa nova, House, Lo-fi. Double-click one to add four bars at the playhead (groove, groove, variation, fill), or drag it onto the timeline. Patterns fit the song's time signature and keep their beats when the tempo changes.
 - The Drums tab at the bottom is a step editor: 16 or 32 steps per bar, click or drag to add hits, right-click (or Shift-click) for accent, soft and ghost hits, 1 to 8 bars, swing and humanize. Click a sound's name to hear it. Making a pattern clip longer repeats it.
-- Kits made in code: Classic machine, Electronic, Studio; or any folder of WAV/AIFF/FLAC files as a kit (named kick, snare, hat, open hat, tom, crash, ride...). The kit plays through the track's effects and mixer strip and adds no delay.
+- Kits made in code: Classic machine, Electronic, Studio (an acoustic-style kit, also synthesised; no sampled kit is bundled yet); or any folder of WAV/AIFF/FLAC files as a kit (named kick, snare, hat, open hat, tom, crash, ride...), which is how to use real acoustic drum samples. The kit plays through the track's effects and mixer strip and adds no delay.
 
 **Export**
 - File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).

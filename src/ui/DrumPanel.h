@@ -20,7 +20,7 @@ namespace drumui
     te::Clip* addStyle (Session&, Selection&, const juce::String& styleId, int trackIndex, te::TimePosition near, juce::String& problem);
 
     /** The kit menu: built-in kits and "Load a folder of sounds...". */
-    void showKitMenu (Session&, int trackIndex, juce::Component& anchor, std::unique_ptr<juce::FileChooser>& chooser);
+    void showKitMenu (Session&, int trackIndex, juce::Component& anchor);
 
     /** A colour per style for the library dots. */
     juce::Colour styleColour (int index);
@@ -50,7 +50,6 @@ private:
     juce::TextButton addTrackButton { "Add a drum track" }, kitButton;
     std::unique_ptr<StyleList> list;
     juce::Viewport viewport;
-    std::unique_ptr<juce::FileChooser> chooser;
     int shownTrack = -2;
 };
 
@@ -87,9 +86,8 @@ private:
     juce::TextButton steps16 { "16" }, steps32 { "32" }, kitButton, emptyButton { "Add a drum track" };
     juce::ComboBox barsBox;
     juce::Slider swing, humanize;
-    std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownState;
-    te::EditItemID shownClip;
+    te::EditItemID shownClip, lockedClip;
     juce::Rectangle<int> header, swingLabel, humanizeLabel;
 };
 }
