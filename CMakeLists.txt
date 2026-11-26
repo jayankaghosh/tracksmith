@@ -22,6 +22,7 @@ set(TS_CORE_SOURCES
     src/core/Session.cpp
     src/core/Format.cpp
     src/core/Selection.cpp
+    src/core/Snap.cpp
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
     src/core/Recovery.cpp

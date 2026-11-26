@@ -200,6 +200,32 @@ struct RecordingTests : juce::UnitTest
                 expect (d->getMonitorMode() == te::InputDevice::MonitorMode::automatic, "heard only while armed");
         }
 
+        beginTest ("nothing can be edited while recording");
+        {
+            auto s = newSession();
+            s->addTrack ("Guitar");
+            s->addTrack ("Other");
+            auto* clip = s->importAudio (1, test::writeSineWav (test::tempDir().getChildFile ("c.wav"), 2.0, 220.0, 48000.0), {});
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+            s->toggleRecord();
+            auto block = sine (2, 4800, 48000.0);
+            player.process (block);
+
+            expect (! s->moveClip (*clip, te::TimePosition::fromSeconds (1.0), 1));
+            expect (! s->trimClipStart (*clip, te::TimePosition::fromSeconds (0.5)));
+            expect (! s->trimClipEnd (*clip, te::TimePosition::fromSeconds (1.0)));
+            expect (s->splitClip (*clip, te::TimePosition::fromSeconds (1.0)) == nullptr);
+            expect (s->duplicateClip (*clip) == nullptr);
+            expect (! s->setClipGainDb (*clip, -6.0f));
+            expect (! s->setClipFades (*clip, te::TimeDuration::fromSeconds (0.1), {}));
+            expect (! s->deleteClip (clip));
+            expectWithinAbsoluteError (clip->getPosition().getStart().inSeconds(), 0.0, 1e-6);
+
+            s->toggleRecord();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+
         beginTest ("new tracks pick the next free input");
         {
             auto s = newSession();

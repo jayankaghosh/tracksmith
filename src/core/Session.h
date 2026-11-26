@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProjectFolder.h"
+#include "Snap.h"
 
 namespace ts
 {
@@ -39,6 +40,34 @@ public:
 
     /** Places an audio file on a track. Files from outside the song are copied into its Audio folder first. */
     te::WaveAudioClip* importAudio (int trackIndex, const juce::File&, te::TimePosition start);
+
+    //==============================================================================
+    // Editing. Each call is one undo step and does nothing (returns false/nullptr) while recording.
+
+    /** Moves a clip to a new start (never before 0), optionally onto another track. */
+    bool moveClip (te::Clip&, te::TimePosition newStart, int toTrackIndex);
+    /** Moves the clip's left edge; the audio stays where it is. */
+    bool trimClipStart (te::Clip&, te::TimePosition newStart);
+    /** Moves the clip's right edge, never past the end of its audio. */
+    bool trimClipEnd (te::Clip&, te::TimePosition newEnd);
+    /** Splits at a time strictly inside the clip; returns the right half. */
+    te::Clip* splitClip (te::Clip&, te::TimePosition at);
+    /** Copies the clip to just after itself on the same track. */
+    te::Clip* duplicateClip (te::Clip&);
+    /** Clip gain, clamped to -48..+12 dB. */
+    bool setClipGainDb (te::Clip&, float db);
+    /** Fade lengths, each clamped to half the clip. */
+    bool setClipFades (te::Clip&, te::TimeDuration fadeIn, te::TimeDuration fadeOut);
+
+    void undo();
+    void redo();
+    bool canUndo() const;
+    bool canRedo() const;
+
+    /** Snap grid used by the editing UI. */
+    GridSize grid = GridSize::beat;
+    te::TimePosition snap (te::TimePosition) const;
+    te::TimeDuration gridStepNow() const;
 
     /** The level meter on the song's master output (added once, then saved with the song). */
     te::LevelMeterPlugin* masterMeter();
@@ -91,6 +120,8 @@ private:
     te::InputDeviceInstance* inputFeeding (int trackIndex) const;
     te::InputDeviceInstance* inputNamed (const juce::String&) const;
     bool anyTrackArmed() const;
+    bool beginEdit (const juce::String& name);
+    int indexOf (const te::Track*) const;
     void stopTransport();
 
     /** The playhead and the input-device bookkeeping live in the edit too, but Tracktion changes them on its

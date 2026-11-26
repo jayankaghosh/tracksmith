@@ -132,6 +132,137 @@ te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
     return t.get();
 }
 
+//==============================================================================
+static constexpr double minClipSeconds = 0.01;
+
+bool Session::beginEdit (const juce::String& name)
+{
+    if (isRecording())
+        return false;
+
+    editPtr->getUndoManager().beginNewTransaction (name);
+    return true;
+}
+
+int Session::indexOf (const te::Track* t) const
+{
+    return te::getAudioTracks (*editPtr).indexOf (dynamic_cast<te::AudioTrack*> (const_cast<te::Track*> (t)));
+}
+
+bool Session::moveClip (te::Clip& clip, te::TimePosition newStart, int toTrackIndex)
+{
+    auto* target = track (toTrackIndex);
+
+    if (target == nullptr || ! beginEdit ("Move recording"))
+        return false;
+
+    if (clip.getClipTrack() != target && ! clip.moveTo (*target))
+        return false;
+
+    clip.setStart (te::TimePosition::fromSeconds (juce::jmax (0.0, newStart.inSeconds())), false, true);
+    return true;
+}
+
+bool Session::trimClipStart (te::Clip& clip, te::TimePosition newStart)
+{
+    if (! beginEdit ("Trim recording"))
+        return false;
+
+    auto pos = clip.getPosition();
+    // Can't reveal audio before the file starts, and keep at least 10 ms.
+    auto earliest = pos.getStart() - pos.getOffset();
+    auto latest = pos.getEnd() - te::TimeDuration::fromSeconds (minClipSeconds);
+    auto start = te::TimePosition::fromSeconds (juce::jlimit (juce::jmax (0.0, earliest.inSeconds()), latest.inSeconds(), newStart.inSeconds()));
+
+    clip.setStart (start, true, false);
+    return true;
+}
+
+bool Session::trimClipEnd (te::Clip& clip, te::TimePosition newEnd)
+{
+    if (! beginEdit ("Trim recording"))
+        return false;
+
+    auto pos = clip.getPosition();
+    auto latest = pos.getStart() + clip.getMaximumLength() - pos.getOffset();
+    auto earliest = pos.getStart() + te::TimeDuration::fromSeconds (minClipSeconds);
+    auto end = te::TimePosition::fromSeconds (juce::jlimit (earliest.inSeconds(), latest.inSeconds(), newEnd.inSeconds()));
+
+    clip.setEnd (end, true);
+    return true;
+}
+
+te::Clip* Session::splitClip (te::Clip& clip, te::TimePosition at)
+{
+    auto pos = clip.getPosition();
+
+    if (at <= pos.getStart() + te::TimeDuration::fromSeconds (minClipSeconds)
+         || at >= pos.getEnd() - te::TimeDuration::fromSeconds (minClipSeconds))
+        return nullptr;
+
+    auto* ct = clip.getClipTrack();
+
+    if (ct == nullptr || ! beginEdit ("Split"))
+        return nullptr;
+
+    return ct->splitClip (clip, at);
+}
+
+te::Clip* Session::duplicateClip (te::Clip& clip)
+{
+    if (! beginEdit ("Duplicate"))
+        return nullptr;
+
+    auto copy = te::duplicateClip (clip);
+
+    if (copy == nullptr)
+        return nullptr;
+
+    copy->setStart (clip.getPosition().getEnd(), false, true);
+    return copy.get();
+}
+
+bool Session::setClipGainDb (te::Clip& clip, float db)
+{
+    auto* ac = dynamic_cast<te::AudioClipBase*> (&clip);
+
+    if (ac == nullptr || ! beginEdit ("Clip gain"))
+        return false;
+
+    ac->setGainDB (juce::jlimit (-48.0f, 12.0f, db));
+    return true;
+}
+
+bool Session::setClipFades (te::Clip& clip, te::TimeDuration fadeIn, te::TimeDuration fadeOut)
+{
+    auto* ac = dynamic_cast<te::AudioClipBase*> (&clip);
+
+    if (ac == nullptr || ! beginEdit ("Fade"))
+        return false;
+
+    auto half = clip.getPosition().getLength().inSeconds() * 0.5;
+    ac->setFadeIn (te::TimeDuration::fromSeconds (juce::jlimit (0.0, half, fadeIn.inSeconds())));
+    ac->setFadeOut (te::TimeDuration::fromSeconds (juce::jlimit (0.0, half, fadeOut.inSeconds())));
+    return true;
+}
+
+void Session::undo()             { if (! isRecording()) editPtr->undo(); }
+void Session::redo()             { if (! isRecording()) editPtr->redo(); }
+bool Session::canUndo() const    { return editPtr->getUndoManager().canUndo(); }
+bool Session::canRedo() const    { return editPtr->getUndoManager().canRedo(); }
+
+te::TimePosition Session::snap (te::TimePosition t) const
+{
+    auto& ts = editPtr->tempoSequence;
+    return snapToGrid (t, grid, ts.getBpmAt (t), ts.getTimeSigAt (t).numerator.get());
+}
+
+te::TimeDuration Session::gridStepNow() const
+{
+    auto& ts = editPtr->tempoSequence;
+    return gridStep (grid, ts.getBpmAt (position()), ts.getTimeSigAt (position()).numerator.get());
+}
+
 te::LevelMeterPlugin* Session::masterMeter()
 {
     auto& list = editPtr->getMasterPluginList();
@@ -146,7 +277,7 @@ te::LevelMeterPlugin* Session::masterMeter()
 
 bool Session::deleteClip (te::Clip* clip)
 {
-    if (clip == nullptr || isRecording())
+    if (clip == nullptr || ! beginEdit ("Delete recording"))
         return false;
 
     clip->removeFromParent();
