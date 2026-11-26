@@ -34,7 +34,7 @@ std::vector<EffectInfo> coreEffects()
           p ("predelay", "Pre-delay", 0, 200, 10, "ms", 40), p ("width", "Width", 0, 100, 100, "%"),
           p ("lowcut", "Low cut", 20, 1000, 150, "Hz", 200), p ("mix", "Mix", 0, 100, 25, "%") },
         { { "Room",        { { "size", 30 }, { "decay", 0.8f }, { "damping", 50 }, { "predelay", 5 },  { "mix", 20 } } },
-          { "Vocal Plate", { { "size", 60 }, { "decay", 2.2f }, { "damping", 30 }, { "predelay", 25 }, { "mix", 22 } } },
+          { "Vocal Plate", { { "size", 50 }, { "decay", 1.5f }, { "damping", 55 }, { "predelay", 30 }, { "lowcut", 250 }, { "mix", 13 } } },
           { "Hall",        { { "size", 85 }, { "decay", 3.5f }, { "damping", 40 }, { "predelay", 30 }, { "mix", 25 } } },
           { "Chamber",     { { "size", 55 }, { "decay", 1.6f }, { "damping", 45 }, { "predelay", 15 }, { "mix", 22 } } },
           { "Ambience",    { { "size", 20 }, { "decay", 0.5f }, { "damping", 60 }, { "predelay", 0 },  { "mix", 18 } } } },
