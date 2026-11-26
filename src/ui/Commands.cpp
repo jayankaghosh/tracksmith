@@ -56,7 +56,8 @@ void describe (juce::CommandID id, juce::ApplicationCommandInfo& info)
 
         case togglePlay:       set ("Play / Pause", "Transport", { KP (KP::spaceKey, 0, 0) }); break;
         case record:           set ("Record", "Transport", { KP ('r', 0, 0) }); break;
-        case toStart:          set ("Return to Start", "Transport", { KP (KP::returnKey, 0, 0), KP (KP::homeKey, 0, 0) }); break;
+        case toStart:          set ("Go to Start", "Transport", { KP (KP::returnKey, 0, 0), KP (KP::homeKey, 0, 0), KP (KP::leftKey, cmd, 0) }); break;
+        case toEnd:            set ("Go to End", "Transport", { KP (KP::endKey, 0, 0), KP (KP::rightKey, cmd, 0) }); break;
         case toggleLoop:       set ("Loop", "Transport", { KP ('l', 0, 0) }); break;
         case togglePunch:      set ("Punch In/Out", "Transport", { KP ('p', 0, 0) }); break;
         case toggleMetronome:  set ("Metronome", "Transport", { KP ('k', 0, 0) }); break;

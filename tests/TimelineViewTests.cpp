@@ -11,6 +11,21 @@ struct TimelineViewTests : juce::UnitTest
 
     void runTest() override
     {
+        beginTest ("reveal scrolls only when the time is off screen");
+        {
+            TimelineView v;                       // 40 px/s, 800 px wide shows 0..20 s
+            v.reveal (te::TimePosition::fromSeconds (10.0), 800);
+            expectEquals (v.startSeconds, 0.0, "already visible: no scroll");
+
+            v.reveal (te::TimePosition::fromSeconds (95.0), 800);
+            auto x = v.timeToX (te::TimePosition::fromSeconds (95.0));
+            expect (x > 0 && x < 800, "now on screen at " + juce::String (x));
+            expect (x >= 600, "with most of the screen before it, showing what led up to it");
+
+            v.reveal (te::TimePosition::fromSeconds (0.0), 800);
+            expectEquals (v.startSeconds, 0.0, "back to the start");
+        }
+
         beginTest ("time and x round-trip");
         {
             TimelineView v;

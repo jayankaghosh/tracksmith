@@ -49,6 +49,9 @@ public:
     /** Zooms around the playhead (2 = twice as wide). */
     void zoom (double factor);
 
+    /** Scrolls so the playhead is on screen (after jumping to the start or end). */
+    void revealPlayhead();
+
     /** Asks first when the track has recordings. */
     void confirmDeleteTrack (int index);
 

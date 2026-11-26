@@ -126,7 +126,7 @@ ts_configure(Tracksmith)
 juce_add_console_app(TracksmithTests PRODUCT_NAME "TracksmithTests")
 juce_generate_juce_header(TracksmithTests)
 file(GLOB TS_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp)
-target_sources(TracksmithTests PRIVATE ${TS_TEST_SOURCES} ${TS_CORE_SOURCES})
+target_sources(TracksmithTests PRIVATE ${TS_TEST_SOURCES} ${TS_CORE_SOURCES} src/ui/Commands.cpp)
 target_include_directories(TracksmithTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 ts_configure(TracksmithTests)
 

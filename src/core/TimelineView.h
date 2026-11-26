@@ -33,6 +33,16 @@ struct TimelineView
         startSeconds = juce::jmax (0.0, anchor - x / pixelsPerSecond);
     }
 
+    /** Scrolls so t is on screen (width pixels wide), if it isn't already. It lands three-quarters
+        across, so what leads up to it stays visible. */
+    void reveal (te::TimePosition t, int width)
+    {
+        auto x = timeToX (t);
+
+        if (width > 0 && (x < 0 || x >= width))
+            startSeconds = juce::jmax (0.0, t.inSeconds() - 0.75 * width / pixelsPerSecond);
+    }
+
     void scrollBySeconds (double delta)
     {
         startSeconds = juce::jmax (0.0, startSeconds + delta);

@@ -601,7 +601,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
     {
         case commands::newSong: case commands::openSong: case commands::audioSettings:
             info.setActive (! recording); break;
-        case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::zoomIn: case commands::zoomOut:
+        case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
         case commands::addTrack:
             info.setActive (hasSong && ! recording); break;
@@ -677,7 +677,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::addTrack:         arrange->addTrack(); selection.selectTrack (session->numTracks() - 1); break;
         case commands::togglePlay:       session->togglePlay(); break;
         case commands::record:           record(); break;
-        case commands::toStart:          session->setPosition ({}); break;
+        case commands::toStart:          session->setPosition ({}); arrange->revealPlayhead(); break;
+        case commands::toEnd:            session->setPosition (te::TimePosition() + session->length()); arrange->revealPlayhead(); break;
         case commands::zoomIn:           arrange->zoom (1.5); break;
         case commands::zoomOut:          arrange->zoom (1.0 / 1.5); break;
 

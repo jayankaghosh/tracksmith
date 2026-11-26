@@ -10,7 +10,7 @@ enum ID : int
     newSong = 1, openSong, save, revealSong,
     undo, redo, deleteSelection, splitAtPlayhead, duplicate, nudgeLeft, nudgeRight,
     selectPrevTrack, selectNextTrack, addTrack,
-    togglePlay, record, toStart, toggleLoop, togglePunch, toggleMetronome, toggleSnap,
+    togglePlay, record, toStart, toEnd, toggleLoop, togglePunch, toggleMetronome, toggleSnap,
     muteTrack, soloTrack, armTrack, addMarker, zoomIn, zoomOut,
     audioSettings, importAudio, measureLatency,
     nudgeLeftFine, nudgeRightFine, moveBy, lowLatency

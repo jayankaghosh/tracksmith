@@ -55,7 +55,8 @@ Milestones 1, 2 and 3 are in place.
 | Key | Action | Key | Action |
 |---|---|---|---|
 | Space | Play / pause | R | Record |
-| Return / Home | To start | L | Loop |
+| Return / Home / Cmd+Left | To start | L | Loop |
+| End / Cmd+Right | To end (after the last recording) | | |
 | P | Punch in/out | K | Metronome |
 | Delete | Delete selected recording or track | S | Split at playhead |
 | Cmd+D | Duplicate | Left / Right | Nudge (10 ms, or one grid step with snap on) |

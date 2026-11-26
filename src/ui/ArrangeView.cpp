@@ -865,6 +865,13 @@ void ArrangeView::zoom (double factor)
     lanes->repaint();
 }
 
+void ArrangeView::revealPlayhead()
+{
+    view.reveal (session.position(), lanes->getWidth());
+    ruler->repaint();
+    lanes->repaint();
+}
+
 void ArrangeView::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     for (auto* h : headers)
