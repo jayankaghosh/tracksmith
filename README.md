@@ -21,18 +21,41 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 
 ## Status
 
-Milestone 1 (foundation) is in place:
+Milestones 1 and 2 are in place.
 
+**Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
-- Audio settings: interface, sample rate, buffer size, channels, with the round-trip latency shown.
-- Multitrack recording: pick an input per track, arm, monitor (Auto/On/Off), record several tracks at once.
-- Waveforms, live waveform while recording, playhead, zoom (Cmd + scroll or pinch), scroll.
-- Never lose a take: autosave every minute and after each take, crashed recordings repaired and put on a "Recovered" track.
-- Unplugging the interface stops the transport, keeps the take and falls back to built-in audio.
+- Any audio interface; each input channel is its own mono input; one armed track per input.
+- "Hear yourself" switch for live monitoring; 128-sample buffer by default; Bluetooth devices flagged.
+- Metronome (never in exports), count-in, loop recording with takes, punch in/out.
+- Latency calibration (Audio > Measure Latency) with a loopback cable or headphones against a mic; corrects new takes and can shift older ones.
+- Never lose a take: autosave, crash recovery, and recording stops safely with a reason if the interface, an input or the disk fails.
 
-Shortcuts: Space play/pause, R record, Home to start, Cmd+T add track, Cmd+S save, Cmd+N new song, Cmd+O open.
+**Editing**
+- Drag recordings left/right or onto other tracks, trim edges, drag fade handles; snap to grid (hold Option to move freely).
+- Split, duplicate, nudge, clip gain, fades, takes, all undoable.
+- Tempo (drag, type or tap), time signature, markers, drag-and-drop import, a tuner on every track.
 
-Next milestones: editing and takes, metronome and count-in, mixer and effects, VST3/AU plugins, drum generator, export, automation and packaging.
+**Shortcuts**
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| Space | Play / pause | R | Record |
+| Return / Home | To start | L | Loop |
+| P | Punch in/out | K | Metronome |
+| Delete | Delete selected recording or track | S | Split at playhead |
+| Cmd+D | Duplicate | Left / Right | Nudge |
+| Up / Down | Select track | M / Shift+S / A | Mute / solo / arm track |
+| G | Snap on/off | Shift+M | Add marker |
+| Cmd+Z / Cmd+Shift+Z | Undo / redo | Cmd+T | Add track |
+| Cmd+I | Import audio | Cmd+= / Cmd+- | Zoom |
+| Cmd+, | Audio settings | Cmd+N / Cmd+O / Cmd+S | New / open / save |
+
+Playback pauses by itself after the last recording.
+
+Next milestones: mixer and effects (60+ ready-made effects), VST3/AU plugins, drum generator, export, automation and packaging.
+
+To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png`.
 
 ## Licence
 
