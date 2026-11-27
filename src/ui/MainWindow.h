@@ -98,6 +98,8 @@ private:
     std::unique_ptr<PluginBrowser> pluginBrowser;
     PluginWindows pluginWindows;
     void addPlugin (const juce::String& identifier, int trackIndex, int position = -1);
+    void showPluginManager();
+    juce::Component::SafePointer<juce::DialogWindow> pluginManagerWindow;
     juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;
     Selection selection;

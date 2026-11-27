@@ -34,6 +34,11 @@ struct PluginCatalogueTests : juce::UnitTest
     {
         test::useFakePlugins();
         auto& engine = test::engine();
+
+        // The test engine keeps its plugin list on disk, and temp folder names repeat between runs.
+        engine.getPluginManager().knownPluginList.clear();
+        engine.getPluginManager().knownPluginList.clearBlacklistedFiles();
+        test::FakePluginFormat::scansOf.clear();
         plugins = test::tempDir().getChildFile ("Plugins");
         plugins.createDirectory();
         plugins.getChildFile ("Good.fakeplugin").replaceWithText ("effect Fake Delay 512\neffect Fake Gain 0\n");
@@ -123,6 +128,80 @@ struct PluginCatalogueTests : juce::UnitTest
             cat.scan (false);
             expect (! names (cat.usableEffects()).contains ("Fake Delay"));
             expect (cat.find ("nonsense") == nullptr);
+        }
+
+        beginTest ("trying skipped plugins again really tries them, even ones Tracktion blacklisted");
+        {
+            auto flaky = plugins.getChildFile ("Flaky.fakeplugin");
+            flaky.replaceWithText ("fail\n");
+            PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
+            cat.scan (false);
+            expect (cat.skippedFiles().contains (flaky.getFullPathName()));
+            engine.getPluginManager().knownPluginList.addToBlacklist (flaky.getFullPathName());
+
+            flaky.replaceWithText ("effect Flaky Fixed 0\n");
+            cat.scan (true);
+            expect (names (cat.usableEffects()).contains ("Flaky Fixed"));
+            expect (! engine.getPluginManager().knownPluginList.getBlacklistedFiles().contains (flaky.getFullPathName()));
+        }
+
+        beginTest ("a scan tells Tracktion it finished, so the scan helper is let go");
+        {
+            bool finished = false;
+            engine.getPluginManager().scanCompletedCallback = [&] { finished = true; };
+            PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
+            cat.scan (false);
+            expect (finished);
+            engine.getPluginManager().scanCompletedCallback = nullptr;
+        }
+
+        beginTest ("a plugin that crashed the app while a song was loading is turned off until retried");
+        {
+            auto id = juce::String ("Fake-Crashy-123");
+            PluginCatalogue::loadingMarkerFile (settings).replaceWithText (id);
+            PluginCatalogue cat (engine, settings);
+            expect (cat.isBlockedFromLoading (id));
+            expect (! PluginCatalogue::loadingMarkerFile (settings).existsAsFile());
+
+            cat.noteLoading ("Fake-Other-1");
+            cat.loadingFinished();
+            expect (! PluginCatalogue::loadingMarkerFile (settings).existsAsFile());
+
+            cat.setFormatsToScan ({ "Fake" });
+            cat.scan (true);
+            expect (! cat.isBlockedFromLoading (id), "trying skipped plugins again also lets it load");
+        }
+
+        beginTest ("a stopped scan keeps what it knew about Intel-only plugins");
+        {
+            PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
+            cat.scan (false);
+            auto intel = cat.intelOnlyFiles();
+            expect (! intel.isEmpty());
+            cat.scan (false, [] { return true; });
+            expect (cat.intelOnlyFiles() == intel);
+        }
+
+        beginTest ("removing a folder removes its plugins from the list");
+        {
+            auto extra = test::tempDir().getChildFile ("Extra");
+            extra.createDirectory();
+            extra.getChildFile ("Extra.fakeplugin").replaceWithText ("effect Extra Thing 0\n");
+            PluginCatalogue cat (engine, settings);
+            cat.setFormatsToScan ({ "Fake" });
+            cat.addFolder (extra);
+            cat.scan (false);
+            expect (names (cat.usableEffects()).size() >= 0);
+            bool found = false;
+            for (auto& d : cat.usableEffects()) found = found || d.name == "Extra Thing";
+            expect (found);
+            cat.removeFolder (extra);
+            found = false;
+            for (auto& d : cat.usableEffects()) found = found || d.name == "Extra Thing";
+            expect (! found);
         }
 
         beginTest ("a scan can be stopped");

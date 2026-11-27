@@ -34,7 +34,7 @@ namespace
         void handleConnectionLost() override
         {
             note ("connection lost: exiting");
-            std::exit (0);
+            std::_Exit (0);   // no teardown: a plugin may still be running on the message thread
         }
 
         void handleMessageFromCoordinator (const juce::MemoryBlock& mb) override

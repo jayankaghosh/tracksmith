@@ -200,6 +200,8 @@ public:
     te::Plugin* addPlugin (int trackIndex, const juce::PluginDescription&, int position = -1);
     /** A third-party plugin in the song that isn't installed (it passes audio through and keeps its settings). */
     static bool isPluginMissing (te::Plugin&);
+    /** Why a third-party plugin isn't running, in words for the user; empty when it is. */
+    static juce::String pluginProblem (te::Plugin&);
     bool moveEffect (te::Plugin&, int newPosition);
     bool setEffectBypassed (te::Plugin&, bool bypassed);
     bool isEffectBypassed (te::Plugin&) const;

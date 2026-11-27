@@ -1,5 +1,6 @@
 #include "FakePluginFormat.h"
 #include "core/Session.h"
+#include "core/EngineSetup.h"
 
 namespace te = tracktion;
 
@@ -116,6 +117,32 @@ struct PluginHostTests : juce::UnitTest
             expectWithinAbsoluteError (first, 24000, 2);
         }
 
+        beginTest ("a plugin turned off after a crash is not loaded: the song opens and plays through");
+        {
+            ProjectFolder f;
+            auto desc = describe ("Host Gain");
+            {
+                auto s = newSession (&f);
+                s->addTrack ("Guitar");
+                s->importAudio (0, impulseWav ("d.wav"), {});
+                instanceOf (s->addPlugin (0, desc))->gain = 0.0f;
+                s->save();
+            }
+
+            auto& behaviour = dynamic_cast<TracksmithBehaviour&> (test::engine().getEngineBehaviour());
+            behaviour.isPluginBlocked = [id = desc.createIdentifierString()] (const juce::String& i) { return i == id; };
+            auto s = Session::open (test::engine(), f);
+
+            auto fx = s->effectsOn (0);
+            expectEquals (fx.size(), 1);
+            expect (instanceOf (fx[0]) == nullptr, "not loaded");
+            expect (Session::pluginProblem (*fx[0]).containsIgnoreCase ("crash"));
+            juce::AudioBuffer<float> out;
+            s->renderRange ({ te::TimePosition(), te::TimePosition::fromSeconds (1.0) }, 48000.0, out, nullptr, false);
+            expectGreaterThan (out.getMagnitude (0, 0, out.getNumSamples()), 0.3f);
+            behaviour.isPluginBlocked = nullptr;
+        }
+
         beginTest ("a song whose plugin is no longer installed still opens, plays through and keeps the settings");
         {
             ProjectFolder f;
@@ -142,6 +169,7 @@ struct PluginHostTests : juce::UnitTest
             auto fx = s->effectsOn (0);
             expectEquals (fx.size(), 1);
             expect (Session::isPluginMissing (*fx[0]));
+            expect (Session::pluginProblem (*fx[0]).containsIgnoreCase ("installed"));
             expect (fx[0]->state.toXmlString().contains ("state"), "the plugin's saved settings are kept");
 
             juce::AudioBuffer<float> out;

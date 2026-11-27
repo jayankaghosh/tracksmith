@@ -9,6 +9,7 @@ namespace
     constexpr const char* intelKey = "intelOnly";
     constexpr const char* hiddenKey = "hidden";
     constexpr const char* foldersKey = "folders";
+    constexpr const char* blockedKey = "crashedWhileLoading";
 }
 
 PluginCatalogue::PluginCatalogue (te::Engine& e, juce::File file) : engine (e), settingsFile (std::move (file))
@@ -17,7 +18,29 @@ PluginCatalogue::PluginCatalogue (te::Engine& e, juce::File file) : engine (e), 
     o.storageFormat = juce::PropertiesFile::storeAsXML;
     settingsFile.getParentDirectory().createDirectory();
     settings = std::make_unique<juce::PropertiesFile> (settingsFile, o);
+
+    // A marker left behind means the app died while loading that plugin into a song.
+    auto marker = loadingMarkerFile (settingsFile);
+
+    if (auto crashed = marker.loadFileAsString().trim(); crashed.isNotEmpty())
+    {
+        auto blocked = read (blockedKey);
+        blocked.addIfNotAlreadyThere (crashed);
+        write (blockedKey, blocked);
+    }
+
+    marker.deleteFile();
 }
+
+juce::File PluginCatalogue::loadingMarkerFile (const juce::File& s)
+{
+    return s.getSiblingFile (s.getFileNameWithoutExtension() + " loading.txt");
+}
+
+bool PluginCatalogue::isBlockedFromLoading (const juce::String& identifier) const  { return read (blockedKey).contains (identifier); }
+juce::StringArray PluginCatalogue::blockedFromLoading() const                     { return read (blockedKey); }
+void PluginCatalogue::noteLoading (const juce::String& identifier)                { loadingMarkerFile (settingsFile).replaceWithText (identifier); }
+void PluginCatalogue::loadingFinished()                                           { loadingMarkerFile (settingsFile).deleteFile(); }
 
 juce::File PluginCatalogue::scanInProgressFile (const juce::File& s)
 {
@@ -43,6 +66,7 @@ void PluginCatalogue::write (const char* key, const juce::StringArray& values)
     clean.removeDuplicates (false);
     settings->setValue (key, clean.joinIntoString ("\n"));
     settings->saveIfNeeded();
+    ++changes;
 }
 
 juce::StringArray PluginCatalogue::skippedFiles() const    { return read (skippedKey); }
@@ -85,6 +109,12 @@ void PluginCatalogue::removeFolder (const juce::File& f)
     auto folders = read (foldersKey);
     folders.removeString (f.getFullPathName());
     write (foldersKey, folders);
+
+    auto& known = engine.getPluginManager().knownPluginList;
+
+    for (auto& d : known.getTypes())
+        if (juce::File::isAbsolutePath (d.fileOrIdentifier) && juce::File (d.fileOrIdentifier).isAChildOf (f))
+            known.removeType (d);
 }
 
 juce::Array<juce::PluginDescription> PluginCatalogue::allFound() const
@@ -122,8 +152,23 @@ PluginCatalogue::ScanResult PluginCatalogue::scan (bool retrySkipped, std::funct
     auto marker = scanInProgressFile (settingsFile);
     auto skipped = retrySkipped ? juce::StringArray() : read (skippedKey);
 
+    if (retrySkipped)
+    {
+        // Tracktion's scanner keeps its own list of plugins that failed; trying again means clearing it too.
+        for (auto& id : read (skippedKey))
+            known.removeFromBlacklist (id);
+
+        write (blockedKey, {});
+    }
+
     if (auto crashed = marker.loadFileAsString().trim(); crashed.isNotEmpty())
+    {
         skipped.addIfNotAlreadyThere (crashed);
+
+        for (auto& d : known.getTypes())
+            if (d.fileOrIdentifier == crashed)
+                known.removeType (d);
+    }
 
     marker.deleteFile();
     juce::StringArray intelOnly;
@@ -194,11 +239,16 @@ PluginCatalogue::ScanResult PluginCatalogue::scan (bool retrySkipped, std::funct
             skipped.addIfNotAlreadyThere (id);
     }
 
+    // A stopped scan only knows part of the picture: keep what was known before as well.
+    if (result.cancelled)
+        intelOnly.mergeArray (read (intelKey));
+
     write (skippedKey, skipped);
     write (intelKey, intelOnly);
+    known.scanFinished();   // lets Tracktion close its scan helper
     result.skipped = skipped;
     result.intelOnly = intelOnly;
-    result.found = known.getNumTypes();
+    result.found = usableEffects().size();
     return result;
 }
 }

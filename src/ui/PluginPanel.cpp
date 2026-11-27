@@ -11,50 +11,60 @@ namespace
 }
 
 //==============================================================================
-PluginScanJob::PluginScanJob (PluginCatalogue& c) : juce::Thread ("Plugin scan"), catalogue (c) {}
+class PluginScanJob::Job : public juce::ThreadPoolJob
+{
+public:
+    explicit Job (PluginScanJob& o) : juce::ThreadPoolJob ("Plugin scan"), owner (o) {}
+
+    JobStatus runJob() override
+    {
+        auto result = owner.catalogue.scan (owner.retry, [this] { return shouldExit(); }, [this] (const PluginCatalogue::Progress& p)
+        {
+            const juce::ScopedLock sl (owner.nameLock);
+            owner.name = p.current;
+            owner.fraction = p.fraction;
+        });
+
+        juce::MessageManager::callAsync ([o = &owner, result, flag = owner.alive]
+        {
+            if (*flag && o->onFinished)
+                o->onFinished (result);
+        });
+
+        return jobHasFinished;
+    }
+
+private:
+    PluginScanJob& owner;
+};
+
+PluginScanJob::PluginScanJob (PluginCatalogue& c) : catalogue (c) {}
 
 PluginScanJob::~PluginScanJob()
 {
     *alive = false;
-    stop();
+    stop (5000);
 }
 
 void PluginScanJob::start (bool retrySkipped)
 {
-    if (isThreadRunning())
+    if (isScanning())
         return;
 
     retry = retrySkipped;
     fraction = 0.0f;
-    startThread();
+    pool.addJob (new Job (*this), true);
 }
 
-void PluginScanJob::stop()
+void PluginScanJob::stop (int waitMs)
 {
-    signalThreadShouldExit();
-    stopThread (30000);   // a plugin being scanned is allowed to finish
+    pool.removeAllJobs (true, waitMs);
 }
 
 juce::String PluginScanJob::currentName() const
 {
     const juce::ScopedLock sl (nameLock);
     return name;
-}
-
-void PluginScanJob::run()
-{
-    auto result = catalogue.scan (retry, [this] { return threadShouldExit(); }, [this] (const PluginCatalogue::Progress& p)
-    {
-        const juce::ScopedLock sl (nameLock);
-        name = p.current;
-        fraction = p.fraction;
-    });
-
-    juce::MessageManager::callAsync ([this, result, flag = alive]
-    {
-        if (*flag && onFinished)
-            onFinished (result);
-    });
 }
 
 //==============================================================================
@@ -65,8 +75,15 @@ public:
 
     void setPlugins (juce::Array<juce::PluginDescription> p)
     {
+        // Keep the selected plugin selected (and draggable) while the list grows during a scan.
+        auto keep = juce::isPositiveAndBelow (selected, plugins.size()) ? plugins.getReference (selected).createIdentifierString() : juce::String();
         plugins = std::move (p);
         selected = -1;
+
+        for (int i = 0; i < plugins.size(); ++i)
+            if (plugins.getReference (i).createIdentifierString() == keep)
+                selected = i;
+
         setSize (getWidth(), juce::jmax (1, plugins.size() * rowHeight + 8));
         repaint();
     }
@@ -138,8 +155,8 @@ PluginBrowser::PluginBrowser (PluginCatalogue& c, PluginScanJob& s) : catalogue 
     scanButton.setWantsKeyboardFocus (false);
     scanButton.onClick = [this]
     {
-        if (scanner.isScanning()) scanner.stop();
-        else                      scanner.start (false);
+        if (scanner.isScanning())             scanner.stop (500);
+        else if (! canScan || canScan())      scanner.start (false);
         timerCallback();
     };
 
@@ -164,21 +181,29 @@ PluginBrowser::~PluginBrowser()
 
 void PluginBrowser::refresh()
 {
+    cached = catalogue.usableEffects();
+    shownChangeCount = catalogue.changeCount();
     juce::Array<juce::PluginDescription> shown;
     auto filter = search.getText().trim();
 
-    for (auto& d : catalogue.usableEffects())
+    for (auto& d : cached)
         if (filter.isEmpty() || d.name.containsIgnoreCase (filter) || d.manufacturerName.containsIgnoreCase (filter))
             shown.add (d);
 
     list->setPlugins (shown);
-    shownCount = catalogue.usableEffects().size();
+    shownCount = cached.size();
+    skippedCount = catalogue.skippedFiles().size();
+    intelCount = catalogue.intelOnlyFiles().size();
     repaint();
 }
 
 void PluginBrowser::timerCallback()
 {
+    if (! isShowing())
+        return;
+
     auto scanning = scanner.isScanning();
+    scanButton.setEnabled (scanning || ! (canScan && ! canScan()));
     scanButton.setButtonText (scanning ? "Stop scanning" : shownCount > 0 ? "Scan again" : "Scan for plugins");
     scanButton.setColour (juce::TextButton::buttonColourId, scanning || shownCount > 0 ? colours::raised : colours::accent);
 
@@ -192,7 +217,7 @@ void PluginBrowser::timerCallback()
     }
 
     // Plugins appear as they are found, and once more when the scan ends.
-    if (wasScanning != scanning || catalogue.usableEffects().size() != shownCount)
+    if (wasScanning != scanning || catalogue.changeCount() != shownChangeCount)
         refresh();
 
     wasScanning = scanning;
@@ -218,7 +243,7 @@ void PluginBrowser::paint (juce::Graphics& g)
     g.setFont (fonts::ui (11.0f));
     g.setColour (status.isNotEmpty() ? colours::accent.brighter (0.3f) : colours::faint);
 
-    auto skipped = catalogue.skippedFiles().size(), intel = catalogue.intelOnlyFiles().size();
+    auto skipped = skippedCount, intel = intelCount;
     auto summary = status.isNotEmpty() ? status
                  : shownCount <= 0 ? juce::String ("Your VST3 and Audio Unit effects appear here once scanned.")
                  : juce::String (shownCount) + (shownCount == 1 ? " effect" : " effects")
@@ -305,7 +330,7 @@ PluginManagerPanel::PluginManagerPanel (PluginCatalogue& c, PluginScanJob& s) : 
 
 PluginManagerPanel::~PluginManagerPanel() = default;
 
-void PluginManagerPanel::show (PluginCatalogue& c, PluginScanJob& s)
+juce::DialogWindow* PluginManagerPanel::show (PluginCatalogue& c, PluginScanJob& s)
 {
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (new PluginManagerPanel (c, s));
@@ -313,7 +338,7 @@ void PluginManagerPanel::show (PluginCatalogue& c, PluginScanJob& s)
     o.dialogBackgroundColour = colours::panel;
     o.useNativeTitleBar = true;
     o.resizable = true;
-    o.launchAsync();
+    return o.launchAsync();
 }
 
 void PluginManagerPanel::reload()
@@ -442,6 +467,8 @@ public:
             juce::MessageManager::callAsync (closed);
     }
 
+    void setOnClose (std::function<void()> f) { closed = std::move (f); }
+
     te::Plugin::Ptr plugin;
 
 private:
@@ -471,7 +498,15 @@ bool PluginWindows::open (te::Plugin& p)
         return true;
     }
 
-    windows[id] = std::make_unique<Window> (p, [this, id, flag = alive] { if (*flag) windows.erase (id); });
+    auto* created = new Window (p, {});
+    windows[id].reset (created);
+    created->setOnClose ([this, id, created, flag = alive]
+    {
+        // Only this window: after a song switch the same id can belong to another plugin.
+        if (*flag)
+            if (auto it = windows.find (id); it != windows.end() && it->second.get() == created)
+                windows.erase (it);
+    });
     startTimerHz (2);
     return true;
 }

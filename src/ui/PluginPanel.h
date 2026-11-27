@@ -5,16 +5,18 @@
 
 namespace ts
 {
-/** Runs a plugin scan on a background thread and reports back on the message thread. */
-class PluginScanJob : private juce::Thread
+/** Runs a plugin scan on a background thread and reports back on the message thread. It runs as a
+    thread-pool job because that is how Tracktion's scanner learns it should stop. */
+class PluginScanJob
 {
 public:
     explicit PluginScanJob (PluginCatalogue&);
-    ~PluginScanJob() override;
+    ~PluginScanJob();
 
     void start (bool retrySkipped);
-    void stop();
-    bool isScanning() const                 { return isThreadRunning(); }
+    /** Asks the scan to stop and waits a little; a plugin being scanned is allowed to finish. */
+    void stop (int waitMs = 2000);
+    bool isScanning() const                 { return pool.getNumJobs() > 0; }
     juce::String currentName() const;
     float progress() const                  { return fraction.load(); }
 
@@ -22,8 +24,8 @@ public:
     std::function<void (const PluginCatalogue::ScanResult&)> onFinished;
 
 private:
-    void run() override;
-
+    class Job;
+    juce::ThreadPool pool { juce::ThreadPoolOptions().withThreadName ("Plugin scan").withNumberOfThreads (1) };
     PluginCatalogue& catalogue;
     bool retry = false;
     std::atomic<float> fraction { 0.0f };
@@ -44,6 +46,8 @@ public:
     /** "plugin:<identifier>" */
     std::function<void (const juce::String&)> onAdd;
     std::function<void()> onDragStarted, onManage;
+    /** False while scanning shouldn't start (during a recording). */
+    std::function<bool()> canScan;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -60,7 +64,8 @@ private:
     std::unique_ptr<List> list;
     juce::Viewport viewport;
     juce::String status;
-    int shownCount = -1;
+    juce::Array<juce::PluginDescription> cached;
+    int shownCount = -1, shownChangeCount = -1, skippedCount = 0, intelCount = 0;
     bool wasScanning = false;
 };
 
@@ -77,7 +82,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    static void show (PluginCatalogue&, PluginScanJob&);
+    static juce::DialogWindow* show (PluginCatalogue&, PluginScanJob&);
 
 private:
     struct Row { juce::String name, maker, format, status; juce::PluginDescription desc; bool found = false; };

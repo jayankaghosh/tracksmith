@@ -1022,6 +1022,25 @@ bool Session::isPluginMissing (te::Plugin& p)
     return ext != nullptr && ext->getAudioPluginInstance() == nullptr;
 }
 
+juce::String Session::pluginProblem (te::Plugin& p)
+{
+    auto* ext = dynamic_cast<te::ExternalPlugin*> (&p);
+
+    if (ext == nullptr || ext->getAudioPluginInstance() != nullptr)
+        return {};
+
+    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&p.engine.getEngineBehaviour());
+        b != nullptr && b->isPluginBlocked && b->isPluginBlocked (ext->desc.createIdentifierString()))
+        return p.getName() + " was turned off because it crashed Tracksmith while a song was loading. "
+               "Try it again from Audio > Plugins (Try skipped again).";
+
+    if (ext->isMissing())
+        return p.getName() + " isn't installed on this Mac. It passes the sound through and keeps its settings.";
+
+    auto error = ext->getLoadError();
+    return p.getName() + " couldn't be loaded" + (error.isNotEmpty() ? ": " + error : juce::String (".")) + " It passes the sound through.";
+}
+
 te::Plugin* Session::insertUserPlugin (int trackIndex, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create)
 {
     auto* list = chainFor (trackIndex);
@@ -1677,6 +1696,14 @@ void Session::toggleRecord()
 
     pauseLatentEffects(); // before recording starts, so the graph is settled first
     transport.record (false);
+
+    // If Tracktion didn't start the take, nothing must stay paused.
+    if (! isRecording())
+    {
+        restorePausedEffects();
+        return;
+    }
+
     recordingFiles.clear();
     filesThisTake.clear();
     startTimerHz (20);
@@ -1809,7 +1836,7 @@ juce::String Session::diagnoseInterruption() const
 
 void Session::pauseLatentEffects()
 {
-    pausedForRecording.clear();
+    restorePausedEffects();   // anything still paused from a take that never ended properly comes back first
 
     if (! lowLatencyOn)
         return;
@@ -1864,6 +1891,7 @@ void Session::restorePausedEffects()
         {
             p->state.setProperty (te::IDs::enabled, true, nullptr);
             p->state.removeProperty (pausedForTakeId, nullptr);
+            p->reset();   // no stale tail from before the take
         }
     }
 

@@ -43,6 +43,17 @@ public:
     /** Limits scanning to these formats (by name, e.g. "VST3", "AudioUnit"); empty scans all. */
     void setFormatsToScan (juce::StringArray names) { formatsToScan = std::move (names); }
 
+    /** Plugins that crashed the app while a song was loading them; not loaded until retried. */
+    bool isBlockedFromLoading (const juce::String& identifier) const;
+    juce::StringArray blockedFromLoading() const;
+    /** Around loading plugins into a song: if the app dies in between, that plugin is blocked next time. */
+    void noteLoading (const juce::String& identifier);
+    void loadingFinished();
+    static juce::File loadingMarkerFile (const juce::File& settingsFile);
+
+    /** Goes up whenever the lists change (cheap to watch from a timer). */
+    int changeCount() const { return changes.load() + engine.getPluginManager().knownPluginList.getNumTypes(); }
+
     /** Names the plugin being scanned in-process; if the app dies, it is skipped next time. */
     static juce::File scanInProgressFile (const juce::File& settingsFile);
 
@@ -58,5 +69,6 @@ private:
     std::unique_ptr<juce::PropertiesFile> settings;
     mutable juce::CriticalSection lock;
     juce::StringArray formatsToScan;
+    std::atomic<int> changes { 0 };
 };
 }
