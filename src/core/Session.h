@@ -215,6 +215,8 @@ public:
         index, or -1. The files are copied into the song's Audio folder as "<name> (backing)" and
         "<name> (vocals)". */
     int setUpKaraoke (const juce::File& backing, const juce::File& vocals, const juce::String& songName);
+    /** The sound goes to the computer's own speakers (no headphones). */
+    bool outputIsBuiltInSpeaker() const;
     /** The user's effects on a track (or the master), in order. */
     juce::Array<te::Plugin*> effectsOn (int trackIndex) const;
 
@@ -383,7 +385,6 @@ private:
     bool dirty = false;
     bool liveMonitoringOn = false;
     bool gestureOpen = false;
-    int gestureDepth = 0;
     bool lowLatencyOn = true;
     juce::Array<te::Plugin::Ptr> pausedForRecording;
     void pauseLatentEffects();

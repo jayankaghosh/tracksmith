@@ -77,6 +77,64 @@ struct KaraokeTests : juce::UnitTest
             expectLessThan (level (440.0), 0.005);
         }
 
+        beginTest ("an unfinished gesture never leaves undo stuck");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (engine, f);
+            s->beginGesture ("A drag whose mouse-up never came");
+            s->beginGesture ("The next drag");
+            s->addTrack ("One");
+            s->endGesture();
+            expect (! s->inGesture());
+            s->undo();
+            expectEquals (s->numTracks(), 0);
+        }
+
+        beginTest ("files already in the song's Audio folder are used where they are");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (engine, f);
+            auto inSongB = f.audioDir().getChildFile ("Tune (backing).wav"), inSongV = f.audioDir().getChildFile ("Tune (vocals).wav");
+            backing.copyFileTo (inSongB);
+            vocals.copyFileTo (inSongV);
+            expect (s->setUpKaraoke (inSongB, inSongV, "Tune") >= 0);
+            expectEquals (f.audioDir().findChildFiles (juce::File::findFiles, false, "*.wav").size(), 2, "no extra copies");
+        }
+
+        beginTest ("a half-made setup is taken back, with no stray files");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (engine, f);
+            auto notAudio = dir.getChildFile ("notaudio.wav");
+            notAudio.replaceWithText ("this is not a sound file");
+            expectEquals (s->setUpKaraoke (backing, notAudio, "Broken"), -1);
+            expectEquals (s->numTracks(), 0);
+            expect (f.audioDir().findChildFiles (juce::File::findFiles, false, "*").isEmpty(), "copies removed");
+        }
+
+        beginTest ("karaoke never takes an input away from a track you already armed");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (engine, f);
+            auto inputs = s->availableInputs();
+            for (int i = 0; i < inputs.size(); ++i)
+            {
+                s->addTrack ("Busy " + juce::String (i));
+                s->setTrackInput (i, inputs[i]);
+                s->setArmed (i, true);
+            }
+
+            auto yours = s->setUpKaraoke (backing, vocals, "Crowded");
+            expect (yours >= 0);
+            for (int i = 0; i < inputs.size(); ++i)
+                expect (s->isArmed (i), "track " + juce::String (i) + " still armed");
+            expect (! s->isArmed (yours), "your vocal waits for you to pick an input");
+        }
+
         beginTest ("nothing happens while recording or with missing files");
         {
             ProjectFolder f;

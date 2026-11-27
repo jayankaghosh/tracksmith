@@ -344,45 +344,94 @@ int Session::setUpKaraoke (const juce::File& backing, const juce::File& vocals, 
     if (isRecording() || ! backing.existsAsFile() || ! vocals.existsAsFile())
         return -1;
 
-    auto name = cleanTrackName (songName);
-    auto copyIn = [&] (const juce::File& source, const juce::String& suffix)
+    auto name = cleanTrackName (songName).substring (0, 80);
+
+    // Files the separation already wrote into this song are used where they are.
+    juce::Array<juce::File> copied;
+    auto bringIn = [&] (const juce::File& source, const juce::String& suffix)
     {
+        if (source.isAChildOf (projectFolder.audioDir()))
+            return source;
+
         auto dest = projectFolder.audioDir().getNonexistentChildFile (ProjectFolder::sanitiseName (name) + " (" + suffix + ")",
                                                                       source.getFileExtension(), false);
-        return source.copyFileTo (dest) ? dest : juce::File();
+        if (! source.copyFileTo (dest))
+            return juce::File();
+
+        copied.add (dest);
+        return dest;
     };
 
-    auto backingFile = copyIn (backing, "backing"), vocalsFile = copyIn (vocals, "vocals");
+    auto giveUp = [&]
+    {
+        for (auto& f : copied)
+            f.deleteFile();
+        return -1;
+    };
+
+    auto backingFile = bringIn (backing, "backing"), vocalsFile = bringIn (vocals, "vocals");
 
     if (backingFile == juce::File() || vocalsFile == juce::File())
-        return -1;
+        return giveUp();
 
     beginGesture ("Karaoke");
+    auto firstNew = numTracks();
 
     auto* backingTrack = addTrack ("Backing - " + name);
-    importAudio (numTracks() - 1, backingFile, {});
-
+    auto* backingClip = backingTrack != nullptr ? importAudio (numTracks() - 1, backingFile, {}) : nullptr;
     auto* guideTrack = addTrack ("Original vocal - " + name);
-    importAudio (numTracks() - 1, vocalsFile, {});
+    auto* guideClip = guideTrack != nullptr ? importAudio (numTracks() - 1, vocalsFile, {}) : nullptr;
 
-    if (guideTrack != nullptr)
-        guideTrack->setMute (true);   // there to sing along with if you want it: unmute and turn it down
+    // Your vocal listens to an input no armed track is using; if they are all taken, it waits for you to pick one.
+    juce::StringArray taken;
+    for (int i = 0; i < firstNew; ++i)
+        if (isArmed (i))
+            taken.add (trackInput (i));
 
-    auto* yours = addTrack ("Your vocal", true);
+    juce::String freeInput;
+    for (auto& in : availableInputs())
+        if (! taken.contains (in))
+        {
+            freeInput = in;
+            break;
+        }
+
+    auto* yours = addTrack ("Your vocal");
     auto index = numTracks() - 1;
 
     if (yours != nullptr)
         applyChain (index, "Vocal");
 
+    if (backingClip == nullptr || guideClip == nullptr || yours == nullptr)
+    {
+        cancelGesture();   // nothing half-made stays behind
+        return giveUp();
+    }
+
+    if (guideTrack != nullptr)
+        guideTrack->setMute (true);   // there to sing along with if you want it: unmute and turn it down
+
     endGesture();
 
-    if (backingTrack == nullptr || yours == nullptr)
-        return -1;
+    if (freeInput.isNotEmpty())
+    {
+        setTrackInput (index, freeInput);
+        setArmed (index, true);
+    }
 
-    setArmed (index, true);
     setMetronome (false);
-    setLiveMonitoring (true);
+
+    // Hearing yourself needs headphones: through a computer's own speakers the mic would howl.
+    if (! outputIsBuiltInSpeaker())
+        setLiveMonitoring (true);
+
     return index;
+}
+
+bool Session::outputIsBuiltInSpeaker() const
+{
+    auto& audio = editPtr->engine.getDeviceManager().deviceManager;
+    return audio.getCurrentAudioDevice() != nullptr && DirectMonitor::isBuiltInSpeaker (audio.getAudioDeviceSetup().outputDeviceName);
 }
 
 te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
@@ -440,22 +489,14 @@ bool Session::beginEdit (const juce::String& name)
 
 void Session::beginGesture (const juce::String& name)
 {
-    // Gestures nest: one started inside another joins the outer undo step.
-    if (gestureDepth++ == 0)
-        editPtr->getUndoManager().beginNewTransaction (name);
-
+    // Always a fresh undo step: a gesture whose end never came (its component went away) can't
+    // swallow the ones after it.
+    editPtr->getUndoManager().beginNewTransaction (name);
     gestureOpen = true;
 }
 
 void Session::endGesture()
 {
-    if (gestureDepth > 1)
-    {
-        --gestureDepth;
-        return;
-    }
-
-    gestureDepth = 0;
 
     // Still inside the gesture's undo step.
     for (auto id : drumsToRewrite)
@@ -474,7 +515,6 @@ void Session::cancelGesture()
         editPtr->getUndoManager().undoCurrentTransactionOnly();
 
     drumsToRewrite.clear();
-    gestureDepth = 0;
     gestureOpen = false;
 }
 
@@ -1252,13 +1292,19 @@ bool Session::applyChain (int trackIndex, const juce::String& chainName)
         if (chainFor (trackIndex) == nullptr || isRecording())
             return false;
 
-        beginGesture ("Add " + chainName + " chain");
+        // Inside a bigger step (karaoke setup) it joins that one; otherwise it is its own step.
+        auto ownStep = ! gestureOpen;
+
+        if (ownStep)
+            beginGesture ("Add " + chainName + " chain");
 
         for (auto& [effectId, presetName] : chain.steps)
             if (auto* p = addEffect (trackIndex, effectId))
                 applyPreset (*p, presetName);
 
-        endGesture();
+        if (ownStep)
+            endGesture();
+
         return true;
     }
 

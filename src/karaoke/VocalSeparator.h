@@ -35,8 +35,8 @@ struct SeparationResult
     juce::String error;
 };
 
-/** Reads any audio file, separates it and writes the backing and the vocals as 32-bit float WAV
-    files at 44.1 kHz stereo. Runs where it is called (use a background thread). */
+/** Reads any audio file, separates it and writes the backing and the vocals as 24-bit WAV files at
+    44.1 kHz stereo. Runs where it is called (use a background thread). Never throws. */
 SeparationResult separateSongFile (const juce::File& song, const juce::File& backingOut, const juce::File& vocalsOut,
                                    const VocalSeparator::Model&, std::function<bool (float)> progress);
 }

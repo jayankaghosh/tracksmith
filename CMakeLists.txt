@@ -188,6 +188,8 @@ set(TS_SIGN_IDENTITY "Tracksmith Local Signing" CACHE STRING "Code-signing certi
 
 # The app carries the runtime and the model inside its bundle (before signing, which seals them).
 if(TS_HAVE_ONNXRUNTIME)
+    # The app only ever loads the runtime from inside itself, so a broken bundle can't go unnoticed.
+    set_target_properties(Tracksmith PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path/../Frameworks")
     add_custom_command(TARGET Tracksmith POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Frameworks" "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Resources/Models"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Frameworks/"

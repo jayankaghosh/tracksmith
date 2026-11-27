@@ -95,9 +95,11 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
    #if TS_KARAOKE_ML
     try
     {
+        // One runtime environment for the whole app, as ONNX Runtime recommends.
+        static Ort::Env env { ORT_LOGGING_LEVEL_WARNING, "tracksmith" };
+
         struct Runner
         {
-            Ort::Env env { ORT_LOGGING_LEVEL_WARNING, "tracksmith" };
             std::unique_ptr<Ort::Session> session;
             Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu (OrtArenaAllocator, OrtMemTypeDefault);
             std::vector<float> input, output;
@@ -105,9 +107,12 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
 
         auto runner = std::make_shared<Runner>();
         Ort::SessionOptions options;
-        options.SetIntraOpNumThreads (juce::jmax (1, juce::SystemStats::getNumPhysicalCpus() - 1));
+        // Half the cores and no busy-waiting: the audio engine keeps the rest, so playback never stutters.
+        options.SetIntraOpNumThreads (juce::jmax (1, juce::SystemStats::getNumPhysicalCpus() / 2));
+        options.SetInterOpNumThreads (1);
+        options.AddConfigEntry ("session.intra_op.allow_spinning", "0");
         options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
-        runner->session = std::make_unique<Ort::Session> (runner->env, file.getFullPathName().toRawUTF8(), options);
+        runner->session = std::make_unique<Ort::Session> (env, file.getFullPathName().toRawUTF8(), options);
         runner->input.resize ((size_t) 2 * segmentLength);
         runner->output.resize ((size_t) 4 * 2 * segmentLength);
 
@@ -118,18 +123,18 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
 
             std::copy (l, l + n, runner->input.begin());
             std::copy (r, r + n, runner->input.begin() + n);
-            const int64_t inShape[] { 1, 2, segmentLength };
-            const int64_t outShape[] { 1, 4, 2, segmentLength };
-            auto in = Ort::Value::CreateTensor<float> (runner->memory, runner->input.data(), runner->input.size(), inShape, 3);
-            auto out = Ort::Value::CreateTensor<float> (runner->memory, runner->output.data(), runner->output.size(), outShape, 4);
-            const char* inNames[] { "mix" };
-            const char* outNames[] { "stems" };
 
             try
             {
+                const int64_t inShape[] { 1, 2, segmentLength };
+                const int64_t outShape[] { 1, 4, 2, segmentLength };
+                auto in = Ort::Value::CreateTensor<float> (runner->memory, runner->input.data(), runner->input.size(), inShape, 3);
+                auto out = Ort::Value::CreateTensor<float> (runner->memory, runner->output.data(), runner->output.size(), outShape, 4);
+                const char* inNames[] { "mix" };
+                const char* outNames[] { "stems" };
                 runner->session->Run (Ort::RunOptions { nullptr }, inNames, &in, 1, outNames, &out, 1);
             }
-            catch (const Ort::Exception&)
+            catch (...)
             {
                 return false;
             }
@@ -146,71 +151,98 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
         error = e.what();
         return {};
     }
+    catch (...)
+    {
+        error = "The vocal model couldn't be loaded.";
+        return {};
+    }
    #else
     juce::ignoreUnused (file);
-    error = "Vocal removal needs an Apple Silicon Mac.";
+    error = TS_HAVE_ONNXRUNTIME ? "Vocal removal needs an Apple Silicon Mac."
+                                : "This build doesn't include the vocal model (run tools/fetch-karaoke.sh and build again).";
     return {};
    #endif
+}
+
+namespace
+{
+    SeparationResult separateSongFileUnguarded (const juce::File& song, const juce::File& backingOut, const juce::File& vocalsOut,
+                                                const VocalSeparator::Model& model, std::function<bool (float)> progress)
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (song));
+
+        if (reader == nullptr || reader->lengthInSamples <= 0)
+            return { false, "That file couldn't be read as audio." };
+
+        if (reader->lengthInSamples > (juce::int64) (reader->sampleRate * 60.0 * 20.0))
+            return { false, "That song is over 20 minutes long." };
+
+        // Read, make it stereo and bring it to the model's 44.1 kHz; the original is let go straight after.
+        juce::AudioBuffer<float> mix;
+        {
+            auto length = (int) reader->lengthInSamples;
+            juce::AudioBuffer<float> original ((int) juce::jlimit (1u, 2u, reader->numChannels), length);
+            reader->read (&original, 0, length, 0, true, original.getNumChannels() > 1);
+
+            auto ratio = reader->sampleRate / VocalSeparator::modelRate;
+            auto outLength = (int) std::lround (length / ratio);
+            mix.setSize (2, outLength);
+
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                auto* src = original.getReadPointer (juce::jmin (ch, original.getNumChannels() - 1));
+
+                if (std::abs (ratio - 1.0) < 1.0e-9)
+                    mix.copyFrom (ch, 0, src, juce::jmin (length, outLength));
+                else
+                    juce::WindowedSincInterpolator().process (ratio, src, mix.getWritePointer (ch), outLength, length, 0);   // filtered: no aliasing
+            }
+        }
+
+        reader = nullptr;
+        juce::AudioBuffer<float> vocals;
+
+        if (! VocalSeparator::separate (mix, vocals, model, progress))
+            return { false, progress ? "Stopped." : "The vocal model couldn't process this song." };
+
+        // The backing is what is left: worked out in place, so no third full-length copy.
+        for (int ch = 0; ch < 2; ++ch)
+            mix.addFrom (ch, 0, vocals, ch, 0, mix.getNumSamples(), -1.0f);
+
+        auto write = [] (const juce::File& f, const juce::AudioBuffer<float>& b)
+        {
+            f.deleteFile();
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream (f.createOutputStream());
+            auto writer = stream == nullptr ? nullptr
+                        : wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (VocalSeparator::modelRate)
+                                                                                      .withNumChannels (2).withBitsPerSample (24));
+            return writer != nullptr && writer->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        };
+
+        if (! write (backingOut, mix) || ! write (vocalsOut, vocals))
+            return { false, "The separated tracks couldn't be saved (is the disk full?)." };
+
+        return { true, {} };
+    }
 }
 
 SeparationResult separateSongFile (const juce::File& song, const juce::File& backingOut, const juce::File& vocalsOut,
                                    const VocalSeparator::Model& model, std::function<bool (float)> progress)
 {
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (song));
-
-    if (reader == nullptr || reader->lengthInSamples <= 0)
-        return { false, "That file couldn't be read as audio." };
-
-    if (reader->lengthInSamples > (juce::int64) (reader->sampleRate * 60.0 * 20.0))
-        return { false, "That song is over 20 minutes long." };
-
-    // Read, make it stereo, and bring it to the model's 44.1 kHz.
-    auto length = (int) reader->lengthInSamples;
-    juce::AudioBuffer<float> original ((int) juce::jlimit (1u, 2u, reader->numChannels), length);
-    reader->read (&original, 0, length, 0, true, original.getNumChannels() > 1);
-
-    auto ratio = reader->sampleRate / VocalSeparator::modelRate;
-    auto outLength = (int) std::lround (length / ratio);
-    juce::AudioBuffer<float> mix (2, outLength);
-
-    for (int ch = 0; ch < 2; ++ch)
+    try
     {
-        auto* src = original.getReadPointer (juce::jmin (ch, original.getNumChannels() - 1));
-
-        if (std::abs (ratio - 1.0) < 1.0e-9)
-            mix.copyFrom (ch, 0, src, juce::jmin (length, outLength));
-        else
-            juce::LagrangeInterpolator().process (ratio, src, mix.getWritePointer (ch), outLength, length, 0);
+        return separateSongFileUnguarded (song, backingOut, vocalsOut, model, std::move (progress));
     }
-
-    juce::AudioBuffer<float> vocals;
-
-    if (! VocalSeparator::separate (mix, vocals, model, progress))
-        return { false, progress ? "Stopped." : "The vocal model couldn't process this song." };
-
-    juce::AudioBuffer<float> backing;
-    backing.makeCopyOf (mix);
-
-    for (int ch = 0; ch < 2; ++ch)
-        backing.addFrom (ch, 0, vocals, ch, 0, outLength, -1.0f);
-
-    auto write = [] (const juce::File& f, const juce::AudioBuffer<float>& b)
+    catch (const std::bad_alloc&)
     {
-        f.deleteFile();
-        juce::WavAudioFormat wav;
-        std::unique_ptr<juce::OutputStream> stream (f.createOutputStream());
-        auto writer = stream == nullptr ? nullptr
-                    : wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (VocalSeparator::modelRate)
-                                                                                  .withNumChannels (2).withBitsPerSample (32)
-                                                                                  .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
-        return writer != nullptr && writer->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
-    };
-
-    if (! write (backingOut, backing) || ! write (vocalsOut, vocals))
-        return { false, "The separated tracks couldn't be saved." };
-
-    return { true, {} };
+        return { false, "Not enough memory for a song this long." };
+    }
+    catch (...)
+    {
+        return { false, "Something went wrong while separating the song." };
+    }
 }
 }

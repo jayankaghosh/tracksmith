@@ -390,12 +390,14 @@ void MainComponent::startKaraoke()
 
     if (! VocalSeparator::isAvailable())
     {
-        banner.show ("Karaoke needs the vocal model, which runs on Apple Silicon Macs.");
+        juce::String why;
+        VocalSeparator::loadModel ({}, why);
+        banner.show ("Karaoke: " + why);
         return;
     }
 
     chooser = std::make_unique<juce::FileChooser> ("Choose a song to sing over", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
-                                                   "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.aac;*.caf;*.ogg");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::FileChooser& fc)
     {
@@ -404,11 +406,19 @@ void MainComponent::startKaraoke()
         if (safe == nullptr || ! song.existsAsFile() || safe->session == nullptr)
             return;
 
-        auto work = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Tracksmith karaoke");
-        auto* dialog = new KaraokeDialog (song, work);
-        dialog->onFinished = [safe, song] (const SeparationResult& result, const juce::File& backing, const juce::File& vocals)
+        // Separation is heavy: the song stops while it runs, and the results go straight into its Audio folder.
+        safe->session->stop();
+        auto* forSession = safe->session.get();
+        auto audioDir = forSession->folder().audioDir();
+        auto name = ProjectFolder::sanitiseName (song.getFileNameWithoutExtension()).substring (0, 80);
+        auto backing = audioDir.getNonexistentChildFile (name + " (backing)", ".wav", false);
+        auto vocals = audioDir.getNonexistentChildFile (name + " (vocals)", ".wav", false);
+
+        auto* dialog = new KaraokeDialog (song, backing, vocals);
+        dialog->onFinished = [safe, song, forSession, backing, vocals] (const SeparationResult& result)
         {
-            if (safe == nullptr || safe->session == nullptr)
+            // The song may have been closed or switched meanwhile: then the files are simply left unused.
+            if (safe == nullptr || safe->session.get() != forSession)
                 return;
 
             if (! result.ok)
@@ -418,26 +428,30 @@ void MainComponent::startKaraoke()
                 return;
             }
 
-            auto yours = safe->session->setUpKaraoke (backing, vocals, song.getFileNameWithoutExtension());
-            backing.deleteFile();   // copied into the song's Audio folder
-            vocals.deleteFile();
+            auto* s = safe->session.get();
+            auto yours = s->setUpKaraoke (backing, vocals, song.getFileNameWithoutExtension());
 
             if (yours < 0)
             {
+                backing.deleteFile();
+                vocals.deleteFile();
                 safe->banner.show ("Karaoke: the separated tracks couldn't be added.");
                 return;
             }
 
-            // Colours: backing in the song's accent, the guide grey, your vocal pink.
-            if (auto* t = safe->session->track (yours - 2)) t->setColour (colours::trackColour (0));
-            if (auto* t = safe->session->track (yours - 1)) t->setColour (colours::faint);
-            if (auto* t = safe->session->track (yours))     t->setColour (colours::trackColour (1));
+            // Colours: the backing in violet, the guide grey, your vocal pink.
+            if (auto* t = s->track (yours - 2)) t->setColour (colours::trackColour (0));
+            if (auto* t = s->track (yours - 1)) t->setColour (colours::faint);
+            if (auto* t = s->track (yours))     t->setColour (colours::trackColour (1));
 
             safe->selection.selectTrack (yours);
-            safe->session->setPosition ({});
-            safe->banner.show (safe->session->isArmed (yours)
-                                   ? "Karaoke ready. Press R to sing. The original vocal is muted: unmute it to sing along with a guide."
-                                   : "Karaoke ready. Pick an input for Your vocal, then press R to sing.");
+            s->setPosition ({});
+
+            juce::String message ("Karaoke ready: the click is off and the original vocal is muted (unmute it for a guide). ");
+            message << (! s->isArmed (yours) ? "Pick an input for Your vocal, then press R to sing."
+                       : s->liveMonitoring() ? "Press R to sing; you'll hear yourself in your headphones."
+                                             : "Press R to sing. Plug in headphones and turn on Hear yourself to hear your voice.");
+            safe->banner.show (message);
         };
 
         juce::DialogWindow::LaunchOptions o;
