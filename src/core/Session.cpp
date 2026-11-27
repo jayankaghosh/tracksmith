@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "EngineSetup.h"
 #include "drums/DrumKitPlugin.h"
 #include "drums/DrumStyles.h"
 #include "WavRepair.h"
@@ -8,6 +9,8 @@ namespace ts
 {
 namespace
 {
+    /** Marks a plugin switched off for a take; never meant to stay in a saved song. */
+    const juce::Identifier pausedForTakeId ("tracksmithPausedForTake");
     /** Builds an Edit tied to its file. Tracktion writes clip paths with
         File::getRelativePathFrom (editFile), i.e. relative to the edit file as if it were a
         folder ("../Audio/take.wav"), so they are resolved the same way here. Its default
@@ -53,6 +56,14 @@ std::unique_ptr<Session> Session::open (te::Engine& engine, const ProjectFolder&
 
     if (edit == nullptr)
         return {};
+
+    // Plugins paused for a take that was saved mid-way (and then the app stopped) come back on.
+    for (auto* p : te::getAllPlugins (*edit, false))
+        if (p->state.hasProperty (pausedForTakeId))
+        {
+            p->state.setProperty (te::IDs::enabled, true, nullptr);
+            p->state.removeProperty (pausedForTakeId, nullptr);
+        }
 
     if (isNew)
     {
@@ -992,9 +1003,49 @@ juce::String Session::whyCantAddEffect (int trackIndex) const
 
 te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, int position)
 {
+    if (effects::find (effectId) == nullptr)
+        return nullptr;
+
+    return insertUserPlugin (trackIndex, position, "Add effect",
+                             [this, effectId] { return editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {}); });
+}
+
+te::Plugin* Session::addPlugin (int trackIndex, const juce::PluginDescription& desc, int position)
+{
+    return insertUserPlugin (trackIndex, position, "Add plugin",
+                             [this, desc] { return editPtr->getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, desc); });
+}
+
+bool Session::isPluginMissing (te::Plugin& p)
+{
+    auto* ext = dynamic_cast<te::ExternalPlugin*> (&p);
+    return ext != nullptr && ext->getAudioPluginInstance() == nullptr;
+}
+
+juce::String Session::pluginProblem (te::Plugin& p)
+{
+    auto* ext = dynamic_cast<te::ExternalPlugin*> (&p);
+
+    if (ext == nullptr || ext->getAudioPluginInstance() != nullptr)
+        return {};
+
+    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&p.engine.getEngineBehaviour());
+        b != nullptr && b->isPluginBlocked && b->isPluginBlocked (ext->desc.createIdentifierString()))
+        return p.getName() + " was turned off because it crashed Tracksmith while a song was loading. "
+               "Try it again from Audio > Plugins (Try skipped again).";
+
+    if (ext->isMissing())
+        return p.getName() + " isn't installed on this Mac. It passes the sound through and keeps its settings.";
+
+    auto error = ext->getLoadError();
+    return p.getName() + " couldn't be loaded" + (error.isNotEmpty() ? ": " + error : juce::String (".")) + " It passes the sound through.";
+}
+
+te::Plugin* Session::insertUserPlugin (int trackIndex, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create)
+{
     auto* list = chainFor (trackIndex);
 
-    if (list == nullptr || effects::find (effectId) == nullptr)
+    if (list == nullptr)
         return nullptr;
 
     auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
@@ -1002,10 +1053,10 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
     if (list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack))
         return nullptr;   // the chain is full
 
-    if (! beginEdit ("Add effect"))
+    if (! beginEdit (undoName))
         return nullptr;
 
-    auto plugin = editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {});
+    auto plugin = create();
 
     if (plugin == nullptr)
         return nullptr;
@@ -1645,6 +1696,14 @@ void Session::toggleRecord()
 
     pauseLatentEffects(); // before recording starts, so the graph is settled first
     transport.record (false);
+
+    // If Tracktion didn't start the take, nothing must stay paused.
+    if (! isRecording())
+    {
+        restorePausedEffects();
+        return;
+    }
+
     recordingFiles.clear();
     filesThisTake.clear();
     startTimerHz (20);
@@ -1777,7 +1836,7 @@ juce::String Session::diagnoseInterruption() const
 
 void Session::pauseLatentEffects()
 {
-    pausedForRecording.clear();
+    restorePausedEffects();   // anything still paused from a take that never ended properly comes back first
 
     if (! lowLatencyOn)
         return;
@@ -1788,15 +1847,35 @@ void Session::pauseLatentEffects()
     editPtr->getTransport().ensureContextAllocated (true);
 
     for (auto* p : te::getAllPlugins (*editPtr, false))
+    {
         if (auto* fx = dynamic_cast<Effect*> (p); fx != nullptr && fx->getLatencySeconds() > 0.0)
         {
             fx->setPaused (true);   // not part of the song: no undo step, never saved
             pausedForRecording.add (p);
         }
+        else if (auto* ext = dynamic_cast<te::ExternalPlugin*> (p); ext != nullptr && ext->isEnabled() && ext->getLatencySeconds() > 0.0)
+        {
+            // Third-party plugins can't be paused from inside, so they are switched off and taken out
+            // of the graph for the take. No undo step; the marker re-enables them if the song is
+            // saved now (autosave) and opened after a crash.
+            ext->state.setProperty (pausedForTakeId, true, nullptr);
+            ext->state.setProperty (te::IDs::enabled, false, nullptr);
+            pausedForRecording.add (p);
+        }
+    }
+
+    if (! pausedForRecording.isEmpty())
+        setBypassedPluginsOutOfGraph (true);
 
     // Rebuild the playback graph now, while stopped, so it knows those delays are gone.
     if (! pausedForRecording.isEmpty())
         editPtr->getTransport().ensureContextAllocated (true);
+}
+
+void Session::setBypassedPluginsOutOfGraph (bool on)
+{
+    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&editPtr->engine.getEngineBehaviour()))
+        b->removeBypassedPlugins = on;
 }
 
 void Session::restorePausedEffects()
@@ -1805,10 +1884,19 @@ void Session::restorePausedEffects()
         return;
 
     for (auto& p : pausedForRecording)
+    {
         if (auto* fx = dynamic_cast<Effect*> (p.get()))
             fx->setPaused (false);
+        else if (p->state.hasProperty (pausedForTakeId))
+        {
+            p->state.setProperty (te::IDs::enabled, true, nullptr);
+            p->state.removeProperty (pausedForTakeId, nullptr);
+            p->reset();   // no stale tail from before the take
+        }
+    }
 
     pausedForRecording.clear();
+    setBypassedPluginsOutOfGraph (false);
     editPtr->restartPlayback();
 }
 

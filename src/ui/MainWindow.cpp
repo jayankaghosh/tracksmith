@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "core/EngineSetup.h"
 #include "AudioSettingsPanel.h"
 #include "TunerView.h"
 #include "CalibrationDialog.h"
@@ -24,6 +25,23 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     addAndMakeVisible (sidePanel);
     sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
     sidePanel.onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
+
+    // Third-party plugins: the catalogue and its scanner live as long as the app, not the song.
+    pluginCatalogue = std::make_unique<PluginCatalogue> (engine, PluginCatalogue::defaultSettingsFile (engine));
+    pluginScan = std::make_unique<PluginScanJob> (*pluginCatalogue);
+    pluginBrowser = std::make_unique<PluginBrowser> (*pluginCatalogue, *pluginScan);
+    pluginBrowser->onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
+    pluginBrowser->onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
+    pluginBrowser->onManage = [this] { showPluginManager(); };
+    pluginBrowser->canScan = [this] { return session == nullptr || ! session->isRecording(); };
+
+    // A plugin that crashes the app while a song loads is not loaded again until the user retries it.
+    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&engine.getEngineBehaviour()))
+    {
+        b->isPluginBlocked = [this] (const juce::String& id) { return pluginCatalogue->isBlockedFromLoading (id); };
+        b->onPluginLoading = [this] (const juce::String& id) { pluginCatalogue->noteLoading (id); };
+    }
+    sidePanel.setTabContent (1, pluginBrowser.get());
 
     for (auto* tab : { &mixerTab, &effectsTab, &drumsTab })
     {
@@ -79,6 +97,18 @@ MainComponent::~MainComponent()
     if (session != nullptr)
         session->stop();
 
+    if (pluginManagerWindow != nullptr)
+        delete pluginManagerWindow.getComponent();
+
+    pluginScan->stop (3000);
+
+    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&engine.getEngineBehaviour()))
+    {
+        b->isPluginBlocked = nullptr;
+        b->onPluginLoading = nullptr;
+    }
+
+    pluginWindows.closeAll();
     sidePanel.setTabContent (2, nullptr);
     drumLibrary = nullptr;
     stepEditor = nullptr;
@@ -147,6 +177,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
         saveSong (true);
     }
 
+    pluginWindows.closeAll();
     sidePanel.setTabContent (2, nullptr);
     drumLibrary = nullptr;
     stepEditor = nullptr;
@@ -159,6 +190,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
     selection.clear();
     session = Session::open (engine, folder);
+    pluginCatalogue->loadingFinished();   // every plugin in the song loaded without taking the app down
 
     if (session == nullptr)
     {
@@ -214,6 +246,12 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
     rack = std::make_unique<EffectsRack> (*session, selection);
     rack->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    rack->findPlugin = [this] (const juce::String& id) { return pluginCatalogue->find (id); };
+    rack->onOpenPlugin = [this] (te::Plugin& p)
+    {
+        if (! pluginWindows.open (p))
+            banner.show (Session::pluginProblem (p));
+    };
     addChildComponent (*rack);
 
     stepEditor = std::make_unique<StepEditor> (*session, selection);
@@ -345,6 +383,44 @@ void MainComponent::showBottomTab (int page)
     drumsTab.setToggleState (page == drumsPage, juce::dontSendNotification);
 }
 
+void MainComponent::showPluginManager()
+{
+    if (pluginManagerWindow != nullptr)
+    {
+        pluginManagerWindow->toFront (true);
+        return;
+    }
+
+    pluginManagerWindow = PluginManagerPanel::show (*pluginCatalogue, *pluginScan);
+}
+
+void MainComponent::addPlugin (const juce::String& identifier, int trackIndex, int position)
+{
+    auto desc = pluginCatalogue->find (identifier);
+
+    if (desc == nullptr)
+    {
+        banner.show ("That plugin is no longer installed. Scan again in the Plugins tab.");
+        return;
+    }
+
+    auto* p = session->addPlugin (trackIndex, *desc, position);
+    pluginCatalogue->loadingFinished();
+
+    if (p != nullptr)
+    {
+        if (trackIndex >= 0)
+            selection.selectTrack (trackIndex);
+
+        showBottomTab (effectsPage);
+        pluginWindows.open (*p);   // most plugins are set up in their own window
+    }
+    else
+    {
+        banner.show (session->whyCantAddEffect (trackIndex));
+    }
+}
+
 void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
 {
     if (session == nullptr)
@@ -353,6 +429,12 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
     if (session->isRecording())
     {
         banner.show ("Effects can't be added while recording.");
+        return;
+    }
+
+    if (key.startsWith ("plugin:"))
+    {
+        addPlugin (key.fromFirstOccurrenceOf ("plugin:", false, false), trackIndex);
         return;
     }
 
@@ -893,6 +975,12 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
 
         if (info.categoryName == name)
             add (id);
+    }
+
+    if (name == "Audio")
+    {
+        m.addSeparator();
+        m.addItem ("Plugins...", [this] { showPluginManager(); });
     }
 
     return m;

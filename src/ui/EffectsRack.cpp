@@ -15,6 +15,9 @@ EffectsRack::EffectsRack (Session& s, Selection& sel) : session (s), selection (
 {
     selection.addChangeListener (this);
     addAndMakeVisible (masterButton);
+    addChildComponent (openPluginButton);
+    openPluginButton.setWantsKeyboardFocus (false);
+    openPluginButton.onClick = [this] { if (open != nullptr && onOpenPlugin) onOpenPlugin (*open); };
     masterButton.setClickingTogglesState (true);
     masterButton.setWantsKeyboardFocus (false);
     masterButton.setTooltip ("Show the master chain (effects on the whole mix)");
@@ -85,6 +88,7 @@ void EffectsRack::openPanel (te::Plugin* p)
 {
     open = p;
     panel = nullptr;
+    openPluginButton.setVisible (dynamic_cast<te::ExternalPlugin*> (p) != nullptr && ! Session::isPluginMissing (*p));
 
     if (p != nullptr && dynamic_cast<Effect*> (p) != nullptr)
     {
@@ -187,8 +191,14 @@ void EffectsRack::paint (juce::Graphics& g)
         g.drawText (p->getName(), text.removeFromTop (18), juce::Justification::centredLeft, true);
         g.setColour (colours::dim);
         g.setFont (fonts::ui (10.5f));
-        g.drawText (fx != nullptr && fx->presetName().isNotEmpty() ? fx->presetName() : juce::String ("Custom"),
-                    text, juce::Justification::centredLeft, true);
+        auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
+        auto missing = ext != nullptr && Session::isPluginMissing (*p);
+        auto subtitle = fx != nullptr ? (fx->presetName().isNotEmpty() ? fx->presetName() : juce::String ("Custom"))
+                      : missing ? juce::String ("Not installed")
+                      : ext != nullptr ? ext->desc.manufacturerName + (ext->desc.pluginFormatName.containsIgnoreCase ("AudioUnit") ? "  AU" : "  " + ext->desc.pluginFormatName)
+                      : juce::String();
+        g.setColour (missing ? colours::meterHi : colours::dim);
+        g.drawText (subtitle, text, juce::Justification::centredLeft, true);
 
         // Power (bypass) and remove buttons drawn on the card
         auto power = r.toNearestInt().removeFromRight (36).removeFromTop (cardHeight / 2).withSizeKeepingCentre (16, 16).toFloat();
@@ -254,6 +264,8 @@ void EffectsRack::resized()
 
     if (panel != nullptr)
         panel->setBounds (r.withTrimmedBottom (6));
+
+    openPluginButton.setBounds (r.removeFromTop (30).removeFromLeft (170));
 }
 
 void EffectsRack::mouseDown (const juce::MouseEvent& e)
@@ -302,6 +314,12 @@ void EffectsRack::mouseDown (const juce::MouseEvent& e)
 
     openPanel (p);
     dragFrom = i;
+}
+
+void EffectsRack::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (auto i = cardAt (e.getPosition()); i >= 0 && dynamic_cast<te::ExternalPlugin*> (chain[i]) != nullptr && onOpenPlugin)
+        onOpenPlugin (*chain[i]);
 }
 
 void EffectsRack::mouseDrag (const juce::MouseEvent& e)
@@ -396,6 +414,26 @@ void EffectsRack::itemDropped (const SourceDetails& d)
     {
         session.applyChain (target(), key.fromFirstOccurrenceOf ("chain:", false, false));
         rebuild();
+        return;
+    }
+
+    if (key.startsWith ("plugin:"))
+    {
+        auto desc = findPlugin ? findPlugin (key.fromFirstOccurrenceOf ("plugin:", false, false)) : nullptr;
+        auto* p = desc != nullptr ? session.addPlugin (target(), *desc, gap) : nullptr;
+
+        if (p != nullptr)
+        {
+            rebuild();
+            openPanel (p);
+            if (onOpenPlugin) onOpenPlugin (*p);
+        }
+        else if (onMessage)
+        {
+            onMessage (desc == nullptr ? juce::String ("That plugin is no longer installed.") : session.whyCantAddEffect (target()));
+        }
+
+        repaint();
         return;
     }
 

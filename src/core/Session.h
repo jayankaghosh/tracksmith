@@ -195,6 +195,13 @@ public:
     bool isChainFull (int trackIndex) const;
     /** Why an effect could not be added, in words for the user. */
     juce::String whyCantAddEffect (int trackIndex) const;
+
+    /** Adds a third-party plugin (VST3 or AU) where an effect would go. Undoable. */
+    te::Plugin* addPlugin (int trackIndex, const juce::PluginDescription&, int position = -1);
+    /** A third-party plugin in the song that isn't installed (it passes audio through and keeps its settings). */
+    static bool isPluginMissing (te::Plugin&);
+    /** Why a third-party plugin isn't running, in words for the user; empty when it is. */
+    static juce::String pluginProblem (te::Plugin&);
     bool moveEffect (te::Plugin&, int newPosition);
     bool setEffectBypassed (te::Plugin&, bool bypassed);
     bool isEffectBypassed (te::Plugin&) const;
@@ -298,6 +305,8 @@ private:
     te::InputDeviceInstance* inputNamed (const juce::String&) const;
     bool anyTrackArmed() const;
     bool beginEdit (const juce::String& name);
+    te::Plugin* insertUserPlugin (int trackIndex, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create);
+    void setBypassedPluginsOutOfGraph (bool);
     void writeDrumNotes (te::Clip&);
     juce::Array<te::EditItemID> drumsToRewrite;   // pattern clips trimmed during an open gesture
     int indexOf (const te::Track*) const;

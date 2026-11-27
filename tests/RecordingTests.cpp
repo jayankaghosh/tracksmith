@@ -1,4 +1,5 @@
 #include "TestHelpers.h"
+#include "FakePluginFormat.h"
 #include "core/Session.h"
 #include "core/InputTap.h"
 #include "core/PitchDetector.h"
@@ -384,6 +385,61 @@ struct RecordingTests : juce::UnitTest
                     && backingPitch->getLatencySeconds() > 0.0, "restored after recording");
             expect (s->pausedEffectNames().isEmpty());
             expect (s->isEffectBypassed (*userBypassed), "an effect the user had bypassed stays bypassed");
+        }
+
+        beginTest ("third-party plugins with a delay sit out the take too, even if the song is saved mid-take");
+        {
+            test::useFakePlugins();
+            auto file = test::tempDir().getChildFile ("Rec.fakeplugin");
+            file.replaceWithText ("effect Rec Lookahead 1024\neffect Rec Plain 0\n");
+            auto& known = engine.getPluginManager().knownPluginList;
+            juce::OwnedArray<juce::PluginDescription> found;
+            test::FakePluginFormat format;
+            known.scanAndAddFile (file.getFullPathName(), false, found, format);
+            juce::PluginDescription lookahead, plain;
+            for (auto& d : known.getTypes())
+                if (d.fileOrIdentifier == file.getFullPathName())
+                    (d.name == "Rec Lookahead" ? lookahead : plain) = d;
+
+            ProjectFolder folder;
+            {
+                ProjectFolder::create (test::tempDir(), "Song", folder);
+                auto s = Session::open (engine, folder);
+                s->addTrack ("Guitar");
+                s->setTrackInput (0, s->availableInputs()[0]);
+                s->setArmed (0, true);
+                auto* slow = s->addPlugin (0, lookahead);
+                auto* fast = s->addPlugin (-1, plain);
+                expect (slow != nullptr && fast != nullptr);
+                s->edit().getTransport().ensureContextAllocated (true);
+                expect (slow->getLatencySeconds() > 0.0);
+
+                s->toggleRecord();
+                player.process (4800);
+                expect (s->isRecording());
+                expect (s->pausedEffectNames().contains (slow->getName()));
+                expect (! s->pausedEffectNames().contains (fast->getName()), "no delay: keeps running");
+                expect (engine.getEngineBehaviour().shouldBypassedPluginsBeRemovedFromPlaybackGraph());
+                expect (s->save(), "autosave mid-take");
+
+                s->toggleRecord();
+                for (int i = 0; i < 20 && s->isRecording(); ++i)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+                expect (slow->isEnabled(), "back after the take");
+                expect (! engine.getEngineBehaviour().shouldBypassedPluginsBeRemovedFromPlaybackGraph());
+                expect (s->pausedEffectNames().isEmpty());
+            }
+
+            // A crash mid-take leaves the song as last saved: the plugin must come back enabled.
+            {
+                auto reopened = Session::open (engine, folder);
+                auto fx = reopened->effectsOn (0);
+                expectEquals (fx.size(), 1);
+                expect (fx[0]->isEnabled());
+                expect (! fx[0]->state.hasProperty ("tracksmithPausedForTake"));
+            }
         }
 
         beginTest ("with low-latency monitoring off nothing is touched");

@@ -22,6 +22,10 @@ public:
     int target() const;
 
     std::function<void (const juce::String&)> onMessage;
+    /** Finds an installed plugin by identifier (for drops from the Plugins tab). */
+    std::function<std::unique_ptr<juce::PluginDescription> (const juce::String&)> findPlugin;
+    /** Opens a third-party plugin's own window. */
+    std::function<void (te::Plugin&)> onOpenPlugin;
 
     /** Opens the add-effect menu for the current target. */
     void showAddMenu();
@@ -31,6 +35,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
 
     // Effects dragged in from the library
     bool isInterestedInDragSource (const SourceDetails&) override;
@@ -61,7 +66,7 @@ private:
     juce::Array<te::Plugin::Ptr> held;              // keeps plugins alive while shown
     std::unique_ptr<EffectPanel> panel;
     te::Plugin* open = nullptr;
-    juce::TextButton masterButton { "Master" };
+    juce::TextButton masterButton { "Master" }, openPluginButton { "Open plugin window" };
     bool showMaster = false;
     int dragFrom = -1, dragTo = -1, dropGap = -1;
     bool draggingCard = false, dragOutside = false;

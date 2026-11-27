@@ -21,7 +21,7 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 
 ## Status
 
-Milestones 1 to 5 are in place.
+Milestones 1 to 6 are in place.
 
 **Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
@@ -56,6 +56,13 @@ Milestones 1 to 5 are in place.
 - The Drums tab at the bottom is a step editor: 16 or 32 steps per bar, click or drag to add hits, right-click (or Shift-click) for accent, soft and ghost hits, 1 to 8 bars, swing and humanize. Click a sound's name to hear it. Making a pattern clip longer repeats it.
 - Kits made in code: Classic machine, Electronic, Studio (an acoustic-style kit, also synthesised; no sampled kit is bundled yet); or any folder of WAV/AIFF/FLAC files as a kit (named kick, snare, hat, open hat, tom, crash, ride...), which is how to use real acoustic drum samples. The kit plays through the track's effects and mixer strip and adds no delay.
 
+**Third-party plugins (VST3 and Audio Units)**
+- Plugins tab: Scan for plugins, then double-click an effect to add it to the selected track, or drag it onto a track or into the effects rack. Its own window opens when it is added; double-click its card (or Open plugin window) to bring it back.
+- Scanning happens in a helper copy of the app, so a plugin that crashes or hangs can't take Tracksmith down; it is skipped and remembered. Intel-only plugins are recognised from their files and never loaded on Apple Silicon.
+- Audio > Plugins... lists everything found, what was skipped and why, Intel-only plugins, and lets you hide plugins, rescan, try skipped ones again and add folders.
+- Plugin settings are saved with the song and their delay is compensated. While recording with low latency, plugins that add delay are switched off for the take and come back after. A song whose plugin is missing still opens and plays (the plugin passes the sound through and keeps its settings); a plugin that crashes the app while a song loads is turned off until you try it again.
+- Instruments (synths) are found but not used yet.
+
 **Export**
 - File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).
 - Presets: For video and Instagram, To send to people, Master, Lossless.
@@ -82,9 +89,9 @@ Milestones 1 to 5 are in place.
 
 Playback pauses by itself after the last recording.
 
-Next milestones: VST3/AU plugins, automation and packaging.
+Next milestones: karaoke mode (vocal removal), automation and packaging.
 
-To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`.
+To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`. To check scanning against this Mac's Audio Units: `./build/TracksmithTests_artefacts/Debug/TracksmithTests PluginsLive`.
 
 To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png` (or `--demo` for a generated five-track song).
 

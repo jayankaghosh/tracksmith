@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
 #include "core/Format.h"
+#include "plugins/ScanWorker.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -11,10 +12,24 @@ class TracksmithApplication : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return "Tracksmith"; }
     const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
-    bool moreThanOneInstanceAllowed() override          { return false; }
+    /** The plugin scanner starts a second copy of the app to do the scanning. */
+    bool moreThanOneInstanceAllowed() override          { return isPluginScanWorkerCommandLine (getCommandLineParameters()); }
 
-    void initialise (const juce::String&) override
+    void initialise (const juce::String& commandLine) override
     {
+        // Running as the plugin scanner's helper: no window, no Dock icon, no engine, just scanning.
+        if (isPluginScanWorkerCommandLine (commandLine))
+        {
+           #if JUCE_MAC
+            juce::Process::setDockIconVisible (false);
+           #endif
+
+            if (! startPluginScanWorker (commandLine))
+                quit();
+
+            return;
+        }
+
         juce::PropertiesFile::Options options;
         options.applicationName = "Tracksmith";
         options.filenameSuffix = "settings";

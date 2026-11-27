@@ -1,8 +1,27 @@
 #include "TestHelpers.h"
+#include "plugins/ScanWorker.h"
 
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+
+    // Started by the plugin scanner as its child process: scan until told to stop, never run tests.
+    {
+        juce::StringArray args;
+        for (int i = 1; i < argc; ++i) args.add (argv[i]);
+        auto commandLine = args.joinIntoString (" ");
+
+        if (ts::isPluginScanWorkerCommandLine (commandLine))
+        {
+            if (! ts::startPluginScanWorker (commandLine))
+                return 1;
+
+            // A command-line program's plain dispatch loop doesn't deliver JUCE's async messages on
+            // macOS; pumping it in slices does. The worker exits itself when the scanner disconnects.
+            for (;;)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+    }
 
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
