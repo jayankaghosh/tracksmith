@@ -1,2 +1,5 @@
 build*/
 .DS_Store
+
+# Karaoke runtime and model (tools/fetch-karaoke.sh)
+/third_party/
