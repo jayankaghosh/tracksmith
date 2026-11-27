@@ -37,6 +37,7 @@ set(TS_CORE_SOURCES
     src/plugins/MachO.cpp
     src/plugins/PluginCatalogue.cpp
     src/plugins/ScanWorker.cpp
+    src/karaoke/VocalSeparator.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -57,6 +58,7 @@ set(TS_UI_SOURCES
     src/ui/Theme.cpp
     src/ui/DrumPanel.cpp
     src/ui/PluginPanel.cpp
+    src/ui/KaraokeDialog.cpp
     src/ui/Commands.cpp
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp
@@ -115,12 +117,35 @@ set(TS_LIBS
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+# ---- Karaoke: ONNX Runtime and the vocals model (tools/fetch-karaoke.sh puts them in third_party) ----
+set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime)
+set(TS_KARAOKE_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/models/htdemucs_ft_vocals_fp16weights.onnx)
+
+if(APPLE AND EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib AND EXISTS ${TS_KARAOKE_MODEL})
+    # The runtime is Apple Silicon only: the Intel half of a universal build compiles karaoke out.
+    add_library(ts_onnxruntime SHARED IMPORTED)
+    set_target_properties(ts_onnxruntime PROPERTIES
+        IMPORTED_LOCATION ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib
+        INTERFACE_INCLUDE_DIRECTORIES ${TS_ORT_DIR}/include)
+    set(TS_HAVE_ONNXRUNTIME 1)
+    message(STATUS "Karaoke: ONNX Runtime and vocals model found")
+else()
+    set(TS_HAVE_ONNXRUNTIME 0)
+    message(STATUS "Karaoke: run tools/fetch-karaoke.sh to enable vocal removal")
+endif()
+
 function(ts_configure target)
     target_compile_definitions(${target} PRIVATE ${TS_DEFINITIONS})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-stretch/include
         ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-linear/include)
     target_link_libraries(${target} PRIVATE ${TS_LIBS})
+    target_compile_definitions(${target} PRIVATE TS_HAVE_ONNXRUNTIME=${TS_HAVE_ONNXRUNTIME}
+                               TS_KARAOKE_MODEL_PATH="${TS_KARAOKE_MODEL}")
+    if(TS_HAVE_ONNXRUNTIME)
+        target_link_libraries(${target} PRIVATE ts_onnxruntime)
+        set_target_properties(${target} PROPERTIES BUILD_RPATH "${TS_ORT_DIR}/lib;@executable_path/../Frameworks")
+    endif()
     if(APPLE)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)
         target_link_libraries(${target} PRIVATE "-framework AVFoundation")
@@ -160,6 +185,17 @@ ts_configure(Tracksmith)
 # Local builds are signed with a stable certificate when there is one, so macOS remembers the
 # microphone permission across rebuilds. Set to empty to keep ad-hoc signing.
 set(TS_SIGN_IDENTITY "Tracksmith Local Signing" CACHE STRING "Code-signing certificate for local builds")
+
+# The app carries the runtime and the model inside its bundle (before signing, which seals them).
+if(TS_HAVE_ONNXRUNTIME)
+    # The app only ever loads the runtime from inside itself, so a broken bundle can't go unnoticed.
+    set_target_properties(Tracksmith PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path/../Frameworks")
+    add_custom_command(TARGET Tracksmith POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Frameworks" "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Resources/Models"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Frameworks/"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_KARAOKE_MODEL} "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Resources/Models/"
+        VERBATIM)
+endif()
 
 if(APPLE AND TS_SIGN_IDENTITY)
     add_custom_command(TARGET Tracksmith POST_BUILD

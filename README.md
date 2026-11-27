@@ -4,6 +4,9 @@ A multitrack recording and music production app: record from any audio interface
 
 ## Build (macOS)
 
+For karaoke, fetch the vocal model and ONNX Runtime once (about 210 MB, kept out of git): `tools/fetch-karaoke.sh`. Without them the app builds and runs, minus vocal removal.
+
+
 Requirements: Xcode, CMake 3.25+, Ninja (`brew install cmake ninja`).
 
 ```bash
@@ -21,7 +24,7 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 
 ## Status
 
-Milestones 1 to 6 are in place.
+Milestones 1 to 6 and karaoke mode are in place.
 
 **Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
@@ -63,6 +66,11 @@ Milestones 1 to 6 are in place.
 - Plugin settings are saved with the song and their delay is compensated. While recording with low latency, plugins that add delay are switched off for the take and come back after. A song whose plugin is missing still opens and plays (the plugin passes the sound through and keeps its settings); a plugin that crashes the app while a song loads is turned off until you try it again.
 - Instruments (synths) are found but not used yet.
 
+**Karaoke**
+- File > Karaoke from a Song... (Cmd+Shift+K): pick any song (WAV, AIFF, FLAC, MP3...). Its vocals are taken out on your Mac by a trained model (HT-Demucs, vocals specialist), at about a quarter of the song's length on Apple Silicon.
+- You get three tracks: the backing, the original vocal muted (unmute and turn it down to sing with a guide), and Your vocal, armed on your first free input with the Vocal chain and Hear yourself on. Press R to sing, then export as usual.
+- Needs an Apple Silicon Mac. The model and ONNX Runtime come from `tools/fetch-karaoke.sh` (both MIT licensed, checked against fixed checksums) and are built into the app.
+
 **Export**
 - File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).
 - Presets: For video and Instagram, To send to people, Master, Lossless.
@@ -89,7 +97,7 @@ Milestones 1 to 6 are in place.
 
 Playback pauses by itself after the last recording.
 
-Next milestones: karaoke mode (vocal removal), automation and packaging.
+Next milestones: automation and packaging.
 
 To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`. To check scanning against this Mac's Audio Units: `./build/TracksmithTests_artefacts/Debug/TracksmithTests PluginsLive`.
 

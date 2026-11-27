@@ -8,6 +8,7 @@
 #include "EffectsRack.h"
 #include "DrumPanel.h"
 #include "PluginPanel.h"
+#include "KaraokeDialog.h"
 #include "core/Autosaver.h"
 #include "core/DeviceWatcher.h"
 #include "core/Selection.h"
@@ -99,6 +100,7 @@ private:
     PluginWindows pluginWindows;
     void addPlugin (const juce::String& identifier, int trackIndex, int position = -1);
     void showPluginManager();
+    void startKaraoke();
     juce::Component::SafePointer<juce::DialogWindow> pluginManagerWindow;
     juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;

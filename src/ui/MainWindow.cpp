@@ -383,6 +383,88 @@ void MainComponent::showBottomTab (int page)
     drumsTab.setToggleState (page == drumsPage, juce::dontSendNotification);
 }
 
+void MainComponent::startKaraoke()
+{
+    if (session == nullptr || session->isRecording())
+        return;
+
+    if (! VocalSeparator::isAvailable())
+    {
+        juce::String why;
+        VocalSeparator::loadModel ({}, why);
+        banner.show ("Karaoke: " + why);
+        return;
+    }
+
+    chooser = std::make_unique<juce::FileChooser> ("Choose a song to sing over", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.aac;*.caf;*.ogg");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::FileChooser& fc)
+    {
+        auto song = fc.getResult();
+
+        if (safe == nullptr || ! song.existsAsFile() || safe->session == nullptr)
+            return;
+
+        // Separation is heavy: the song stops while it runs, and the results go straight into its Audio folder.
+        safe->session->stop();
+        auto* forSession = safe->session.get();
+        auto audioDir = forSession->folder().audioDir();
+        auto name = ProjectFolder::sanitiseName (song.getFileNameWithoutExtension()).substring (0, 80);
+        auto backing = audioDir.getNonexistentChildFile (name + " (backing)", ".wav", false);
+        auto vocals = audioDir.getNonexistentChildFile (name + " (vocals)", ".wav", false);
+
+        auto* dialog = new KaraokeDialog (song, backing, vocals);
+        dialog->onFinished = [safe, song, forSession, backing, vocals] (const SeparationResult& result)
+        {
+            // The song may have been closed or switched meanwhile: then the files are simply left unused.
+            if (safe == nullptr || safe->session.get() != forSession)
+                return;
+
+            if (! result.ok)
+            {
+                if (result.error != "Stopped.")
+                    safe->banner.show ("Karaoke: " + result.error);
+                return;
+            }
+
+            auto* s = safe->session.get();
+            auto yours = s->setUpKaraoke (backing, vocals, song.getFileNameWithoutExtension());
+
+            if (yours < 0)
+            {
+                backing.deleteFile();
+                vocals.deleteFile();
+                safe->banner.show ("Karaoke: the separated tracks couldn't be added.");
+                return;
+            }
+
+            // Colours: the backing in violet, the guide grey, your vocal pink.
+            if (auto* t = s->track (yours - 2)) t->setColour (colours::trackColour (0));
+            if (auto* t = s->track (yours - 1)) t->setColour (colours::faint);
+            if (auto* t = s->track (yours))     t->setColour (colours::trackColour (1));
+
+            safe->selection.selectTrack (yours);
+            s->setPosition ({});
+
+            juce::String message ("Karaoke ready: the click is off and the original vocal is muted (unmute it for a guide). ");
+            message << (! s->isArmed (yours) ? "Pick an input for Your vocal, then press R to sing."
+                       : s->liveMonitoring() ? "Press R to sing; you'll hear yourself in your headphones."
+                                             : "Press R to sing. Plug in headphones and turn on Hear yourself to hear your voice.");
+            safe->banner.show (message);
+        };
+
+        juce::DialogWindow::LaunchOptions o;
+        o.content.setOwned (dialog);
+        o.dialogTitle = "Karaoke";
+        o.dialogBackgroundColour = colours::panel;
+        o.useNativeTitleBar = true;
+        o.resizable = false;
+        o.escapeKeyTriggersCloseButton = false;
+        o.launchAsync();
+    });
+}
+
 void MainComponent::showPluginManager()
 {
     if (pluginManagerWindow != nullptr)
@@ -743,7 +825,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (! recording); break;
         case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
-        case commands::addTrack: case commands::exportSong:
+        case commands::addTrack: case commands::exportSong: case commands::karaoke:
             info.setActive (hasSong && ! recording); break;
         case commands::deleteSelection:
             info.setActive (hasSong && ! recording && selection.hasTrack()); break;
@@ -819,6 +901,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::record:           record(); break;
         case commands::toStart:          session->setPosition ({}); arrange->revealPlayhead(); break;
         case commands::exportSong:       showExport(); break;
+        case commands::karaoke:          startKaraoke(); break;
         case commands::toEnd:            session->setPosition (te::TimePosition() + session->length()); arrange->revealPlayhead(); break;
         case commands::zoomIn:           arrange->zoom (1.5); break;
         case commands::zoomOut:          arrange->zoom (1.0 / 1.5); break;
@@ -952,6 +1035,8 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         for (auto id : { commands::save, commands::revealSong }) add (id);
         m.addSeparator();
         for (auto id : { commands::importAudio, commands::exportSong }) add (id);
+        m.addSeparator();
+        add (commands::karaoke);
         return m;
     }
 

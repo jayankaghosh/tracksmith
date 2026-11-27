@@ -208,6 +208,15 @@ public:
     bool applyPreset (te::Plugin&, const juce::String& presetName);
     /** Appends a ready-made chain (e.g. "Vocal") as one undo step. */
     bool applyChain (int trackIndex, const juce::String& chainName);
+
+    /** Karaoke: puts a separated song into this one (the backing, the original vocal muted as a
+        guide, and a "Your vocal" track listening to an input, armed, with the Vocal chain), turns
+        on Hear yourself and turns off the click. One undo step. Returns the new vocal track's
+        index, or -1. The files are copied into the song's Audio folder as "<name> (backing)" and
+        "<name> (vocals)". */
+    int setUpKaraoke (const juce::File& backing, const juce::File& vocals, const juce::String& songName);
+    /** The sound goes to the computer's own speakers (no headphones). */
+    bool outputIsBuiltInSpeaker() const;
     /** The user's effects on a track (or the master), in order. */
     juce::Array<te::Plugin*> effectsOn (int trackIndex) const;
 
