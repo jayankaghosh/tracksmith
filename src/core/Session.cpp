@@ -339,6 +339,52 @@ void Session::writeDrumNotes (te::Clip& c)
                      n.velocity, 0, um);
 }
 
+int Session::setUpKaraoke (const juce::File& backing, const juce::File& vocals, const juce::String& songName)
+{
+    if (isRecording() || ! backing.existsAsFile() || ! vocals.existsAsFile())
+        return -1;
+
+    auto name = cleanTrackName (songName);
+    auto copyIn = [&] (const juce::File& source, const juce::String& suffix)
+    {
+        auto dest = projectFolder.audioDir().getNonexistentChildFile (ProjectFolder::sanitiseName (name) + " (" + suffix + ")",
+                                                                      source.getFileExtension(), false);
+        return source.copyFileTo (dest) ? dest : juce::File();
+    };
+
+    auto backingFile = copyIn (backing, "backing"), vocalsFile = copyIn (vocals, "vocals");
+
+    if (backingFile == juce::File() || vocalsFile == juce::File())
+        return -1;
+
+    beginGesture ("Karaoke");
+
+    auto* backingTrack = addTrack ("Backing - " + name);
+    importAudio (numTracks() - 1, backingFile, {});
+
+    auto* guideTrack = addTrack ("Original vocal - " + name);
+    importAudio (numTracks() - 1, vocalsFile, {});
+
+    if (guideTrack != nullptr)
+        guideTrack->setMute (true);   // there to sing along with if you want it: unmute and turn it down
+
+    auto* yours = addTrack ("Your vocal", true);
+    auto index = numTracks() - 1;
+
+    if (yours != nullptr)
+        applyChain (index, "Vocal");
+
+    endGesture();
+
+    if (backingTrack == nullptr || yours == nullptr)
+        return -1;
+
+    setArmed (index, true);
+    setMetronome (false);
+    setLiveMonitoring (true);
+    return index;
+}
+
 te::AudioTrack* Session::addTrack (const juce::String& name, bool connectInput)
 {
     // User tracks go after the last user track, before the hidden return tracks.
@@ -394,12 +440,23 @@ bool Session::beginEdit (const juce::String& name)
 
 void Session::beginGesture (const juce::String& name)
 {
-    editPtr->getUndoManager().beginNewTransaction (name);
+    // Gestures nest: one started inside another joins the outer undo step.
+    if (gestureDepth++ == 0)
+        editPtr->getUndoManager().beginNewTransaction (name);
+
     gestureOpen = true;
 }
 
 void Session::endGesture()
 {
+    if (gestureDepth > 1)
+    {
+        --gestureDepth;
+        return;
+    }
+
+    gestureDepth = 0;
+
     // Still inside the gesture's undo step.
     for (auto id : drumsToRewrite)
         for (auto* t : userTracks())
@@ -417,6 +474,7 @@ void Session::cancelGesture()
         editPtr->getUndoManager().undoCurrentTransactionOnly();
 
     drumsToRewrite.clear();
+    gestureDepth = 0;
     gestureOpen = false;
 }
 

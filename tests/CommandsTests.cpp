@@ -27,6 +27,7 @@ struct CommandsTests : juce::UnitTest
 
         beginTest ("Cmd+E exports");
         expect (hasKey (commands::exportSong, KP ('e', cmd, 0)));
+        expect (hasKey (commands::karaoke, KP ('k', cmd | juce::ModifierKeys::shiftModifier, 0)));
 
         beginTest ("no two commands share a key");
         juce::Array<KP> seen;

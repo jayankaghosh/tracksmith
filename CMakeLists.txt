@@ -58,6 +58,7 @@ set(TS_UI_SOURCES
     src/ui/Theme.cpp
     src/ui/DrumPanel.cpp
     src/ui/PluginPanel.cpp
+    src/ui/KaraokeDialog.cpp
     src/ui/Commands.cpp
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp
