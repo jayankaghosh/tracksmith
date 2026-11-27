@@ -36,6 +36,7 @@ set(TS_CORE_SOURCES
     src/drums/DrumKitPlugin.cpp
     src/plugins/MachO.cpp
     src/plugins/PluginCatalogue.cpp
+    src/plugins/ScanWorker.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -55,6 +56,7 @@ set(TS_UI_SOURCES
     src/ui/DeviceBanner.cpp
     src/ui/Theme.cpp
     src/ui/DrumPanel.cpp
+    src/ui/PluginPanel.cpp
     src/ui/Commands.cpp
     src/ui/Widgets.cpp
     src/ui/MixerPanel.cpp

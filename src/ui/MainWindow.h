@@ -7,6 +7,7 @@
 #include "SidePanel.h"
 #include "EffectsRack.h"
 #include "DrumPanel.h"
+#include "PluginPanel.h"
 #include "core/Autosaver.h"
 #include "core/DeviceWatcher.h"
 #include "core/Selection.h"
@@ -92,6 +93,11 @@ private:
     void showBottomTab (int page);
     void addFromLibrary (const juce::String& key, int trackIndex);
     SidePanel sidePanel;
+    std::unique_ptr<PluginCatalogue> pluginCatalogue;
+    std::unique_ptr<PluginScanJob> pluginScan;
+    std::unique_ptr<PluginBrowser> pluginBrowser;
+    PluginWindows pluginWindows;
+    void addPlugin (const juce::String& identifier, int trackIndex, int position = -1);
     juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;
     Selection selection;

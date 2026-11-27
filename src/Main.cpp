@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
 #include "core/Format.h"
+#include "plugins/ScanWorker.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -12,13 +13,22 @@ public:
     const juce::String getApplicationName() override    { return "Tracksmith"; }
     const juce::String getApplicationVersion() override { return ProjectInfo::versionString; }
     /** The plugin scanner starts a second copy of the app to do the scanning. */
-    bool moreThanOneInstanceAllowed() override          { return getCommandLineParameters().contains (scanArgument); }
+    bool moreThanOneInstanceAllowed() override          { return isPluginScanWorkerCommandLine (getCommandLineParameters()); }
 
     void initialise (const juce::String& commandLine) override
     {
-        // Running as the plugin scanner's child process: no window, no engine, just scanning.
-        if (tracktion::PluginManager::startChildProcessPluginScan (commandLine))
+        // Running as the plugin scanner's helper: no window, no Dock icon, no engine, just scanning.
+        if (isPluginScanWorkerCommandLine (commandLine))
+        {
+           #if JUCE_MAC
+            juce::Process::setDockIconVisible (false);
+           #endif
+
+            if (! startPluginScanWorker (commandLine))
+                quit();
+
             return;
+        }
 
         juce::PropertiesFile::Options options;
         options.applicationName = "Tracksmith";
@@ -47,8 +57,6 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
-    static constexpr const char* scanArgument = "PluginScan";
-
     /** Earlier builds (and CoreAudio's default) opened devices at 512 samples, which is clearly
         audible when monitoring. Drop to a low buffer once; after that the user's choice stands. */
     void useLowLatencyBufferOnce()

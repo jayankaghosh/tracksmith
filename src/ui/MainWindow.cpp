@@ -25,6 +25,15 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
     sidePanel.onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
 
+    // Third-party plugins: the catalogue and its scanner live as long as the app, not the song.
+    pluginCatalogue = std::make_unique<PluginCatalogue> (engine, PluginCatalogue::defaultSettingsFile (engine));
+    pluginScan = std::make_unique<PluginScanJob> (*pluginCatalogue);
+    pluginBrowser = std::make_unique<PluginBrowser> (*pluginCatalogue, *pluginScan);
+    pluginBrowser->onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
+    pluginBrowser->onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
+    pluginBrowser->onManage = [this] { PluginManagerPanel::show (*pluginCatalogue, *pluginScan); };
+    sidePanel.setTabContent (1, pluginBrowser.get());
+
     for (auto* tab : { &mixerTab, &effectsTab, &drumsTab })
     {
         addAndMakeVisible (tab);
@@ -79,6 +88,7 @@ MainComponent::~MainComponent()
     if (session != nullptr)
         session->stop();
 
+    pluginWindows.closeAll();
     sidePanel.setTabContent (2, nullptr);
     drumLibrary = nullptr;
     stepEditor = nullptr;
@@ -147,6 +157,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
         saveSong (true);
     }
 
+    pluginWindows.closeAll();
     sidePanel.setTabContent (2, nullptr);
     drumLibrary = nullptr;
     stepEditor = nullptr;
@@ -214,6 +225,12 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
     rack = std::make_unique<EffectsRack> (*session, selection);
     rack->onMessage = [this] (const juce::String& m) { banner.show (m); };
+    rack->findPlugin = [this] (const juce::String& id) { return pluginCatalogue->find (id); };
+    rack->onOpenPlugin = [this] (te::Plugin& p)
+    {
+        if (! pluginWindows.open (p))
+            banner.show (p.getName() + " isn't installed on this Mac. It passes the sound through and keeps its settings.");
+    };
     addChildComponent (*rack);
 
     stepEditor = std::make_unique<StepEditor> (*session, selection);
@@ -345,6 +362,30 @@ void MainComponent::showBottomTab (int page)
     drumsTab.setToggleState (page == drumsPage, juce::dontSendNotification);
 }
 
+void MainComponent::addPlugin (const juce::String& identifier, int trackIndex, int position)
+{
+    auto desc = pluginCatalogue->find (identifier);
+
+    if (desc == nullptr)
+    {
+        banner.show ("That plugin is no longer installed. Scan again in the Plugins tab.");
+        return;
+    }
+
+    if (auto* p = session->addPlugin (trackIndex, *desc, position))
+    {
+        if (trackIndex >= 0)
+            selection.selectTrack (trackIndex);
+
+        showBottomTab (effectsPage);
+        pluginWindows.open (*p);   // most plugins are set up in their own window
+    }
+    else
+    {
+        banner.show (session->whyCantAddEffect (trackIndex));
+    }
+}
+
 void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
 {
     if (session == nullptr)
@@ -353,6 +394,12 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
     if (session->isRecording())
     {
         banner.show ("Effects can't be added while recording.");
+        return;
+    }
+
+    if (key.startsWith ("plugin:"))
+    {
+        addPlugin (key.fromFirstOccurrenceOf ("plugin:", false, false), trackIndex);
         return;
     }
 
@@ -893,6 +940,12 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
 
         if (info.categoryName == name)
             add (id);
+    }
+
+    if (name == "Audio")
+    {
+        m.addSeparator();
+        m.addItem ("Plugins...", [this] { PluginManagerPanel::show (*pluginCatalogue, *pluginScan); });
     }
 
     return m;
