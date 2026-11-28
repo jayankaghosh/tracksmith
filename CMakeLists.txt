@@ -47,6 +47,7 @@ set(TS_CORE_SOURCES
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
     src/core/InputLevel.cpp
+    src/core/ActiveSong.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/InputLevel_mac.cpp>
     src/core/Recovery.cpp
     src/core/Autosaver.cpp
@@ -74,6 +75,7 @@ set(TS_UI_SOURCES
     src/ui/TrackHeader.cpp
     src/ui/ArrangeView.cpp
     src/ui/MainWindow.cpp
+    src/ui/SongWindows.cpp
 )
 
 set(TS_DEFINITIONS

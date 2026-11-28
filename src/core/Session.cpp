@@ -87,11 +87,13 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     // Every song has its Reverb and Delay buses; adding them while loading isn't a user change.
     ensureSendBuses();
     ensureLoudnessMeter();
+    masterMeter();   // made on first use otherwise, which would count as a change to an untouched song
     removeStackedDuplicates (false);   // songs recorded with a take stacked on itself play it once again
     editPtr->getUndoManager().clearUndoHistory();
 
     // Tracktion tidies the state up while loading; only changes after that count.
     editPtr->dispatchPendingUpdatesSynchronously();
+    editContentOrder = contentOrder (editPtr->state);
     watchedState.addListener (this);
     setLiveMonitoring (false); // the app turns it on if the user asked to hear themselves
     setRecordingOffsetMs (recordingOffsetMs());  // inputs may be new since it was set
@@ -104,6 +106,31 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
         directMonitor.audioDeviceAboutToStart (device);
 
     editPtr->engine.getDeviceManager().deviceManager.addAudioCallback (&directMonitor);
+}
+
+juce::String Session::contentOrder (const juce::ValueTree& v)
+{
+    juce::String order;
+
+    for (auto c : v)
+        if (te::TrackList::isTrack (c))
+            order << c[te::IDs::id].toString() << ";";
+
+    return order;
+}
+
+void Session::valueTreeChildOrderChanged (juce::ValueTree& p, int, int)
+{
+    // The engine moves its own bookkeeping around inside the song; only moving tracks is a change.
+    if (p == editPtr->state)
+    {
+        auto now = contentOrder (p);
+        dirty = dirty || now != editContentOrder;
+        editContentOrder = now;
+        return;
+    }
+
+    dirty = dirty || isSongContent (p);
 }
 
 bool Session::isSongContent (const juce::ValueTree& v)
@@ -1440,8 +1467,31 @@ te::WaveAudioClip* Session::importAudio (int trackIndex, const juce::File& sourc
 }
 
 //==============================================================================
+void Session::setLive (bool on)
+{
+    if (! on && isRecording())
+        return;   // never cut a take short
+
+    live = on;
+
+    if (on)
+    {
+        editPtr->getTransport().ensureContextAllocated();
+        setLiveMonitoring (liveMonitoringOn);   // input monitoring is shared by every song, so it follows the live one
+    }
+    else
+    {
+        stop();
+        directMonitor.setHeardInputs ({});
+        editPtr->getTransport().freePlaybackContext();
+    }
+}
+
 void Session::play()
 {
+    if (canStart && ! canStart())
+        return;
+
     if (! editPtr->getTransport().isPlaying())
         resetLoudness();   // integrated loudness covers this play-through
 
@@ -1770,7 +1820,7 @@ juce::BigInteger Session::directlyHeardInputs() const
 
 void Session::updateDirectMonitor()
 {
-    directMonitor.setHeardInputs (directlyHeardInputs());
+    directMonitor.setHeardInputs (live ? directlyHeardInputs() : juce::BigInteger());
 }
 
 void Session::setLiveMonitoring (bool on)
@@ -1779,6 +1829,10 @@ void Session::setLiveMonitoring (bool on)
         return; // changing monitor mode makes Tracktion restart its transports, which ends the take
 
     liveMonitoringOn = on;
+
+    if (! live)
+        return;   // the inputs' monitoring belongs to the live song; this one's setting applies when it's live
+
     auto mode = on ? te::InputDevice::MonitorMode::automatic : te::InputDevice::MonitorMode::off;
 
     for (auto* d : editPtr->engine.getDeviceManager().getWaveInputDevices())
@@ -1797,7 +1851,7 @@ void Session::toggleRecord()
         return;
     }
 
-    if (recordProblem().isNotEmpty())
+    if (recordProblem().isNotEmpty() || (canStart && ! canStart()))
         return;
 
     clipsBeforeTake.clear();

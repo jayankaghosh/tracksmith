@@ -6,7 +6,7 @@ juce::Array<juce::CommandID> all()
 {
     juce::Array<juce::CommandID> ids;
 
-    for (int i = newSong; i <= renameSong; ++i)
+    for (int i = newSong; i <= closeWindow; ++i)
         ids.add (i);
 
     return ids;
@@ -33,6 +33,7 @@ void describe (juce::CommandID id, juce::ApplicationCommandInfo& info)
         case save:             set ("Save", "File", { KP ('s', cmd, 0) }); break;
         case saveAs:           set ("Save As...", "File", { KP ('s', cmd | shift, 0) }); break;
         case renameSong:       set ("Rename Song...", "File"); break;
+        case closeWindow:      set ("Close Window", "File", { KP ('w', cmd, 0) }); break;
         case revealSong:       set ("Show Song in Finder", "File"); break;
         case importAudio:      set ("Import Audio...", "File", { KP ('i', cmd, 0) }); break;
 

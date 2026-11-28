@@ -279,6 +279,14 @@ public:
     void setLiveMonitoring (bool on);
     bool liveMonitoring() const { return liveMonitoringOn; }
 
+    /** Whether this song is the one using the audio interface (see ActiveSong). A song that isn't
+        live stays stopped, hears no inputs and lets go of the engine's playback for it. */
+    void setLive (bool);
+    bool isLive() const { return live; }
+
+    /** Asked before play or record starts; returning false refuses (another song is recording). */
+    std::function<bool()> canStart;
+
     /** Inputs heard straight from the interface right now: with "Hear yourself" on, every input
         that no armed track is listening to (armed tracks are heard through their own effects). */
     juce::BigInteger directlyHeardInputs() const;
@@ -352,10 +360,17 @@ private:
         saved by the next save; the app always saves when a song is closed. */
     static bool isSongContent (const juce::ValueTree&);
 
-    void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier&) override { dirty = dirty || isSongContent (v); }
+    void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override
+    {
+        // The engine stamps the song whenever it tidies itself; that stamp alone isn't a change.
+        dirty = dirty || (id != te::IDs::lastSignificantChange && isSongContent (v));
+    }
     void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree&) override              { dirty = dirty || isSongContent (p); }
     void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree&, int) override       { dirty = dirty || isSongContent (p); }
-    void valueTreeChildOrderChanged (juce::ValueTree& p, int, int) override               { dirty = dirty || isSongContent (p); }
+    void valueTreeChildOrderChanged (juce::ValueTree& p, int, int) override;
+    /** The order of the song's tracks, as text. */
+    static juce::String contentOrder (const juce::ValueTree&);
+    juce::String editContentOrder;
 
     // te::TransportControl::Listener
     void recordingStopped (te::SyncPoint, bool discardRecordings) override;
@@ -392,6 +407,7 @@ private:
     juce::ValueTree watchedState;
     bool dirty = false;
     bool liveMonitoringOn = false;
+    bool live = true;
     bool gestureOpen = false;
     bool lowLatencyOn = true;
     juce::Array<te::EditItemID> clipsBeforeTake;   // what was already there, to tell the new takes apart
