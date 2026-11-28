@@ -35,6 +35,10 @@ TrackHeader::TrackHeader (Session& s, Selection& sel, int i) : session (s), sele
     kitChip.setTooltip ("This drum track's kit");
     kitChip.onClick = [this] { drumui::showKitMenu (session, index, kitChip); };
 
+    addChildComponent (inputLight);
+    inputLight.setTooltip ("Your input's level as it arrives. Green is good, amber is loud, and red means it is "
+                           "clipping, which sounds like crackling: turn the gain knob on your interface down.");
+
     addChildComponent (fxBadge);
     fxBadge.setWantsKeyboardFocus (false);
     fxBadge.setTooltip ("Show this track's effects");
@@ -126,6 +130,7 @@ void TrackHeader::refresh()
         if (auto name = kitDisplayName (kit->getKit()); kitChip.getButtonText() != name)
             kitChip.setButtonText (name);
     tunerButton.setVisible (current.isNotEmpty() && ! session.isDrumTrack (index));
+    inputLight.setVisible (current.isNotEmpty() && ! drum);
 
     if (auto* v = t->getVolumePlugin())
     {
@@ -137,6 +142,43 @@ void TrackHeader::refresh()
     layoutChips();
 
     repaint();
+}
+
+void TrackHeader::updateInputLight()
+{
+    auto shown = inputLight.isVisible();
+    auto peak = shown ? session.takeInputPeak (index) : 0.0f;
+    auto state = inputLightFor (peak);
+    auto now = juce::Time::getMillisecondCounterHiRes();
+
+    if (state == InputLight::clipping)
+        clipLitUntilMs = now + 3000.0;
+    else if (now < clipLitUntilMs)
+        state = InputLight::clipping;
+
+    if (state != inputLight.state)
+    {
+        inputLight.state = state;
+        inputLight.repaint();
+    }
+}
+
+void TrackHeader::InputLightDot::paint (juce::Graphics& g)
+{
+    auto dot = getLocalBounds().toFloat().withSizeKeepingCentre (8.0f, 8.0f);
+
+    if (state == InputLight::off)
+    {
+        g.setColour (colours::line);
+        g.drawEllipse (dot.reduced (0.5f), 1.0f);
+        return;
+    }
+
+    auto c = state == InputLight::clipping ? colours::record : state == InputLight::hot ? colours::amber : colours::ok;
+    g.setColour (c.withAlpha (0.3f));
+    g.fillEllipse (dot.expanded (2.0f));
+    g.setColour (c);
+    g.fillEllipse (dot);
 }
 
 void TrackHeader::paint (juce::Graphics& g)
@@ -231,6 +273,9 @@ void TrackHeader::layoutChips()
         auto inputWidth = juce::jlimit (60, 118, juce::GlyphArrangement::getStringWidthInt (font, inputBox.getText()) + 26);
         inputBox.setBounds (row.removeFromLeft (inputWidth));
     }
+
+    if (inputLight.isVisible())
+        inputLight.setBounds (row.removeFromLeft (14));
 
     row.removeFromLeft (6);
 

@@ -963,6 +963,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (! recording); break;
         case commands::closeWindow:
             info.setActive (! recording && app.closeWindow != nullptr); break;
+        case commands::restartAudio:
+            info.setActive (! recording && app.restartAudio != nullptr); break;
         case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
         case commands::addTrack: case commands::exportSong: case commands::karaoke: case commands::saveAs: case commands::renameSong:
@@ -1015,7 +1017,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 
 
     if (session == nullptr && info.commandID != commands::newSong && info.commandID != commands::openSong && info.commandID != commands::audioSettings
-         && info.commandID != commands::closeWindow)
+         && info.commandID != commands::closeWindow && info.commandID != commands::restartAudio)
         return false;
 
     auto index = selection.selectedTrack();
@@ -1029,6 +1031,9 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::saveAs:           saveSongAs(); break;
         case commands::renameSong:       renameSongDialog(); break;
         case commands::closeWindow:      if (app.closeWindow) app.closeWindow (*this); break;
+        case commands::restartAudio:
+            if (app.restartAudio) { app.restartAudio(); banner.show ("Audio restarted."); }
+            break;
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
         case commands::measureLatency:   showCalibration(); break;

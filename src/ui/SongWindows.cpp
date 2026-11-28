@@ -48,21 +48,51 @@ SongWindows::SongWindows (AppContext& a) : app (a)
 
                 w->content().notify (message);
             }
+
+            // The replacement is opened while macOS is still switching devices (headphones out, speakers in),
+            // which can leave the sound garbled until the audio is opened again. So open it again once
+            // things have settled, as restarting the app would.
+            juce::Timer::callAfterDelay (1500, [this, alive = std::weak_ptr<bool> (alive)]
+            {
+                if (! alive.expired())
+                    restartAudio();
+            });
         },
-        [this] (const juce::String& returned)
+        [this] (const DeviceWatcher::Roles& back)
         {
             if (auto* live = app.activeSong.current(); live != nullptr && live->isRecording())
                 return;
 
             auto& dm = app.engine.getDeviceManager().deviceManager;
             auto setup = dm.getAudioDeviceSetup();
-            setup.inputDeviceName = returned;
-            setup.outputDeviceName = returned;
+            setup.inputDeviceName = back.input;
+            setup.outputDeviceName = back.output;
 
             if (dm.setAudioDeviceSetup (setup, true).isEmpty())
                 for (auto& w : windows)
-                    w->content().notify (returned + " is back.");
+                    w->content().notify ("Switched back to " + (back.input == back.output || back.input.isEmpty()
+                                                                    ? back.output : back.input + " and " + back.output) + ".");
         });
+
+    app.restartAudio = [this] { restartAudio(); };
+}
+
+void SongWindows::restartAudio()
+{
+    if (auto* live = app.activeSong.current(); live != nullptr && live->isRecording())
+        return;   // never cut a take short; it's tried again from the menu
+
+    for (auto& w : windows)
+        if (auto* s = w->content().currentSession())
+            s->stop();
+
+    // A fresh open, exactly as at launch: close the device, then open the same input and output again.
+    auto& dm = app.engine.getDeviceManager().deviceManager;
+    auto setup = dm.getAudioDeviceSetup();
+    dm.closeAudioDevice();
+
+    if (dm.setAudioDeviceSetup (setup, true).isNotEmpty())
+        dm.restartLastAudioDevice();
 }
 
 SongWindows::~SongWindows()
@@ -76,6 +106,7 @@ SongWindows::~SongWindows()
     app.songsChanged = nullptr;
     app.windowNames = nullptr;
     app.showWindow = nullptr;
+    app.restartAudio = nullptr;
 }
 
 void SongWindows::openStartupSongs()

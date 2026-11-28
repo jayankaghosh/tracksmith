@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DirectMonitor.h"
+#include "InputPeaks.h"
 #include "LoudnessMeter.h"
 
 #include "ProjectFolder.h"
@@ -270,6 +271,10 @@ public:
     /** The interface channel (0-based) an input reads from, or -1. */
     int deviceChannelFor (const juce::String& inputName) const;
 
+    /** The loudest raw sample on this track's input (before any effect) since the last call; 0 with no input. */
+    float takeInputPeak (int trackIndex);
+    InputPeaks& inputLevels() { return inputPeaks; }
+
     /** Arming a track disarms any other track on the same input (one take per input). */
     void setArmed (int trackIndex, bool);
     bool isArmed (int trackIndex) const;
@@ -416,5 +421,8 @@ private:
     void restorePausedEffects();
 
     JUCE_DECLARE_NON_COPYABLE (Session)
+
+    // Last, so the song (editPtr) exists when it is made.
+    InputPeaks inputPeaks { editPtr->engine.getDeviceManager().deviceManager };   // raw input levels, for the input lights
 };
 }

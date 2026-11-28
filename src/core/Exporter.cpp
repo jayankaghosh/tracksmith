@@ -35,11 +35,16 @@ const std::vector<ExportPreset>& exportPresets()
     return presets;
 }
 
+juce::File defaultExportsDir()
+{
+    return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Tracksmith Exports");
+}
+
 ExportSettings defaultExportSettings (const Session& session)
 {
     auto s = exportPresets().front().settings;
-    s.destination = session.folder().root.getChildFile ("Exports")
-                        .getChildFile (safeFileName (session.folder().name()) + ExportSettings::extensionFor (s.format));
+    // Not inside the song: Finder shows a song as one document, which would hide its exports.
+    s.destination = defaultExportsDir().getChildFile (safeFileName (session.folder().name()) + ExportSettings::extensionFor (s.format));
     return s;
 }
 

@@ -23,6 +23,9 @@ public:
     /** At quit: saves and closes every song. */
     void closeAll();
 
+    /** Closes the audio interface and opens it again, as restarting the app would. */
+    void restartAudio();
+
     /** How many windows are showing a song. */
     int size() const
     {

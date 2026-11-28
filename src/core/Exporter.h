@@ -34,7 +34,10 @@ struct ExportPreset
 /** "For video and Instagram", "To send to people", "Master", "Lossless". */
 const std::vector<ExportPreset>& exportPresets();
 
-/** The first preset, saving to "<song folder>/Exports/<song name>.<ext>". */
+/** Where exports go unless you choose another place: ~/Music/Tracksmith Exports */
+juce::File defaultExportsDir();
+
+/** The first preset, saving to "~/Music/Tracksmith Exports/<song name>.<ext>". */
 ExportSettings defaultExportSettings (const Session&);
 
 

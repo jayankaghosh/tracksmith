@@ -14,7 +14,7 @@ enum ID : int
     muteTrack, soloTrack, armTrack, addMarker, zoomIn, zoomOut,
     audioSettings, importAudio, measureLatency,
     nudgeLeftFine, nudgeRightFine, moveBy, lowLatency, exportSong, karaoke,
-    saveAs, renameSong, closeWindow
+    saveAs, renameSong, closeWindow, restartAudio
 };
 
 /** All IDs, in menu order. */

@@ -109,8 +109,10 @@ struct ExportTests : juce::UnitTest
 
             auto s = songWith ({ { "Guitar", 220.0 } });
             auto d = defaultExportSettings (*s);
-            expect (d.destination == s->folder().root.getChildFile ("Exports").getChildFile (s->folder().name() + ".wav"),
-                    d.destination.getFullPathName());
+            // Exports go next to the songs, not inside one (Finder shows a song as a single document).
+            auto exports = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Tracksmith Exports");
+            expect (d.destination == exports.getChildFile (s->folder().name() + ".wav"), d.destination.getFullPathName());
+            expect (! d.destination.isAChildOf (s->folder().root));
         }
 
         beginTest ("file names are made safe");
