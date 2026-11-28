@@ -171,6 +171,14 @@ void MainComponent::openStartupSong()
 
 void MainComponent::openSong (const ProjectFolder& folder)
 {
+    closeSong();
+    session = Session::open (engine, folder);
+    pluginCatalogue->loadingFinished();   // every plugin in the song loaded without taking the app down
+    showOpenedSong (folder);
+}
+
+void MainComponent::closeSong()
+{
     if (session != nullptr)
     {
         session->stop();
@@ -189,9 +197,10 @@ void MainComponent::openSong (const ProjectFolder& folder)
     session = nullptr;
 
     selection.clear();
-    session = Session::open (engine, folder);
-    pluginCatalogue->loadingFinished();   // every plugin in the song loaded without taking the app down
+}
 
+void MainComponent::showOpenedSong (const ProjectFolder& folder)
+{
     if (session == nullptr)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't open song",
@@ -212,6 +221,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
     transport = std::make_unique<TransportBar> (*session);
     transport->onRecordPressed = [this] { record(); };
     transport->onSettingsPressed = [this] { showAudioSettings(); };
+    transport->onSongNamePressed = [this] { renameSongDialog(); };
     transport->onHearYourselfChanged = [this] (bool on)
     {
         properties.getUserSettings()->setValue ("hearYourself", on);
@@ -304,30 +314,127 @@ bool MainComponent::saveSong (bool force)
     return false;
 }
 
-void MainComponent::newSongDialog()
+void MainComponent::newSong()
 {
     auto dir = ProjectFolder::defaultSongsDir();
     dir.createDirectory();
 
-    auto* w = new juce::AlertWindow ("New song", "Name your song:", juce::MessageBoxIconType::NoIcon);
-    w->addTextEditor ("name", ProjectFolder::firstFreeName (dir, "New Song"));
-    w->addButton ("Create", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    ProjectFolder folder;
+
+    if (auto r = ProjectFolder::create (dir, ProjectFolder::firstFreeName (dir, "Untitled"), folder); r.wasOk())
+        openSong (folder);
+    else
+        banner.show (r.getErrorMessage());
+}
+
+void MainComponent::save()
+{
+    if (session != nullptr && session->folder().isUntitled() && ! session->isRecording())
+        saveSongAs();
+    else
+        saveSong (true);
+}
+
+void MainComponent::saveSongAs()
+{
+    if (session == nullptr)
+        return;
+
+    if (session->isRecording())
+    {
+        banner.show ("Stop recording before saving the song under another name.");
+        return;
+    }
+
+    saveSong (true);   // nothing is lost whatever happens next
+
+    auto current = session->folder();
+    auto suggested = current.isUntitled() ? juce::String() : current.name();
+    auto startIn = current.isUntitled() ? ProjectFolder::defaultSongsDir() : current.root.getParentDirectory();
+
+    chooser = std::make_unique<juce::FileChooser> (current.isUntitled() ? "Name your song" : "Save the song as",
+                                                   startIn.getChildFile (suggested), "*" + juce::String (ProjectFolder::folderExtension));
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode, [safe, current] (const juce::FileChooser& fc)
+    {
+        auto dest = fc.getResult();
+
+        if (safe == nullptr || dest == juce::File() || safe->session == nullptr || safe->session->folder().root != current.root)
+            return;
+
+        if (dest.withFileExtension ({}) == current.root.withFileExtension ({}))
+        {
+            safe->saveSong (true);
+            return;
+        }
+
+        if (current.isUntitled())
+        {
+            // An untitled song simply becomes the named one: no "Untitled" copy is left behind.
+            safe->relocateSong ([dest] (const ProjectFolder& song, ProjectFolder& out) { return ProjectFolder::moveTo (song, dest, out); });
+            return;
+        }
+
+        ProjectFolder copy;
+
+        if (auto r = ProjectFolder::copyTo (current, dest, copy); r.wasOk())
+        {
+            safe->openSong (copy);
+            safe->banner.show ("Saved as \"" + copy.name() + "\". \"" + current.name() + "\" is still where it was.");
+        }
+        else
+        {
+            safe->banner.show (r.getErrorMessage());
+        }
+    });
+}
+
+void MainComponent::renameSongDialog()
+{
+    if (session == nullptr)
+        return;
+
+    if (session->isRecording())
+    {
+        banner.show ("Stop recording before renaming the song.");
+        return;
+    }
+
+    auto* w = new juce::AlertWindow ("Rename song", "New name:", juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("name", session->folder().isUntitled() ? juce::String() : session->folder().name());
+    w->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
     w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     juce::Component::SafePointer<MainComponent> safe (this);
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, dir] (int result)
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
     {
-        if (safe == nullptr || result != 1)
+        if (safe == nullptr || result != 1 || safe->session == nullptr)
             return;
 
-        ProjectFolder folder;
-        auto name = ProjectFolder::firstFreeName (dir, w->getTextEditorContents ("name"));
+        auto name = w->getTextEditorContents ("name");
 
-        if (auto r = ProjectFolder::create (dir, name, folder); r.wasOk())
-            safe->openSong (folder);
-        else
-            safe->banner.show (r.getErrorMessage());
+        if (name.trim().isEmpty())
+        {
+            safe->banner.show ("Type a name for the song.");
+            return;
+        }
+
+        safe->relocateSong ([name] (const ProjectFolder& song, ProjectFolder& out) { return ProjectFolder::rename (song, name, out); });
     }), true);
+}
+
+void MainComponent::relocateSong (std::function<juce::Result (const ProjectFolder&, ProjectFolder&)> move)
+{
+    auto from = session->folder();
+    closeSong();   // the engine lets go of the song's files before they move
+
+    ProjectFolder to;
+    auto r = move (from, to);
+    openSong (r.wasOk() ? to : from);
+
+    if (r.failed())
+        banner.show (r.getErrorMessage());
 }
 
 void MainComponent::openSongDialog()
@@ -839,7 +946,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (! recording); break;
         case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
-        case commands::addTrack: case commands::exportSong: case commands::karaoke:
+        case commands::addTrack: case commands::exportSong: case commands::karaoke: case commands::saveAs: case commands::renameSong:
             info.setActive (hasSong && ! recording); break;
         case commands::deleteSelection:
             info.setActive (hasSong && ! recording && selection.hasTrack()); break;
@@ -896,9 +1003,11 @@ bool MainComponent::perform (const InvocationInfo& info)
 
     switch (info.commandID)
     {
-        case commands::newSong:          newSongDialog(); break;
+        case commands::newSong:          newSong(); break;
         case commands::openSong:         openSongDialog(); break;
-        case commands::save:             saveSong (true); break;
+        case commands::save:             save(); break;
+        case commands::saveAs:           saveSongAs(); break;
+        case commands::renameSong:       renameSongDialog(); break;
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
         case commands::measureLatency:   showCalibration(); break;
@@ -1046,7 +1155,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
     {
         for (auto id : { commands::newSong, commands::openSong }) add (id);
         m.addSeparator();
-        for (auto id : { commands::save, commands::revealSong }) add (id);
+        for (auto id : { commands::save, commands::saveAs, commands::renameSong, commands::revealSong }) add (id);
         m.addSeparator();
         for (auto id : { commands::importAudio, commands::exportSong }) add (id);
         m.addSeparator();

@@ -224,6 +224,7 @@ void TransportBar::mouseMove (const juce::MouseEvent& e)
 {
     setMouseCursor (tempoArea.contains (e.getPosition()) ? juce::MouseCursor::UpDownResizeCursor
                     : timeSigArea.contains (e.getPosition()) || statusArea.contains (e.getPosition()) || lufsArea.contains (e.getPosition())
+                       || brandArea.contains (e.getPosition())
                         ? juce::MouseCursor::PointingHandCursor
                     : juce::MouseCursor::NormalCursor);
 }
@@ -233,11 +234,20 @@ juce::String TransportBar::getTooltip()
     if (lufsArea.contains (getMouseXYRelative()))
         return lufsTooltip;
 
+    if (brandArea.contains (getMouseXYRelative()))
+        return "Click to rename the song";
+
     return juce::SettableTooltipClient::getTooltip();
 }
 
 void TransportBar::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.eventComponent == this && brandArea.contains (e.getPosition()) && onSongNamePressed)
+    {
+        onSongNamePressed();
+        return;
+    }
+
     if (e.eventComponent == this && lufsArea.contains (e.getPosition()))
     {
         session.resetLoudness();

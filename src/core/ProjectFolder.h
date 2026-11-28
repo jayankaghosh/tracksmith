@@ -27,7 +27,20 @@ struct ProjectFolder
     /** The songs among the paths macOS passes when songs are opened from Finder (quoted, space separated). */
     static juce::Array<juce::File> songsIn (const juce::String& paths);
 
-    /** "base", or "base 2", "base 3"... whichever song folder doesn't exist yet in parentDir. */
+    /** True for a song nobody has named yet ("Untitled", "Untitled 1"...): saving it asks for a name. */
+    bool isUntitled() const;
+
+    /** Renames the song where it is. Fails if the name is empty or another song already has it. */
+    static juce::Result rename (const ProjectFolder& song, const juce::String& newName, ProjectFolder& out);
+
+    /** Copies the whole song (audio included) to dest (".tracksmith" is added if missing).
+        Never replaces an existing song. */
+    static juce::Result copyTo (const ProjectFolder& song, const juce::File& dest, ProjectFolder& out);
+
+    /** Moves the whole song to dest, like copyTo but leaving nothing behind. */
+    static juce::Result moveTo (const ProjectFolder& song, const juce::File& dest, ProjectFolder& out);
+
+    /** "base", or "base 1", "base 2"... whichever song folder doesn't exist yet in parentDir. */
     static juce::String firstFreeName (const juce::File& parentDir, const juce::String& base);
 
     /** Where new songs go: ~/Music/Tracksmith */
