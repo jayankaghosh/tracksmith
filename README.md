@@ -27,7 +27,9 @@ To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folde
 Milestones 1 to 6 and karaoke mode are in place.
 
 **Recording**
-- Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take.
+- Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take. Finder shows each as one document; double-click to open it.
+- Each song opens in its own window (Window menu to switch); the songs open at quit come back at launch. Only one song uses the audio interface at a time: the one in front, unless another is still playing or recording. Play in one window stops the other; nothing else can start while a song records.
+- New songs are "Untitled", "Untitled 1"...; Save names one the first time, Save As copies a song, Rename Song (or click its name) renames it. An untouched new song leaves nothing behind when closed.
 - Any audio interface; each input channel is its own mono input; one armed track per input.
 - "Hear yourself" switch for live monitoring, with or without a track: armed tracks are heard through their effects, every other input straight from the interface; 128-sample buffer by default; Bluetooth devices flagged.
 - Metronome (never in exports), count-in, loop recording with takes, punch in/out.
@@ -94,6 +96,7 @@ Milestones 1 to 6 and karaoke mode are in place.
 | Cmd+I | Import audio | Cmd+= / Cmd+- | Zoom |
 | Cmd+E | Export | | |
 | Cmd+, | Audio settings | Cmd+N / Cmd+O / Cmd+S | New / open / save |
+| Cmd+Shift+S | Save as | Cmd+W | Close window |
 
 Playback pauses by itself after the last recording.
 

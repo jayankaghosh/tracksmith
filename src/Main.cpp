@@ -3,7 +3,7 @@
 #include "core/ProjectFolder.h"
 #include "core/Format.h"
 #include "plugins/ScanWorker.h"
-#include "ui/MainWindow.h"
+#include "ui/SongWindows.h"
 #include "ui/Theme.h"
 
 namespace ts
@@ -41,15 +41,18 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
         engine = createEngine ("Tracksmith");
         useLowLatencyBufferOnce();
-        window = std::make_unique<MainWindow> (*engine, properties);
+        context = std::make_unique<AppContext> (*engine, properties);
+        windows = std::make_unique<SongWindows> (*context);
+        windows->openStartupSongs();
     }
 
     void shutdown() override
     {
-        if (window != nullptr)
-            window->content().saveSong (true);
+        if (windows != nullptr)
+            windows->closeAll();   // saves every song
 
-        window = nullptr;
+        windows = nullptr;
+        context = nullptr;
         engine = nullptr;
         properties.closeFiles();
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -60,13 +63,16 @@ public:
     /** On macOS this is also how songs double-clicked in Finder arrive. */
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
-        if (window == nullptr)
+        if (windows == nullptr)
             return;
 
-        if (auto songs = ProjectFolder::songsIn (commandLine); ! songs.isEmpty())
+        // Each song double-clicked in Finder opens in its own window (or comes forward if it's open).
+        for (auto& song : ProjectFolder::songsIn (commandLine))
         {
-            window->content().openSongFile (songs.getFirst());
-            window->toFront (true);
+            ProjectFolder folder;
+
+            if (ProjectFolder::open (song, folder).wasOk())
+                windows->open (folder);
         }
     }
 
@@ -98,7 +104,8 @@ private:
     Theme theme;
     juce::ApplicationProperties properties;
     std::unique_ptr<te::Engine> engine;
-    std::unique_ptr<MainWindow> window;
+    std::unique_ptr<AppContext> context;
+    std::unique_ptr<SongWindows> windows;
 };
 }
 

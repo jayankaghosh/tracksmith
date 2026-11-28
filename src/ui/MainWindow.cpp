@@ -17,8 +17,8 @@ namespace
 
 }
 
-MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
-    : engine (e), properties (p)
+MainComponent::MainComponent (AppContext& a)
+    : app (a), engine (a.engine), properties (a.properties), pluginCatalogue (&a.plugins), pluginScan (&a.pluginScan)
 {
     setWantsKeyboardFocus (true);
 
@@ -26,21 +26,12 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
     sidePanel.onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
     sidePanel.onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
 
-    // Third-party plugins: the catalogue and its scanner live as long as the app, not the song.
-    pluginCatalogue = std::make_unique<PluginCatalogue> (engine, PluginCatalogue::defaultSettingsFile (engine));
-    pluginScan = std::make_unique<PluginScanJob> (*pluginCatalogue);
+    // Third-party plugins: the catalogue and its scanner are shared by every window.
     pluginBrowser = std::make_unique<PluginBrowser> (*pluginCatalogue, *pluginScan);
     pluginBrowser->onAdd = [this] (const juce::String& key) { addFromLibrary (key, selection.hasTrack() ? selection.selectedTrack() : -1); };
     pluginBrowser->onDragStarted = [this] { if (rack != nullptr) showBottomTab (effectsPage); };
     pluginBrowser->onManage = [this] { showPluginManager(); };
-    pluginBrowser->canScan = [this] { return session == nullptr || ! session->isRecording(); };
-
-    // A plugin that crashes the app while a song loads is not loaded again until the user retries it.
-    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&engine.getEngineBehaviour()))
-    {
-        b->isPluginBlocked = [this] (const juce::String& id) { return pluginCatalogue->isBlockedFromLoading (id); };
-        b->onPluginLoading = [this] (const juce::String& id) { pluginCatalogue->noteLoading (id); };
-    }
+    pluginBrowser->canScan = [this] { return app.activeSong.current() == nullptr || ! app.activeSong.current()->isRecording(); };
     sidePanel.setTabContent (1, pluginBrowser.get());
 
     for (auto* tab : { &mixerTab, &effectsTab, &drumsTab })
@@ -59,32 +50,6 @@ MainComponent::MainComponent (te::Engine& e, juce::ApplicationProperties& p)
 
     addChildComponent (banner);
 
-    deviceWatcher = std::make_unique<DeviceWatcher> (engine.getDeviceManager().deviceManager,
-        [this] (const juce::String& lost)
-        {
-            // Any take in progress was already ended (and kept) when the device stopped.
-            if (session != nullptr)
-                session->stop();
-
-            auto* now = engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
-            banner.show (lost + " was disconnected. "
-                         + (now != nullptr ? "Now using " + now->getName() + "." : juce::String ("No audio device is available."))
-                         + " Plug it back in and Tracksmith will switch back.");
-        },
-        [this] (const juce::String& returned)
-        {
-            if (session != nullptr && session->isRecording())
-                return;
-
-            auto& dm = engine.getDeviceManager().deviceManager;
-            auto setup = dm.getAudioDeviceSetup();
-            setup.inputDeviceName = returned;
-            setup.outputDeviceName = returned;
-
-            if (dm.setAudioDeviceSetup (setup, true).isEmpty())
-                banner.show (returned + " is back.");
-        });
-
     commandManager.registerAllCommandsForTarget (this);
     commandManager.setFirstCommandTarget (this);
     addKeyListener (commandManager.getKeyMappings());
@@ -100,13 +65,8 @@ MainComponent::~MainComponent()
     if (pluginManagerWindow != nullptr)
         delete pluginManagerWindow.getComponent();
 
-    pluginScan->stop (3000);
-
-    if (auto* b = dynamic_cast<TracksmithBehaviour*> (&engine.getEngineBehaviour()))
-    {
-        b->isPluginBlocked = nullptr;
-        b->onPluginLoading = nullptr;
-    }
+    if (session != nullptr)
+        app.activeSong.forget (*session);
 
     pluginWindows.closeAll();
     sidePanel.setTabContent (2, nullptr);
@@ -179,10 +139,13 @@ void MainComponent::openSong (const ProjectFolder& folder)
 
 void MainComponent::closeSong()
 {
+    songIsNew = false;
+
     if (session != nullptr)
     {
         session->stop();
         saveSong (true);
+        app.activeSong.forget (*session);
     }
 
     pluginWindows.closeAll();
@@ -207,6 +170,17 @@ void MainComponent::showOpenedSong (const ProjectFolder& folder)
                                                 "Tracksmith couldn't read " + folder.root.getFullPathName());
         return;
     }
+
+    // Only one open song uses the audio interface; pressing play here takes it over unless another song records.
+    session->canStart = [this]
+    {
+        if (session != nullptr && app.activeSong.requestStart (*session))
+            return true;
+
+        banner.show ("Another song is recording. Stop it there first.");
+        return false;
+    };
+    app.activeSong.focus (*session);
 
     session->setLiveMonitoring (properties.getUserSettings()->getBoolValue ("hearYourself", false));
     session->setLowLatencyMonitoring (properties.getUserSettings()->getBoolValue ("lowLatencyMonitoring", true));
@@ -295,7 +269,10 @@ void MainComponent::showOpenedSong (const ProjectFolder& folder)
     }
 
     if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
-        w->setName ("Tracksmith - " + folder.name());
+        w->setName (folder.name() + " - Tracksmith");
+
+    if (app.songsChanged)
+        app.songsChanged();
 
     resized();
     banner.toFront (false);
@@ -314,17 +291,54 @@ bool MainComponent::saveSong (bool force)
     return false;
 }
 
+bool MainComponent::isBlank() const
+{
+    return songIsNew && session != nullptr && session->folder().isUntitled() && session->numTracks() == 0
+        && ! session->hasUnsavedChanges() && ! session->isRecording();
+}
+
+void MainComponent::closeSongDiscardingIfBlank()
+{
+    if (session == nullptr)
+        return;
+
+    auto blank = isBlank();
+    auto folder = session->folder();
+    closeSong();
+
+    // An untouched new song leaves nothing behind (only ever an empty Audio folder and the song file).
+    if (blank && folder.audioDir().findChildFiles (juce::File::findFilesAndDirectories, true).isEmpty())
+        folder.root.deleteRecursively();
+}
+
+void MainComponent::windowActivated()
+{
+    if (session != nullptr)
+        app.activeSong.focus (*session);
+}
+
 void MainComponent::newSong()
 {
+    if (app.newWindow)
+    {
+        app.newWindow();
+        return;
+    }
+
     auto dir = ProjectFolder::defaultSongsDir();
     dir.createDirectory();
 
     ProjectFolder folder;
 
     if (auto r = ProjectFolder::create (dir, ProjectFolder::firstFreeName (dir, "Untitled"), folder); r.wasOk())
+    {
         openSong (folder);
+        markNewSong();
+    }
     else
+    {
         banner.show (r.getErrorMessage());
+    }
 }
 
 void MainComponent::save()
@@ -462,13 +476,16 @@ void MainComponent::openSongFile (const juce::File& f)
 
     ProjectFolder folder;
 
-    if (session != nullptr && ProjectFolder::open (f, folder).wasOk() && folder.root == session->folder().root)
-        return;   // already open
-
-    if (auto r = ProjectFolder::open (f, folder); r.wasOk())
-        openSong (folder);
-    else
+    if (auto r = ProjectFolder::open (f, folder); r.failed())
+    {
         banner.show ("That isn't a Tracksmith song (its name should end in .tracksmith).");
+        return;
+    }
+
+    if (app.openInWindow)
+        app.openInWindow (folder, *this);
+    else if (session == nullptr || folder.root != session->folder().root)
+        openSong (folder);
 }
 
 void MainComponent::showAudioSettings()
@@ -944,6 +961,8 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
     {
         case commands::newSong: case commands::openSong: case commands::audioSettings:
             info.setActive (! recording); break;
+        case commands::closeWindow:
+            info.setActive (! recording && app.closeWindow != nullptr); break;
         case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
         case commands::addTrack: case commands::exportSong: case commands::karaoke: case commands::saveAs: case commands::renameSong:
@@ -995,7 +1014,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         return false;
 
 
-    if (session == nullptr && info.commandID != commands::newSong && info.commandID != commands::openSong && info.commandID != commands::audioSettings)
+    if (session == nullptr && info.commandID != commands::newSong && info.commandID != commands::openSong && info.commandID != commands::audioSettings
+         && info.commandID != commands::closeWindow)
         return false;
 
     auto index = selection.selectedTrack();
@@ -1008,6 +1028,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::save:             save(); break;
         case commands::saveAs:           saveSongAs(); break;
         case commands::renameSong:       renameSongDialog(); break;
+        case commands::closeWindow:      if (app.closeWindow) app.closeWindow (*this); break;
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
         case commands::measureLatency:   showCalibration(); break;
@@ -1143,7 +1164,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 //==============================================================================
 juce::StringArray MainComponent::getMenuBarNames()
 {
-    return { "File", "Edit", "Track", "Transport", "View", "Audio" };
+    return { "File", "Edit", "Track", "Transport", "View", "Audio", "Window" };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& name)
@@ -1156,6 +1177,8 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         for (auto id : { commands::newSong, commands::openSong }) add (id);
         m.addSeparator();
         for (auto id : { commands::save, commands::saveAs, commands::renameSong, commands::revealSong }) add (id);
+        m.addSeparator();
+        add (commands::closeWindow);
         m.addSeparator();
         for (auto id : { commands::importAudio, commands::exportSong }) add (id);
         m.addSeparator();
@@ -1191,44 +1214,68 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         m.addItem ("Plugins...", [this] { showPluginManager(); });
     }
 
+    if (name == "Window" && app.windowNames && app.showWindow)
+    {
+        auto names = app.windowNames();
+        auto here = session != nullptr ? session->folder().name() : juce::String();
+
+        for (int i = 0; i < names.size(); ++i)
+            m.addItem (juce::PopupMenu::Item (names[i]).setTicked (names[i] == here)
+                                                       .setAction ([this, i] { app.showWindow (i); }));
+    }
+
     return m;
 }
 
+void MainComponent::menuItemSelected (int, int) {}
+
 //==============================================================================
-MainWindow::MainWindow (te::Engine& engine, juce::ApplicationProperties& props)
-    : DocumentWindow ("Tracksmith", colours::background, DocumentWindow::allButtons)
+MainWindow::MainWindow (AppContext& a)
+    : DocumentWindow ("Tracksmith", colours::background, DocumentWindow::allButtons), app (a)
 {
-    mainComponent = new MainComponent (engine, props);
+    mainComponent = new MainComponent (app);
     setUsingNativeTitleBar (true);
     setContentOwned (mainComponent, true);
     setResizable (true, true);
     setResizeLimits (900, 560, 10000, 10000);
     centreWithSize (1280, 800);
-    setVisible (true);
 
     mainComponent->setApplicationCommandManagerToWatch (&mainComponent->getCommandManager());
     addKeyListener (mainComponent->getCommandManager().getKeyMappings());
 
-   #if JUCE_MAC
-    juce::MenuBarModel::setMacMainMenu (mainComponent);
-   #else
+   #if ! JUCE_MAC
     setMenuBar (mainComponent);
    #endif
-
-    mainComponent->openStartupSong();
 }
 
 MainWindow::~MainWindow()
 {
    #if JUCE_MAC
-    juce::MenuBarModel::setMacMainMenu (nullptr);
+    if (juce::MenuBarModel::getMacMainMenu() == mainComponent)
+        juce::MenuBarModel::setMacMainMenu (nullptr);
    #else
     setMenuBar (nullptr);
    #endif
 }
 
+void MainWindow::activeWindowStatusChanged()
+{
+    if (! isActiveWindow())
+        return;
+
+   #if JUCE_MAC
+    // The Mac menu bar belongs to the window in front.
+    juce::MenuBarModel::setMacMainMenu (mainComponent);
+   #endif
+
+    mainComponent->windowActivated();
+}
+
 void MainWindow::closeButtonPressed()
 {
-    juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    if (app.closeWindow)
+        app.closeWindow (*mainComponent);
+    else
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
 }
 }

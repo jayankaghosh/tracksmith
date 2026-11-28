@@ -13,6 +13,7 @@
 #include "core/DeviceWatcher.h"
 #include "core/Selection.h"
 #include "Commands.h"
+#include "AppContext.h"
 
 namespace ts
 {
@@ -23,11 +24,33 @@ class MainComponent : public juce::Component,
                       public juce::ApplicationCommandTarget
 {
 public:
-    MainComponent (te::Engine&, juce::ApplicationProperties&);
+    explicit MainComponent (AppContext&);
     ~MainComponent() override;
 
-    /** Opens the last song, or a new "Untitled" one. */
+    /** Opens the last song, or a new "Untitled" one, in this window. */
     void openStartupSong();
+
+    /** Opens the song in this window, closing the one that was here. */
+    void openSong (const ProjectFolder&);
+
+    /** Saves and closes the current song, leaving no song open. */
+    void closeSong();
+
+    /** A new, untitled song made in this window and not touched since: opening another song can
+        simply replace it, and closing it leaves nothing behind. */
+    bool isBlank() const;
+
+    /** The song now open here was just created as a new song. */
+    void markNewSong() { songIsNew = true; }
+
+    /** Closes the song, and if it was blank also removes its empty folder. */
+    void closeSongDiscardingIfBlank();
+
+    /** This window came to the front. */
+    void windowActivated();
+
+    /** Shows a message along the top of the window. */
+    void notify (const juce::String& message) { banner.show (message); }
 
     /** Opens a song folder (or the song file inside one), e.g. one double-clicked in Finder. */
     void openSongFile (const juce::File&);
@@ -58,12 +81,9 @@ public:
     // MenuBarModel
     juce::StringArray getMenuBarNames() override;
     juce::PopupMenu getMenuForIndex (int, const juce::String&) override;
-    void menuItemSelected (int, int) override {}
+    void menuItemSelected (int, int) override;
 
 private:
-    void openSong (const ProjectFolder&);
-    /** Saves and closes the current song, leaving no song open. */
-    void closeSong();
     /** Builds the views for the song just opened (or explains why it couldn't be read). */
     void showOpenedSong (const ProjectFolder&);
     void newSong();
@@ -88,12 +108,13 @@ private:
     /** Asks macOS for audio input access if needed (reopening the device once granted), then runs `then`. */
     void ensureMicrophoneAccess (std::function<void()> then);
 
+    AppContext& app;
+    bool songIsNew = false;
     te::Engine& engine;
     juce::ApplicationProperties& properties;
 
     std::unique_ptr<Session> session;
     std::unique_ptr<Autosaver> autosaver;
-    std::unique_ptr<DeviceWatcher> deviceWatcher;
     std::unique_ptr<TransportBar> transport;
     std::unique_ptr<ArrangeView> arrange;
     DeviceBanner banner;
@@ -107,8 +128,8 @@ private:
     void showBottomTab (int page);
     void addFromLibrary (const juce::String& key, int trackIndex);
     SidePanel sidePanel;
-    std::unique_ptr<PluginCatalogue> pluginCatalogue;
-    std::unique_ptr<PluginScanJob> pluginScan;
+    PluginCatalogue* pluginCatalogue;
+    PluginScanJob* pluginScan;
     std::unique_ptr<PluginBrowser> pluginBrowser;
     PluginWindows pluginWindows;
     void addPlugin (const juce::String& identifier, int trackIndex, int position = -1);
@@ -126,13 +147,15 @@ private:
 class MainWindow : public juce::DocumentWindow
 {
 public:
-    MainWindow (te::Engine&, juce::ApplicationProperties&);
+    explicit MainWindow (AppContext&);
     ~MainWindow() override;
 
     void closeButtonPressed() override;
+    void activeWindowStatusChanged() override;
     MainComponent& content() { return *mainComponent; }
 
 private:
+    AppContext& app;
     MainComponent* mainComponent;
 };
 }

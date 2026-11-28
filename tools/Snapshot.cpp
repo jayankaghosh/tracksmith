@@ -37,7 +37,8 @@ int main (int argc, char** argv)
     int height = argc > 4 ? juce::String (argv[4]).getIntValue() : 800;
 
     {
-        auto content = std::make_unique<ts::MainComponent> (*engine, properties);
+        ts::AppContext app (*engine, properties);
+        auto content = std::make_unique<ts::MainComponent> (app);
         content->setSize (width, height);
         content->openStartupSong();
 
