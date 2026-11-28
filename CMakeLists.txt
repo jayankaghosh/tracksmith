@@ -48,6 +48,7 @@ set(TS_CORE_SOURCES
     src/core/WavRepair.cpp
     src/core/InputLevel.cpp
     src/core/ActiveSong.cpp
+    src/core/InputPeaks.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/InputLevel_mac.cpp>
     src/core/Recovery.cpp
     src/core/Autosaver.cpp

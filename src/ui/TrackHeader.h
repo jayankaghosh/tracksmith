@@ -3,6 +3,7 @@
 #include "Widgets.h"
 #include "core/Session.h"
 #include "core/Selection.h"
+#include "core/InputPeaks.h"
 
 namespace ts
 {
@@ -14,6 +15,9 @@ public:
 
     /** Re-reads the track's state (called regularly by the arrange view). */
     void refresh();
+
+    /** Reads the input's raw level for the light next to the input (called every frame). */
+    void updateInputLight();
 
     std::function<void (int trackIndex)> onDeleteRequested;
     std::function<void (int trackIndex)> onArmWithoutInput;
@@ -62,6 +66,15 @@ private:
     IconButton tunerButton { "Tuner", icons::tuningFork() };
     juce::TextButton fxBadge, kitChip;
     LevelMeter meter { LevelMeter::Orientation::horizontal, 1 };
+
+    /** The input's level as it arrives, before any effect: green, amber when loud, red when it clips
+        (red stays lit for a few seconds so it isn't missed). */
+    struct InputLightDot : juce::Component, juce::SettableTooltipClient
+    {
+        InputLight state = InputLight::off;
+        void paint (juce::Graphics&) override;
+    } inputLight;
+    double clipLitUntilMs = 0.0;
     juce::StringArray listedInputs;
     juce::Rectangle<int> chipRow, volumeArea;
     juce::String volumeText;

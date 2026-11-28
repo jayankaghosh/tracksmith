@@ -1733,6 +1733,12 @@ int Session::deviceChannelFor (const juce::String& inputName) const
     return -1;
 }
 
+float Session::takeInputPeak (int trackIndex)
+{
+    auto name = trackInput (trackIndex);
+    return name.isEmpty() ? 0.0f : inputPeaks.takePeak (deviceChannelFor (name));
+}
+
 void Session::setArmed (int trackIndex, bool armed)
 {
     if (isRecording())

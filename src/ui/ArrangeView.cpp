@@ -1155,6 +1155,9 @@ void ArrangeView::timerCallback()
     if (snapBox.getSelectedId() != (int) session.grid + 1)
         snapBox.setSelectedId ((int) session.grid + 1, juce::dontSendNotification);
 
+    for (auto* h : headers)
+        h->updateInputLight();
+
     if (++framesSinceHeaderRefresh >= 6)
     {
         framesSinceHeaderRefresh = 0;

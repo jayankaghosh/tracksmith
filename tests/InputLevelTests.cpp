@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "core/InputLevel.h"
+#include "core/InputPeaks.h"
 
 namespace ts
 {
@@ -51,6 +52,38 @@ struct InputLevelTests : juce::UnitTest
             auto advice = clippingAdvice (5);
             expect (advice.contains ("5 times"));
             expect (advice.contains ("Mic level"));
+        }
+
+        beginTest ("the raw input peak of each interface channel is kept until it's read");
+        {
+            juce::AudioDeviceManager dm;   // never opened: the callback is fed directly
+            InputPeaks peaks (dm);
+            juce::BigInteger active;
+            active.setBit (0);
+            active.setBit (3);             // device channels 0 and 3 arrive as inputs 0 and 1
+            peaks.setActiveChannels (active);
+
+            std::vector<float> a (256, 0.1f), b (256, 0.0f);
+            b[100] = -1.0f;
+            const float* ins[] = { a.data(), b.data() };
+            peaks.audioDeviceIOCallbackWithContext (ins, 2, nullptr, 0, 256, {});
+            a[5] = 0.5f;
+            peaks.audioDeviceIOCallbackWithContext (ins, 2, nullptr, 0, 256, {});
+
+            expectWithinAbsoluteError (peaks.takePeak (0), 0.5f, 1.0e-6f);
+            expectWithinAbsoluteError (peaks.takePeak (3), 1.0f, 1.0e-6f);
+            expectEquals (peaks.takePeak (0), 0.0f, "reading starts it again");
+            expectEquals (peaks.takePeak (1), 0.0f, "a channel that isn't active reads nothing");
+            expectEquals (peaks.takePeak (-1), 0.0f);
+        }
+
+        beginTest ("the input light: green while singing, amber when loud, red when it clips");
+        {
+            expect (inputLightFor (0.0f) == InputLight::off);
+            expect (inputLightFor (0.001f) == InputLight::off, "room noise");
+            expect (inputLightFor (0.2f) == InputLight::good);
+            expect (inputLightFor (0.6f) == InputLight::hot);
+            expect (inputLightFor (0.999f) == InputLight::clipping);
         }
 
        #if JUCE_MAC

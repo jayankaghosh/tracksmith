@@ -146,6 +146,26 @@ struct RecordingTests : juce::UnitTest
             }
         }
 
+        beginTest ("each track reads the raw level of its own input, before any effect");
+        {
+            auto s = newSession();
+            s->addTrack ("Vocal");
+            s->addTrack ("Guitar");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->takeInputPeak (0);
+
+            // The simulated interface shares one buffer for input and output, so the engine's output would
+            // overwrite the input before it's measured; a real interface keeps them apart. Feed it directly.
+            std::vector<float> socket1 (512, 0.0f), socket2 (512, 0.0f);
+            socket1[10] = 0.99f;            // the vocal's input hits the top
+            socket2[20] = 0.3f;             // the other socket is busy too
+            const float* ins[] = { socket1.data(), socket2.data() };
+            s->inputLevels().audioDeviceIOCallbackWithContext (ins, 2, nullptr, 0, 512, {});
+
+            expectWithinAbsoluteError (s->takeInputPeak (0), 0.99f, 1.0e-4f);
+            expectEquals (s->takeInputPeak (1), 0.0f, "a track with no input reads nothing");
+        }
+
         beginTest ("a take that hit the top comes with advice, a clean one doesn't");
         {
             auto s = newSession();

@@ -54,5 +54,7 @@ struct AppContext
     std::function<void (int index)> showWindow;
     /** A window's song changed (opened, renamed, closed), so the list to reopen next time is updated. */
     std::function<void()> songsChanged;
+    /** Closes the audio interface and opens it again (garbled sound after a device change). */
+    std::function<void()> restartAudio;
 };
 }

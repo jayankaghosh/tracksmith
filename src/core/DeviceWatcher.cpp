@@ -3,8 +3,8 @@
 namespace ts
 {
 DeviceWatcher::DeviceWatcher (juce::AudioDeviceManager& m, std::function<void (const juce::String&)> lost,
-                              std::function<void (const juce::String&)> returned)
-    : manager (m), onLost (std::move (lost)), onReturned (std::move (returned)), lastName (currentName())
+                              std::function<void (const Roles&)> returned)
+    : manager (m), onLost (std::move (lost)), onReturned (std::move (returned)), lastRoles (currentRoles())
 {
     manager.addChangeListener (this);
 }
@@ -20,12 +20,30 @@ bool DeviceWatcher::wasDeviceLost (const juce::String& previous, const juce::Str
     return previous.isNotEmpty() && previous != current && ! stillConnected.contains (previous);
 }
 
-juce::String DeviceWatcher::currentName() const
+DeviceWatcher::Roles DeviceWatcher::currentRoles() const
 {
-    if (auto* d = manager.getCurrentAudioDevice())
-        return d->getName();
+    if (manager.getCurrentAudioDevice() == nullptr)
+        return {};
 
-    return {};
+    auto setup = manager.getAudioDeviceSetup();
+    return { setup.inputDeviceName, setup.outputDeviceName };
+}
+
+juce::StringArray DeviceWatcher::lostFrom (const Roles& before, const juce::StringArray& stillConnected)
+{
+    juce::StringArray lost;
+
+    for (auto& name : { before.input, before.output })
+        if (name.isNotEmpty() && ! stillConnected.contains (name))
+            lost.addIfNotAlreadyThere (name);
+
+    return lost;
+}
+
+DeviceWatcher::Roles DeviceWatcher::rolesAfterReturn (const Roles& beforeLoss, const Roles& now, const juce::String& returned)
+{
+    return { beforeLoss.input == returned ? returned : now.input,
+             beforeLoss.output == returned ? returned : now.output };
 }
 
 juce::StringArray DeviceWatcher::connectedNames() const
@@ -50,33 +68,41 @@ bool DeviceWatcher::shouldSwitchBack (const juce::String& lost, const juce::Stri
 
 void DeviceWatcher::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    auto now = currentName();
+    auto now = currentRoles();
 
-    // Scanning is only needed when the device changed or we're waiting for one to come back.
-    if (now == lastName && lostName.isEmpty())
+    // Scanning is only needed when the devices changed or we're waiting for one to come back.
+    if (now == lastRoles && lostNames.isEmpty())
         return;
 
     auto connected = connectedNames();
 
-    if (wasDeviceLost (lastName, now, connected))
+    if (auto lost = lostFrom (lastRoles, connected); ! lost.isEmpty())
     {
-        lostName = lastName;
+        rolesBeforeLoss = lastRoles;
+        lostNames = lost;
 
         if (onLost)
-            onLost (lostName);
+            onLost (lost.joinIntoString (" and "));
     }
-    else if (shouldSwitchBack (lostName, now, connected))
+    else if (! lostNames.isEmpty())
     {
-        auto returned = std::exchange (lostName, {});
+        auto back = now;
+        juce::StringArray stillMissing;
 
-        if (onReturned)
-            onReturned (returned);
-    }
-    else if (now == lostName)
-    {
-        lostName = {};
+        for (auto& name : lostNames)
+        {
+            if (! connected.contains (name))
+                stillMissing.add (name);
+            else if (now.input != name && now.output != name)
+                back = rolesAfterReturn (rolesBeforeLoss, back, name);
+        }
+
+        lostNames = stillMissing;
+
+        if (back != now && onReturned)
+            onReturned (back);
     }
 
-    lastName = now;
+    lastRoles = now;
 }
 }
