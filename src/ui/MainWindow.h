@@ -29,6 +29,9 @@ public:
     /** Opens the last song, or a new "Untitled" one. */
     void openStartupSong();
 
+    /** Opens a song folder (or the song file inside one), e.g. one double-clicked in Finder. */
+    void openSongFile (const juce::File&);
+
     /** Selects a track and shows its effects (used by the snapshot tool too). */
     void showEffectsFor (int trackIndex) { selection.selectTrack (trackIndex); showBottomTab (effectsPage); }
 

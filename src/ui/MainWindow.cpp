@@ -203,6 +203,7 @@ void MainComponent::openSong (const ProjectFolder& folder)
     session->setLowLatencyMonitoring (properties.getUserSettings()->getBoolValue ("lowLatencyMonitoring", true));
     autosaver = std::make_unique<Autosaver> (*session);
     session->onRecordingStopped = [this] { if (autosaver) autosaver->saveNow(); };
+    session->onTakeClipped = [this] (const juce::String& advice) { banner.show (advice); };
     session->onRecordingInterrupted = [] (const juce::String& reason)
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Recording stopped", reason);
@@ -331,23 +332,36 @@ void MainComponent::newSongDialog()
 
 void MainComponent::openSongDialog()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Open a song", ProjectFolder::defaultSongsDir(), "*.tracksmith");
+    // Songs show up as single documents; the song file inside one is accepted too.
+    chooser = std::make_unique<juce::FileChooser> ("Open a song", ProjectFolder::defaultSongsDir(),
+                                                   juce::String ("*") + ProjectFolder::folderExtension + ";" + ProjectFolder::editFileName);
 
-    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                            | juce::FileBrowserComponent::canSelectDirectories,
                           [this] (const juce::FileChooser& fc)
     {
-        auto f = fc.getResult();
-
-        if (f == juce::File())
-            return;
-
-        ProjectFolder folder;
-
-        if (auto r = ProjectFolder::open (f, folder); r.wasOk())
-            openSong (folder);
-        else
-            banner.show ("That folder isn't a Tracksmith song (it should end in .tracksmith).");
+        if (auto f = fc.getResult(); f != juce::File())
+            openSongFile (f);
     });
+}
+
+void MainComponent::openSongFile (const juce::File& f)
+{
+    if (session != nullptr && session->isRecording())
+    {
+        banner.show ("Stop recording before opening another song.");
+        return;
+    }
+
+    ProjectFolder folder;
+
+    if (session != nullptr && ProjectFolder::open (f, folder).wasOk() && folder.root == session->folder().root)
+        return;   // already open
+
+    if (auto r = ProjectFolder::open (f, folder); r.wasOk())
+        openSong (folder);
+    else
+        banner.show ("That isn't a Tracksmith song (its name should end in .tracksmith).");
 }
 
 void MainComponent::showAudioSettings()

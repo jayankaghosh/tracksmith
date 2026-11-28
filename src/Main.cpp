@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
+#include "core/ProjectFolder.h"
 #include "core/Format.h"
 #include "plugins/ScanWorker.h"
 #include "ui/MainWindow.h"
@@ -55,6 +56,19 @@ public:
     }
 
     void systemRequestedQuit() override { quit(); }
+
+    /** On macOS this is also how songs double-clicked in Finder arrive. */
+    void anotherInstanceStarted (const juce::String& commandLine) override
+    {
+        if (window == nullptr)
+            return;
+
+        if (auto songs = ProjectFolder::songsIn (commandLine); ! songs.isEmpty())
+        {
+            window->content().openSongFile (songs.getFirst());
+            window->toFront (true);
+        }
+    }
 
 private:
     /** Earlier builds (and CoreAudio's default) opened devices at 512 samples, which is clearly

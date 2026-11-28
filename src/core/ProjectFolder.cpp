@@ -44,8 +44,10 @@ juce::Result ProjectFolder::create (const juce::File& parentDir, const juce::Str
     return juce::Result::ok();
 }
 
-juce::Result ProjectFolder::open (const juce::File& root, ProjectFolder& out)
+juce::Result ProjectFolder::open (const juce::File& rootOrSongFile, ProjectFolder& out)
 {
+    auto root = rootOrSongFile.getFileName() == editFileName ? rootOrSongFile.getParentDirectory() : rootOrSongFile;
+
     if (! root.isDirectory() || ! root.getFileName().endsWithIgnoreCase (folderExtension))
         return juce::Result::fail (root.getFullPathName() + " is not a Tracksmith song folder.");
 
@@ -56,5 +58,21 @@ juce::Result ProjectFolder::open (const juce::File& root, ProjectFolder& out)
 
     out = f;
     return juce::Result::ok();
+}
+
+juce::Array<juce::File> ProjectFolder::songsIn (const juce::String& paths)
+{
+    juce::Array<juce::File> songs;
+
+    for (auto& p : juce::StringArray::fromTokens (paths, true))
+    {
+        auto path = p.unquoted();
+        ProjectFolder f;
+
+        if (juce::File::isAbsolutePath (path) && open (juce::File (path), f).wasOk())
+            songs.addIfNotAlreadyThere (f.root);
+    }
+
+    return songs;
 }
 }

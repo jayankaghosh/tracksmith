@@ -1,5 +1,6 @@
 #include "AudioSettingsPanel.h"
 #include "core/Format.h"
+#include "core/InputLevel.h"
 #include "Theme.h"
 
 namespace ts
@@ -41,9 +42,27 @@ AudioSettingsPanel::AudioSettingsPanel (te::Engine& e)
     latencyLabel.setJustificationType (juce::Justification::centredLeft);
     latencyLabel.setFont (fonts::ui (14.0f, fonts::Weight::semibold));
 
+    // The level macOS gives the input before any app hears it. Too high and loud singing clips (crackles),
+    // which nothing after it can undo.
+    for (auto* c : { (juce::Component*) &micCaption, (juce::Component*) &micLevel, (juce::Component*) &micNote })
+        addAndMakeVisible (c);
+
+    micCaption.setText ("Mic level", juce::dontSendNotification);
+    micCaption.setTooltip ("How loud your input reaches Tracksmith. If takes crackle on loud notes, turn it down.");
+    micLevel.setRange (0.0, 100.0, 1.0);
+    micLevel.setTextValueSuffix (" %");
+    micLevel.onValueChange = [this]
+    {
+        if (micDevice.isNotEmpty())
+            setDeviceInputVolume (micDevice, (float) micLevel.getValue() / 100.0f);
+    };
+    micNote.setFont (fonts::ui (12.0f));
+    micNote.setColour (juce::Label::textColourId, colours::textDim);
+
     engine.getDeviceManager().deviceManager.addChangeListener (this);
     updateLatency();
-    setSize (560, 560);
+    updateMicLevel();
+    setSize (560, 600);
 }
 
 AudioSettingsPanel::~AudioSettingsPanel()
@@ -60,6 +79,11 @@ void AudioSettingsPanel::resized()
     offsetRow.removeFromLeft (6);
     offsetUnit.setBounds (offsetRow);
     r.removeFromBottom (4);
+    micNote.setBounds (r.removeFromBottom (18).withTrimmedLeft (140));
+    auto micRow = r.removeFromBottom (28);
+    micCaption.setBounds (micRow.removeFromLeft (140));
+    micLevel.setBounds (micRow);
+    r.removeFromBottom (4);
     auto bottom = r.removeFromBottom (30);
     measureButton.setBounds (bottom.removeFromRight (150));
     latencyLabel.setBounds (bottom);
@@ -75,6 +99,21 @@ void AudioSettingsPanel::visibilityChanged()
 void AudioSettingsPanel::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     updateLatency();
+    updateMicLevel();
+}
+
+void AudioSettingsPanel::updateMicLevel()
+{
+    auto& dm = engine.getDeviceManager().deviceManager;
+    micDevice = dm.getCurrentAudioDevice() != nullptr ? dm.getAudioDeviceSetup().inputDeviceName : juce::String();
+    auto level = micDevice.isNotEmpty() ? deviceInputVolume (micDevice) : std::nullopt;
+
+    micLevel.setEnabled (level.has_value());
+    micLevel.setValue (level.has_value() ? *level * 100.0f : 0.0, juce::dontSendNotification);
+    micNote.setText (level.has_value() ? "Loud notes crackling? Turn this down a little and record again."
+                                       : (micDevice.isEmpty() ? juce::String ("No input selected.")
+                                                              : "Use the gain knob on your interface to set this input's level."),
+                     juce::dontSendNotification);
 }
 
 void AudioSettingsPanel::updateLatency()

@@ -30,6 +30,44 @@ struct SessionTests : juce::UnitTest
             expectEquals (Session::inputLabel ("", 3), juce::String ("Input 4"));
         }
 
+        beginTest ("identical takes stacked on one track are reduced to one");
+        {
+            auto folder = newFolder();
+            auto wav = test::writeSineWav (folder.audioDir().getChildFile ("Vocal_Take_1.wav"), 1.0, 440.0, 48000.0);
+            wav.copyFileTo (folder.audioDir().getChildFile ("Vocal_Take_2.wav"));
+            wav.copyFileTo (folder.audioDir().getChildFile ("Vocal_Take_3.wav"));
+            auto other = test::writeSineWav (folder.audioDir().getChildFile ("Other.wav"), 1.0, 220.0, 48000.0);
+
+            {
+                auto s = Session::open (engine, folder);
+                s->addTrack ("Vocal");
+                auto at = te::TimePosition::fromSeconds (2.0);
+
+                for (auto name : { "Vocal_Take_1.wav", "Vocal_Take_2.wav", "Vocal_Take_3.wav", "Other.wav" })
+                    expect (s->importAudio (0, folder.audioDir().getChildFile (name), at) != nullptr);
+
+                s->importAudio (0, wav, te::TimePosition::fromSeconds (5.0));   // the same take somewhere else stays
+                expectEquals (s->track (0)->getClips().size(), 5);
+
+                expectEquals (s->removeStackedDuplicates (true), 2);
+                expectEquals (s->track (0)->getClips().size(), 3, "one copy, the different take, and the one elsewhere");
+                expect (wav.existsAsFile() && other.existsAsFile(), "files still in use stay");
+                expect (! folder.audioDir().getChildFile ("Vocal_Take_2.wav").existsAsFile()
+                         && ! folder.audioDir().getChildFile ("Vocal_Take_3.wav").existsAsFile(), "the extra copies' files are deleted");
+                expectEquals (s->removeStackedDuplicates (true), 0);
+
+                // A song saved with copies stacked is repaired when it opens (files are left alone then).
+                wav.copyFileTo (folder.audioDir().getChildFile ("Vocal_Take_2.wav"));
+                s->importAudio (0, folder.audioDir().getChildFile ("Vocal_Take_2.wav"), at);
+                expectEquals (s->track (0)->getClips().size(), 4);
+                expect (s->save());
+            }
+
+            auto reopened = Session::open (engine, folder);
+            expectEquals (reopened->track (0)->getClips().size(), 3);
+            expect (folder.audioDir().getChildFile ("Vocal_Take_2.wav").existsAsFile());
+        }
+
         beginTest ("new session is empty");
         {
             auto s = Session::open (engine, newFolder());

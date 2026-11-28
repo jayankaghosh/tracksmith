@@ -46,6 +46,8 @@ set(TS_CORE_SOURCES
     src/effects/dsp/MoreProcessors.cpp
     src/core/DeviceWatcher.cpp
     src/core/WavRepair.cpp
+    src/core/InputLevel.cpp
+    $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/InputLevel_mac.cpp>
     src/core/Recovery.cpp
     src/core/Autosaver.cpp
     src/core/Permissions_other.cpp
@@ -161,6 +163,40 @@ juce_add_gui_app(Tracksmith
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Tracksmith needs access to your audio interface to record."
     PLUGINHOST_AU TRUE
+    # A song folder is a document: Finder shows it as one file, and double-clicking it opens Tracksmith.
+    PLIST_TO_MERGE [[<plist><dict>
+        <key>CFBundleDocumentTypes</key>
+        <array>
+            <dict>
+                <key>CFBundleTypeName</key><string>Tracksmith Song</string>
+                <key>CFBundleTypeRole</key><string>Editor</string>
+                <key>LSHandlerRank</key><string>Owner</string>
+                <key>LSTypeIsPackage</key><true/>
+                <key>LSItemContentTypes</key><array><string>com.tracksmith.song</string></array>
+            </dict>
+            <dict>
+                <key>CFBundleTypeName</key><string>Tracksmith Song File</string>
+                <key>CFBundleTypeRole</key><string>Editor</string>
+                <key>LSHandlerRank</key><string>Owner</string>
+                <key>LSItemContentTypes</key><array><string>com.tracksmith.songfile</string></array>
+            </dict>
+        </array>
+        <key>UTExportedTypeDeclarations</key>
+        <array>
+            <dict>
+                <key>UTTypeIdentifier</key><string>com.tracksmith.song</string>
+                <key>UTTypeDescription</key><string>Tracksmith Song</string>
+                <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+                <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tracksmith</string></array></dict>
+            </dict>
+            <dict>
+                <key>UTTypeIdentifier</key><string>com.tracksmith.songfile</string>
+                <key>UTTypeDescription</key><string>Tracksmith Song File</string>
+                <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+                <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tracksmithedit</string></array></dict>
+            </dict>
+        </array>
+    </dict></plist>]]
     ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.png
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)

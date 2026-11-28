@@ -53,6 +53,28 @@ struct ProjectFolderTests : juce::UnitTest
             expectEquals (ProjectFolder::firstFreeName (tmp, "Untitled"), juce::String ("Untitled 3"));
         }
 
+        beginTest ("a song opens from the file inside it too");
+        {
+            auto tmp = test::tempDir();
+            ProjectFolder f, g;
+            expect (ProjectFolder::create (tmp, "Inside", f).wasOk());
+            f.editFile().replaceWithText ("x");
+            expect (ProjectFolder::open (f.editFile(), g).wasOk());
+            expect (g.root == f.root);
+            expect (ProjectFolder::open (f.audioDir(), g).failed(), "the Audio folder alone isn't a song");
+        }
+
+        beginTest ("song paths are found in what macOS passes when a song is double-clicked");
+        {
+            auto tmp = test::tempDir();
+            ProjectFolder f;
+            expect (ProjectFolder::create (tmp, "Two Words", f).wasOk());
+            auto found = ProjectFolder::songsIn ("\"" + f.root.getFullPathName() + "\" \"/nowhere/else.txt\"");
+            expectEquals (found.size(), 1);
+            expect (found.getFirst() == f.root);
+            expect (ProjectFolder::songsIn ({}).isEmpty());
+        }
+
         beginTest ("open rejects non-project");
         {
             auto tmp = test::tempDir();
