@@ -146,6 +146,36 @@ struct RecordingTests : juce::UnitTest
             }
         }
 
+        beginTest ("a take that hit the top comes with advice, a clean one doesn't");
+        {
+            auto s = newSession();
+            s->addTrack ("Vocal");
+            s->setTrackInput (0, s->availableInputs()[0]);
+            s->setArmed (0, true);
+
+            juce::StringArray warnings;
+            int stoppedCalls = 0;
+            s->onTakeClipped = [&] (const juce::String& advice) { warnings.add (advice); };
+            s->onRecordingStopped = [&] { ++stoppedCalls; };
+
+            for (float gain : { 0.5f, 3.0f })
+            {
+                s->toggleRecord();
+                auto input = sine (2, 48000, 48000.0);
+                input.applyGain (gain * 2.0f);   // sine() is at half scale
+                player.process (input);
+                s->toggleRecord();
+
+                for (int i = 0; i < 50 && stoppedCalls == 0; ++i)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+                stoppedCalls = 0;
+                expectEquals (warnings.size(), gain > 1.0f ? 1 : 0);
+            }
+
+            expect (warnings[0].contains ("Mic level"));
+        }
+
         beginTest ("device restarting mid-take keeps the take");
         {
             // What an unplug or an audio-settings change does to the device.

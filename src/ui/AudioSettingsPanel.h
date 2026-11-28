@@ -25,11 +25,15 @@ public:
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void updateLatency();
+    void updateMicLevel();
 
     te::Engine& engine;
     juce::AudioDeviceSelectorComponent selector;
     juce::Label latencyLabel;
     juce::TextButton measureButton { "Measure latency..." };
     juce::Label offsetCaption, offsetValue, offsetUnit;
+    juce::Label micCaption, micNote;
+    juce::Slider micLevel { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    juce::String micDevice;
 };
 }

@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "InputLevel.h"
 #include "EngineSetup.h"
 #include "drums/DrumKitPlugin.h"
 #include "drums/DrumStyles.h"
@@ -86,6 +87,7 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     // Every song has its Reverb and Delay buses; adding them while loading isn't a user change.
     ensureSendBuses();
     ensureLoudnessMeter();
+    removeStackedDuplicates (false);   // songs recorded with a take stacked on itself play it once again
     editPtr->getUndoManager().clearUndoHistory();
 
     // Tracktion tidies the state up while loading; only changes after that count.
@@ -1798,6 +1800,12 @@ void Session::toggleRecord()
     if (recordProblem().isNotEmpty())
         return;
 
+    clipsBeforeTake.clear();
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+        for (auto* c : t->getClips())
+            clipsBeforeTake.add (c->itemID);
+
     pauseLatentEffects(); // before recording starts, so the graph is settled first
     transport.record (false);
 
@@ -1894,6 +1902,98 @@ int Session::keepUnreferencedRecordings (const std::vector<RecordedFile>& files)
     }
 
     return added;
+}
+
+static bool sameContents (const juce::File& a, const juce::File& b)
+{
+    if (a == b)
+        return true;
+
+    if (a.getSize() != b.getSize() || a.getSize() <= 0)
+        return false;
+
+    juce::FileInputStream ia (a), ib (b);
+
+    if (! ia.openedOk() || ! ib.openedOk())
+        return false;
+
+    juce::HeapBlock<char> ba (1 << 16), bb (1 << 16);
+
+    for (;;)
+    {
+        auto na = ia.read (ba, 1 << 16);
+        auto nb = ib.read (bb, 1 << 16);
+
+        if (na != nb || std::memcmp (ba, bb, (size_t) na) != 0)
+            return false;
+
+        if (na == 0)
+            return true;
+    }
+}
+
+int Session::removeStackedDuplicates (bool deleteFiles)
+{
+    constexpr double tolerance = 0.001;
+    auto near = [] (double x, double y) { return std::abs (x - y) < tolerance; };
+    juce::Array<juce::File> removedFiles;
+    int removed = 0;
+
+    for (auto* t : te::getAudioTracks (*editPtr))
+    {
+        juce::Array<te::WaveAudioClip*> kept, copies;
+
+        for (auto* c : t->getClips())
+        {
+            auto* wc = dynamic_cast<te::WaveAudioClip*> (c);
+
+            if (wc == nullptr)
+                continue;
+
+            auto pos = wc->getPosition();
+            auto file = wc->getOriginalFile();
+
+            auto isCopy = std::any_of (kept.begin(), kept.end(), [&] (te::WaveAudioClip* k)
+            {
+                auto kp = k->getPosition();
+                return near (kp.getStart().inSeconds(), pos.getStart().inSeconds())
+                    && near (kp.getLength().inSeconds(), pos.getLength().inSeconds())
+                    && near (kp.getOffset().inSeconds(), pos.getOffset().inSeconds())
+                    && sameContents (k->getOriginalFile(), file);
+            });
+
+            if (! isCopy)
+            {
+                kept.add (wc);
+                continue;
+            }
+
+            copies.add (wc);
+        }
+
+        for (auto* wc : copies)
+        {
+            removedFiles.addIfNotAlreadyThere (wc->getOriginalFile());
+            wc->removeFromParent();
+            ++removed;
+        }
+    }
+
+    if (deleteFiles && ! removedFiles.isEmpty())
+    {
+        juce::Array<juce::File> used;
+
+        for (auto* t : te::getAudioTracks (*editPtr))
+            for (auto* c : t->getClips())
+                if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
+                    used.add (wc->getOriginalFile());
+
+        for (auto& f : removedFiles)
+            if (! used.contains (f) && f.isAChildOf (projectFolder.audioDir()))
+                f.deleteFile();
+    }
+
+    return removed;
 }
 
 void Session::recordingStopped (te::SyncPoint, bool discardRecordings)
@@ -2019,6 +2119,7 @@ void Session::handleAsyncUpdate()
     if (! isRecording())
         restorePausedEffects();
 
+
     // If the engine couldn't turn a take into clips, put the file on its track rather than lose it.
     if (auto kept = keepUnreferencedRecordings (std::exchange (filesThisTake, {})); kept > 0 && onRecordingInterrupted)
     {
@@ -2026,6 +2127,26 @@ void Session::handleAsyncUpdate()
                     + " couldn't be split into loop passes, so " + (kept == 1 ? "it was" : "they were") + " kept whole on the track.";
         pendingInterruption = pendingInterruption.isEmpty() ? note : pendingInterruption + " " + note;
     }
+
+    // Never keep the same take more than once in the same place: stacked copies just play it louder.
+    if (! isRecording())
+        removeStackedDuplicates (true);
+
+    // Clipping happens before Tracksmith gets the audio, so the only fix is a lower input level next time.
+    int clipped = 0;
+
+    if (! isRecording())
+    {
+        for (auto* t : te::getAudioTracks (*editPtr))
+            for (auto* c : t->getClips())
+                if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c); wc != nullptr && ! clipsBeforeTake.contains (c->itemID))
+                    clipped = std::max (clipped, countClippedMoments (wc->getOriginalFile()));
+
+        clipsBeforeTake.clear();
+    }
+
+    if (clipped > 0 && onTakeClipped)
+        onTakeClipped (clippingAdvice (clipped));
 
     if (onRecordingStopped)
         onRecordingStopped();

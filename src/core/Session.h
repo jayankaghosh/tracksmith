@@ -154,6 +154,12 @@ public:
         Returns how many were added. */
     int keepUnreferencedRecordings (const std::vector<RecordedFile>&);
 
+    /** Removes audio clips that are exact copies of another clip at the same place on the same track
+        (same position and identical audio): stacked, they only play the same sound louder.
+        With deleteFiles, a removed copy's file goes too once nothing else uses it.
+        Returns how many clips were removed. */
+    int removeStackedDuplicates (bool deleteFiles);
+
     /** Extra correction applied to every new recording, in ms (positive = earlier), on top of the
         delay the interface reports. Set by typing it or by measuring; clamped to -500..500 and remembered. */
     void setRecordingOffsetMs (double ms);
@@ -295,6 +301,8 @@ public:
         input disappeared, disk nearly full, the take couldn't be written). The reason is a sentence
         for the user. Everything recorded up to that moment is kept. */
     std::function<void (const juce::String& reason)> onRecordingInterrupted;
+    /** Called after a take whose audio hit full scale (it will sound like crackling), with advice to show. */
+    std::function<void (const juce::String& advice)> onTakeClipped;
 
     /** Recording stops when free space on the song's disk falls below this. */
     juce::int64 minimumFreeDiskBytes = 500 * 1024 * 1024;
@@ -386,6 +394,7 @@ private:
     bool liveMonitoringOn = false;
     bool gestureOpen = false;
     bool lowLatencyOn = true;
+    juce::Array<te::EditItemID> clipsBeforeTake;   // what was already there, to tell the new takes apart
     juce::Array<te::Plugin::Ptr> pausedForRecording;
     void pauseLatentEffects();
     void restorePausedEffects();

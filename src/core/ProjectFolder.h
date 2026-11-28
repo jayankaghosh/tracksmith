@@ -20,8 +20,12 @@ struct ProjectFolder
     /** Makes a new, empty project folder inside parentDir. Fails if it already exists. */
     static juce::Result create (const juce::File& parentDir, const juce::String& name, ProjectFolder& out);
 
-    /** Opens an existing project folder (recreating its Audio folder if it went missing). */
-    static juce::Result open (const juce::File& root, ProjectFolder& out);
+    /** Opens an existing project folder (recreating its Audio folder if it went missing).
+        The song file inside the folder works too. */
+    static juce::Result open (const juce::File& rootOrSongFile, ProjectFolder& out);
+
+    /** The songs among the paths macOS passes when songs are opened from Finder (quoted, space separated). */
+    static juce::Array<juce::File> songsIn (const juce::String& paths);
 
     /** "base", or "base 2", "base 3"... whichever song folder doesn't exist yet in parentDir. */
     static juce::String firstFreeName (const juce::File& parentDir, const juce::String& base);
