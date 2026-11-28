@@ -14,6 +14,8 @@ public:
     explicit TransportBar (Session&);
 
     std::function<void()> onRecordPressed, onSettingsPressed;
+    /** The song name was clicked (to rename it). */
+    std::function<void()> onSongNamePressed;
     std::function<void (bool)> onHearYourselfChanged;
 
     void paint (juce::Graphics&) override;

@@ -19,7 +19,7 @@ juce::String ProjectFolder::firstFreeName (const juce::File& parentDir, const ju
     auto clean = sanitiseName (base);
     auto name = clean;
 
-    for (int n = 2; parentDir.getChildFile (name + folderExtension).exists(); ++n)
+    for (int n = 1; parentDir.getChildFile (name + folderExtension).exists(); ++n)
         name = clean + " " + juce::String (n);
 
     return name;
@@ -74,5 +74,82 @@ juce::Array<juce::File> ProjectFolder::songsIn (const juce::String& paths)
     }
 
     return songs;
+}
+
+bool ProjectFolder::isUntitled() const
+{
+    auto n = name();
+    return n == "Untitled" || (n.startsWith ("Untitled ") && n.substring (9).containsOnly ("0123456789") && n.length() > 9);
+}
+
+static juce::File songDestination (const juce::File& dest)
+{
+    return dest.getFileName().endsWithIgnoreCase (ProjectFolder::folderExtension)
+             ? dest
+             : dest.getSiblingFile (dest.getFileName() + ProjectFolder::folderExtension);
+}
+
+juce::Result ProjectFolder::copyTo (const ProjectFolder& song, const juce::File& dest, ProjectFolder& out)
+{
+    auto target = songDestination (dest);
+
+    if (target.exists())
+        return juce::Result::fail ("There is already a song called \"" + target.getFileNameWithoutExtension() + "\" there.");
+
+    if (! song.root.copyDirectoryTo (target))
+    {
+        target.deleteRecursively();
+        return juce::Result::fail ("Couldn't copy the song to " + target.getParentDirectory().getFullPathName()
+                                   + ". Check there is free space and that you can write there.");
+    }
+
+    return open (target, out);
+}
+
+juce::Result ProjectFolder::moveTo (const ProjectFolder& song, const juce::File& dest, ProjectFolder& out)
+{
+    auto target = songDestination (dest);
+
+    if (target == song.root)
+    {
+        // The same name, or only its capitals changed (the disk ignores case, so go via another name).
+        if (target.getFullPathName() != song.root.getFullPathName())
+        {
+            auto temp = song.root.getSiblingFile (".renaming-" + juce::Uuid().toString());
+
+            if (! song.root.moveFileTo (temp))
+                return juce::Result::fail ("Couldn't rename the song.");
+
+            if (! temp.moveFileTo (target))
+            {
+                temp.moveFileTo (song.root);
+                return juce::Result::fail ("Couldn't rename the song.");
+            }
+        }
+
+        return open (target, out);
+    }
+
+    if (target.exists())
+        return juce::Result::fail ("There is already a song called \"" + target.getFileNameWithoutExtension() + "\" there.");
+
+    // A plain rename on the same disk; another disk needs a copy first.
+    if (! song.root.moveFileTo (target))
+    {
+        if (auto r = copyTo (song, target, out); r.failed())
+            return r;
+
+        song.root.deleteRecursively();
+    }
+
+    return open (target, out);
+}
+
+juce::Result ProjectFolder::rename (const ProjectFolder& song, const juce::String& newName, ProjectFolder& out)
+{
+    if (newName.trim().isEmpty())
+        return juce::Result::fail ("Type a name for the song.");
+
+    return moveTo (song, song.root.getSiblingFile (sanitiseName (newName) + folderExtension), out);
 }
 }

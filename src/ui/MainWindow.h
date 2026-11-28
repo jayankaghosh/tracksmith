@@ -62,7 +62,17 @@ public:
 
 private:
     void openSong (const ProjectFolder&);
-    void newSongDialog();
+    /** Saves and closes the current song, leaving no song open. */
+    void closeSong();
+    /** Builds the views for the song just opened (or explains why it couldn't be read). */
+    void showOpenedSong (const ProjectFolder&);
+    void newSong();
+    /** Save: an untitled song asks for its name the first time. */
+    void save();
+    void saveSongAs();
+    void renameSongDialog();
+    /** Closes the song, moves its folder, and opens it from where it now is (or where it was, if that failed). */
+    void relocateSong (std::function<juce::Result (const ProjectFolder&, ProjectFolder&)> move);
     void openSongDialog();
     void showAudioSettings();
     void showCalibration();
