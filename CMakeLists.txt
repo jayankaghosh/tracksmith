@@ -38,6 +38,8 @@ set(TS_CORE_SOURCES
     src/plugins/PluginCatalogue.cpp
     src/plugins/ScanWorker.cpp
     src/karaoke/VocalSeparator.cpp
+    src/karaoke/VocalMatch.cpp
+    src/karaoke/Lyrics.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -77,6 +79,9 @@ set(TS_UI_SOURCES
     src/ui/ArrangeView.cpp
     src/ui/MainWindow.cpp
     src/ui/SongWindows.cpp
+    src/ui/AppContext.cpp
+    src/ui/StartScreen.cpp
+    src/ui/KaraokeView.cpp
 )
 
 set(TS_DEFINITIONS

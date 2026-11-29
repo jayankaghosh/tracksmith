@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "core/Session.h"
+#include "karaoke/VocalMatch.h"
 #include <tracktion_engine/testing/tracktion_EnginePlayer.h>
 
 namespace te = tracktion;
@@ -20,6 +21,42 @@ struct KaraokeTests : juce::UnitTest
         auto dir = test::tempDir();
         auto backing = test::writeSineWav (dir.getChildFile ("backing.wav"), 4.0, 220.0, 44100.0, 0.4f, 2);
         auto vocals = test::writeSineWav (dir.getChildFile ("vocals.wav"), 4.0, 440.0, 44100.0, 0.4f, 2);
+
+        beginTest ("matched settings go onto the vocal chain and the track volume, as one undo step");
+        {
+            ProjectFolder f;
+            ProjectFolder::create (test::tempDir(), "Song", f);
+            auto s = Session::open (engine, f);
+            auto yours = s->setUpKaraoke (backing, vocals, "My Song");
+            auto before = s->effectsOn (yours).size();
+
+            VocalSettings m;
+            m.effects = { { "compressor", { { "ratio", 5.0f }, { "threshold", -22.0f } } },
+                          { "eq", { { "b3gain", 4.0f } } },
+                          { "reverb", { { "mix", 20.0f } } },
+                          { "delay", { { "mix", 12.0f }, { "time", 320.0f } } } };
+            m.volumeDb = -3.0f;
+            expect (s->applyVocalSettings (yours, m));
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // the engine catches up with the song
+
+            auto chain = s->effectsOn (yours);
+            expectEquals (chain.size(), before + 1, "the chain's own effects are reused; only the echo is new");
+            auto find = [&] (const juce::String& type) -> te::Plugin*
+            {
+                for (auto* p : chain) if (p->getPluginType() == "tracksmith." + type) return p;
+                return nullptr;
+            };
+            expectWithinAbsoluteError (find ("compressor")->getAutomatableParameterByID ("ratio")->getCurrentValue(), 5.0f, 0.01f);
+            expectWithinAbsoluteError (find ("eq")->getAutomatableParameterByID ("b3gain")->getCurrentValue(), 4.0f, 0.01f);
+            expectWithinAbsoluteError (find ("delay")->getAutomatableParameterByID ("mix")->getCurrentValue(), 12.0f, 0.01f);
+            expect (chain.indexOf (find ("delay")) > chain.indexOf (find ("reverb")), "the echo goes after the reverb");
+            expectWithinAbsoluteError (s->track (yours)->getVolumePlugin()->getVolumeDb(), -3.0f, 0.05f);
+
+            s->undo();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // the engine catches up with the song
+            expectEquals (s->effectsOn (yours).size(), before);
+            expectWithinAbsoluteError (s->track (yours)->getVolumePlugin()->getVolumeDb(), 0.0f, 0.05f);
+        }
 
         beginTest ("karaoke sets up the backing, a muted guide vocal and an armed track to sing on");
         {

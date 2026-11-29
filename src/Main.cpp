@@ -4,6 +4,8 @@
 #include "core/Format.h"
 #include "plugins/ScanWorker.h"
 #include "ui/SongWindows.h"
+#include "ui/StartScreen.h"
+#include "ui/KaraokeView.h"
 #include "ui/Theme.h"
 
 namespace ts
@@ -42,12 +44,14 @@ public:
         engine = createEngine ("Tracksmith");
         useLowLatencyBufferOnce();
         context = std::make_unique<AppContext> (*engine, properties);
-        windows = std::make_unique<SongWindows> (*context);
-        windows->openStartupSongs();
+        showStart();
     }
 
     void shutdown() override
     {
+        startWindow = nullptr;
+        karaoke = nullptr;   // saves its song
+
         if (windows != nullptr)
             windows->closeAll();   // saves every song
 
@@ -63,8 +67,17 @@ public:
     /** On macOS this is also how songs double-clicked in Finder arrive. */
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
-        if (windows == nullptr)
+        if (context == nullptr || ProjectFolder::songsIn (commandLine).isEmpty())
             return;
+
+        // A song double-clicked in Finder opens in Studio, whatever was showing.
+        if (windows == nullptr)
+        {
+            startWindow = nullptr;
+            karaoke = nullptr;
+            windows = std::make_unique<SongWindows> (*context);
+            context->switchToKaraoke = [this] { switchTo (StartScreen::Mode::karaoke); };
+        }
 
         // Each song double-clicked in Finder opens in its own window (or comes forward if it's open).
         for (auto& song : ProjectFolder::songsIn (commandLine))
@@ -77,6 +90,39 @@ public:
     }
 
 private:
+    void showStart()
+    {
+        startWindow = std::make_unique<StartWindow> ([this] (StartScreen::Mode mode) { switchTo (mode); });
+    }
+
+    /** Closes whatever mode is showing (saving its songs) and opens the other. Called from a button
+        inside the window that is about to go, so the swap happens just after. */
+    void switchTo (StartScreen::Mode mode)
+    {
+        juce::MessageManager::callAsync ([this, mode]
+        {
+            startWindow = nullptr;
+            karaoke = nullptr;
+
+            if (windows != nullptr)
+                windows->closeAll();
+
+            windows = nullptr;
+
+            if (mode == StartScreen::Mode::studio)
+            {
+                windows = std::make_unique<SongWindows> (*context);
+                context->switchToKaraoke = [this] { switchTo (StartScreen::Mode::karaoke); };
+                windows->openStartupSongs();
+            }
+            else
+            {
+                karaoke = std::make_unique<KaraokeWindow> (*context);
+                karaoke->onSwitchToStudio = [this] { switchTo (StartScreen::Mode::studio); };
+            }
+        });
+    }
+
     /** Earlier builds (and CoreAudio's default) opened devices at 512 samples, which is clearly
         audible when monitoring. Drop to a low buffer once; after that the user's choice stands. */
     void useLowLatencyBufferOnce()
@@ -106,6 +152,8 @@ private:
     std::unique_ptr<te::Engine> engine;
     std::unique_ptr<AppContext> context;
     std::unique_ptr<SongWindows> windows;
+    std::unique_ptr<StartWindow> startWindow;
+    std::unique_ptr<KaraokeWindow> karaoke;
 };
 }
 

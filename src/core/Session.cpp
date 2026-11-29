@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "InputLevel.h"
+#include "karaoke/VocalMatch.h"
 #include "EngineSetup.h"
 #include "drums/DrumKitPlugin.h"
 #include "drums/DrumStyles.h"
@@ -630,6 +631,53 @@ te::Clip* Session::splitClip (te::Clip& clip, te::TimePosition at)
     return ct->splitClip (clip, at);
 }
 
+bool Session::applyVocalSettings (int trackIndex, const VocalSettings& settings)
+{
+    auto* t = track (trackIndex);
+
+    if (t == nullptr || isRecording())
+        return false;
+
+    beginGesture ("Sound like the record");
+
+    for (auto& [id, values] : settings.effects)
+    {
+        te::Plugin* fx = nullptr;
+
+        for (auto* p : effectsOn (trackIndex))
+            if (p->getPluginType() == effects::pluginTypeFor (id))
+                fx = p;
+
+        if (fx == nullptr)
+            fx = addEffect (trackIndex, id);
+
+        if (fx == nullptr)
+            continue;
+
+        for (auto& [param, value] : values)
+            if (auto ap = fx->getAutomatableParameterByID (param))
+                ap->setParameter (value, juce::sendNotificationSync);
+
+        if (auto* effect = dynamic_cast<Effect*> (fx))
+            effect->setPresetName ("Matched", &editPtr->getUndoManager());
+    }
+
+    // Through the saved value, so undo puts the volume back too.
+    if (auto* vol = t->getVolumePlugin())
+    {
+        // The engine never records its volume control for undo, so the saved value is written here
+        // (inside this step) and the control told to follow; undo and redo resync it the same way.
+        vol->state.setProperty (te::IDs::volume, vol->volume.get(), nullptr);   // a value for undo to return to
+        vol->volume.setValue (te::decibelsToVolumeFaderPosition (settings.volumeDb), &editPtr->getUndoManager());
+
+        if (auto param = vol->getAutomatableParameterByID ("volume"))
+            param->updateFromAttachedValue();
+    }
+
+    endGesture();
+    return true;
+}
+
 te::Clip* Session::addToSection (te::Clip& clip, te::TimeRange range, const std::function<bool (ChainRef)>& add)
 {
     if (isRecording() || dynamic_cast<te::AudioClipBase*> (&clip) == nullptr)
@@ -1002,8 +1050,19 @@ juce::Array<std::pair<te::TimePosition, juce::String>> Session::markers() const
     return out;
 }
 
-void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); updateDirectMonitor(); }
-void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); updateDirectMonitor(); }
+void Session::undo()             { if (! isRecording() && ! gestureOpen) editPtr->undo(); afterUndoOrRedo(); }
+void Session::redo()             { if (! isRecording() && ! gestureOpen) editPtr->redo(); afterUndoOrRedo(); }
+
+void Session::afterUndoOrRedo()
+{
+    // Volume controls don't follow the song when undo changes it underneath them.
+    for (auto* t : te::getAudioTracks (*editPtr))
+        if (auto* vol = t->getVolumePlugin())
+            if (auto param = vol->getAutomatableParameterByID ("volume"))
+                param->updateFromAttachedValue();
+
+    updateDirectMonitor();
+}
 bool Session::canUndo() const    { return editPtr->getUndoManager().canUndo(); }
 bool Session::canRedo() const    { return editPtr->getUndoManager().canRedo(); }
 

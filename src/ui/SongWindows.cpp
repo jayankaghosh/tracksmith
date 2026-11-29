@@ -31,68 +31,12 @@ SongWindows::SongWindows (AppContext& a) : app (a)
                 w->toFront (true);
     };
 
-    // An interface unplugged or plugged back in matters to every open song.
-    deviceWatcher = std::make_unique<DeviceWatcher> (app.engine.getDeviceManager().deviceManager,
-        [this] (const juce::String& lost)
-        {
-            // Any take in progress was already ended (and kept) when the device stopped.
-            auto* now = app.engine.getDeviceManager().deviceManager.getCurrentAudioDevice();
-            auto message = lost + " was disconnected. "
-                         + (now != nullptr ? "Now using " + now->getName() + "." : juce::String ("No audio device is available."))
-                         + " Plug it back in and Tracksmith will switch back.";
-
-            for (auto& w : windows)
-            {
-                if (auto* s = w->content().currentSession())
-                    s->stop();
-
-                w->content().notify (message);
-            }
-
-            // The replacement is opened while macOS is still switching devices (headphones out, speakers in),
-            // which can leave the sound garbled until the audio is opened again. So open it again once
-            // things have settled, as restarting the app would.
-            juce::Timer::callAfterDelay (1500, [this, alive = std::weak_ptr<bool> (alive)]
-            {
-                if (! alive.expired())
-                    restartAudio();
-            });
-        },
-        [this] (const DeviceWatcher::Roles& back)
-        {
-            if (auto* live = app.activeSong.current(); live != nullptr && live->isRecording())
-                return;
-
-            auto& dm = app.engine.getDeviceManager().deviceManager;
-            auto setup = dm.getAudioDeviceSetup();
-            setup.inputDeviceName = back.input;
-            setup.outputDeviceName = back.output;
-
-            if (dm.setAudioDeviceSetup (setup, true).isEmpty())
-                for (auto& w : windows)
-                    w->content().notify ("Switched back to " + (back.input == back.output || back.input.isEmpty()
-                                                                    ? back.output : back.input + " and " + back.output) + ".");
-        });
-
-    app.restartAudio = [this] { restartAudio(); };
-}
-
-void SongWindows::restartAudio()
-{
-    if (auto* live = app.activeSong.current(); live != nullptr && live->isRecording())
-        return;   // never cut a take short; it's tried again from the menu
-
-    for (auto& w : windows)
-        if (auto* s = w->content().currentSession())
-            s->stop();
-
-    // A fresh open, exactly as at launch: close the device, then open the same input and output again.
-    auto& dm = app.engine.getDeviceManager().deviceManager;
-    auto setup = dm.getAudioDeviceSetup();
-    dm.closeAudioDevice();
-
-    if (dm.setAudioDeviceSetup (setup, true).isNotEmpty())
-        dm.restartLastAudioDevice();
+    // Device messages reach every window.
+    app.notify = [this] (const juce::String& message)
+    {
+        for (auto& w : windows)
+            w->content().notify (message);
+    };
 }
 
 SongWindows::~SongWindows()
@@ -106,7 +50,7 @@ SongWindows::~SongWindows()
     app.songsChanged = nullptr;
     app.windowNames = nullptr;
     app.showWindow = nullptr;
-    app.restartAudio = nullptr;
+    app.notify = nullptr;
 }
 
 void SongWindows::openStartupSongs()

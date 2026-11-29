@@ -1,9 +1,13 @@
 // Renders the main window off-screen to a PNG, for checking the interface without
 // launching (or disturbing) the app. Usage: TracksmithSnapshot <song.tracksmith> <out.png> [width height]
+// Also: --start <out.png> (the start screen), and --karaoke <karaoke song folder> <out.png> [seconds]
+// (karaoke mode on that song, at that moment, after its lyrics have been looked up).
 
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
 #include "ui/MainWindow.h"
+#include "ui/StartScreen.h"
+#include "ui/KaraokeView.h"
 #include "ui/ExportDialog.h"
 #include "ui/Theme.h"
 #include "DemoSong.h"
@@ -30,6 +34,48 @@ int main (int argc, char** argv)
     options.osxLibrarySubFolder = "Application Support";
     properties.setStorageParameters (options);
     auto engine = ts::createEngine ("TracksmithSnapshot", false); // never the real interface (microphone permission)
+    auto write = [] (juce::Component& c, const juce::File& out)
+    {
+        auto image = c.createComponentSnapshot (c.getLocalBounds(), true, 2.0f);
+        out.deleteFile();
+        juce::FileOutputStream stream (out);
+        juce::PNGImageFormat().writeImageToStream (image, stream);
+        std::cout << "wrote " << out.getFullPathName() << std::endl;
+    };
+
+    if (juce::String (argv[1]) == "--start")
+    {
+        ts::StartScreen screen;
+        write (screen, juce::File (argv[2]));
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        return 0;
+    }
+
+    if (juce::String (argv[1]) == "--karaoke" && argc > 3)
+    {
+        {
+            ts::AppContext app (*engine, properties);
+            ts::KaraokeView view (app);
+            view.setSize (1100, 720);
+            view.openSong (juce::File (argv[2]));
+
+            for (int i = 0; i < 400; ++i)   // up to 8 s for the lyrics to be looked up and lined up
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+            if (argc > 4)
+                view.setPosition (juce::String (argv[4]).getDoubleValue());
+
+            for (int i = 0; i < 10; ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+            write (view, juce::File (argv[3]));
+        }
+
+        engine = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        return 0;
+    }
+
     auto demo = juce::String (argv[1]) == "--demo";
     auto song = demo ? ts::buildDemoSong (*engine, settingsDir.getChildFile ("songs")) : juce::File (argv[1]);
     properties.getUserSettings()->setValue ("lastSong", song.getFullPathName());
