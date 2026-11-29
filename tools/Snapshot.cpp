@@ -60,13 +60,15 @@ int main (int argc, char** argv)
             if (juce::String (argv[2]) != "-")   // "-": the empty screen, before a song is chosen
                 view.openSong (juce::File (argv[2]));
 
-            for (int i = 0; i < 400; ++i)   // up to 8 s for the lyrics to be looked up and lined up
+            // A song file is prepared first (vocals out, then lyrics): wait for that, then for the lyrics.
+            auto waitSeconds = juce::File (argv[2]).existsAsFile() ? 240 : 8;
+            for (int i = 0; i < waitSeconds * 50; ++i)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
 
             if (argc > 4)
                 view.setPosition (juce::String (argv[4]).getDoubleValue());
 
-            for (int i = 0; i < 10; ++i)
+            for (int i = 0; i < 50; ++i)   // a second for the screen to catch up with the new position
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
 
             write (view, juce::File (argv[3]));

@@ -70,7 +70,7 @@ private:
 
     enum class Stage { empty, preparing, ready } stage = Stage::empty;
     std::vector<std::shared_ptr<Job>> jobs;
-    std::shared_ptr<Job> preparing;
+    std::shared_ptr<Job> preparing, lyricsJob;
     double prepareProgress = 0.0;
     juce::String prepareText, status;
 

@@ -41,6 +41,7 @@ set(TS_CORE_SOURCES
     src/karaoke/VocalMatch.cpp
     src/karaoke/Lyrics.cpp
     src/karaoke/SongDownload.cpp
+    src/karaoke/Transcriber.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -146,6 +147,37 @@ else()
     message(STATUS "Karaoke: run tools/fetch-karaoke.sh to enable vocal removal")
 endif()
 
+# ---- Lyrics by listening: whisper.cpp (libs/whisper.cpp), on the GPU. Apple Silicon only, like the
+#      vocal model: its CPU code is chosen per architecture, so the Intel half of a universal build
+#      leaves it out. The model is installed by Setup (or third_party/whisper for development). ----
+set(TS_WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/whisper.cpp)
+
+if(APPLE AND EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+    set(GGML_METAL ON CACHE BOOL "" FORCE)
+    set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+    set(GGML_BLAS ON CACHE BOOL "" FORCE)
+    # Built into the app, not as libraries beside it (whisper.cpp's own option would make them shared).
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${TS_WHISPER_DIR} ${CMAKE_BINARY_DIR}/whisper EXCLUDE_FROM_ALL)
+
+    foreach(t whisper ggml ggml-base ggml-cpu ggml-metal ggml-blas)
+        if(TARGET ${t})
+            set_target_properties(${t} PROPERTIES OSX_ARCHITECTURES arm64)
+        endif()
+    endforeach()
+
+    set(TS_HAVE_WHISPER 1)
+    message(STATUS "Lyrics by listening: whisper.cpp found")
+else()
+    set(TS_HAVE_WHISPER 0)
+endif()
+
+set(TS_WHISPER_TEST_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper/ggml-base.bin)
+
 function(ts_configure target)
     target_compile_definitions(${target} PRIVATE ${TS_DEFINITIONS})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -154,6 +186,11 @@ function(ts_configure target)
     target_link_libraries(${target} PRIVATE ${TS_LIBS})
     target_compile_definitions(${target} PRIVATE TS_HAVE_ONNXRUNTIME=${TS_HAVE_ONNXRUNTIME}
                                TS_KARAOKE_MODEL_PATH="${TS_KARAOKE_MODEL}")
+    target_compile_definitions(${target} PRIVATE TS_HAVE_WHISPER=${TS_HAVE_WHISPER}
+                               TS_WHISPER_TEST_MODEL="${TS_WHISPER_TEST_MODEL}")
+    if(TS_HAVE_WHISPER)
+        target_link_libraries(${target} PRIVATE whisper)
+    endif()
     if(TS_HAVE_ONNXRUNTIME)
         target_link_libraries(${target} PRIVATE ts_onnxruntime)
         set_target_properties(${target} PROPERTIES BUILD_RPATH "${TS_ORT_DIR}/lib;@executable_path/../Frameworks")

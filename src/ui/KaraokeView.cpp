@@ -5,6 +5,7 @@
 #include "karaoke/VocalMatch.h"
 #include "karaoke/VocalSeparator.h"
 #include "karaoke/SongDownload.h"
+#include "karaoke/Transcriber.h"
 
 #if JUCE_MAC
  #include <pthread/qos.h>
@@ -434,6 +435,7 @@ void KaraokeView::openSong (const juce::File& file)
 void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backing, const juce::File& vocals, bool setUp)
 {
     closeSong();
+    lyricsJob = nullptr;
     folder = f;
     songName = f.name();
     backingFile = backing;
@@ -529,16 +531,33 @@ void KaraokeView::findLyrics (const juce::String& query)
     auto length = backingFile.existsAsFile() ? session->edit().getLength().inSeconds() : 0.0;
     auto vocals = vocalsFile;
 
-    runJob (std::make_shared<Job>(),
+    lyricsJob = std::make_shared<Job>();
+    runJob (lyricsJob,
             [query, length, vocals] (Job& job)
             {
                 auto results = searchLyricsOnline (query);
-                auto chosen = chooseLyrics (results, length, readMono (vocals), analysisRate);
+                auto voice = readMono (vocals);
+                auto chosen = chooseLyrics (results, length, voice, analysisRate);
 
                 if (! chosen)
                 {
-                    job.note = results.empty() ? "No lyrics found for \"" + query + "\"."
-                                               : "Lyrics for \"" + query + "\" are for a different version of the song.";
+                    // Not online (a Bengali or lesser-known song): listen to the singer instead.
+                    if (Transcriber::isAvailable())
+                    {
+                        juce::String language, error;
+
+                        if (auto heard = Transcriber::transcribe (voice, analysisRate, Transcriber::modelFile(), {},
+                                                                  [&job] (float p) { job.progress = p; return ! job.cancelled.load(); },
+                                                                  language, error); heard && ! heard->empty())
+                        {
+                            job.lines = *heard;
+                            job.note = "heard by listening (" + language + "). They may have mistakes: Paste lyrics to correct them.";
+                            return;
+                        }
+                    }
+
+                    job.note = (results.empty() ? "No lyrics found for \"" + query + "\"." : "Lyrics for \"" + query + "\" are for a different version of the song.")
+                             + (Transcriber::isBuiltIn() && ! Transcriber::isAvailable() ? " Install Lyrics by listening in Setup to have them written down for you." : "");
                     return;
                 }
 
@@ -551,6 +570,8 @@ void KaraokeView::findLyrics (const juce::String& query)
             {
                 if (session == nullptr)
                     return;
+
+                lyricsJob = nullptr;
 
                 if (! job.lines.empty())
                     folder.root.getChildFile ("Lyrics.lrc").replaceWithText (toLrc (job.lines));
@@ -903,6 +924,10 @@ void KaraokeView::timerCallback()
         return;
 
     auto now = session->position().inSeconds();
+
+    if (lyricsJob != nullptr && lyrics.empty() && lyricsJob->progress > 0.0f)
+        lyricsView->emptyText = "Listening for the lyrics... " + juce::String (juce::roundToInt (lyricsJob->progress * 100.0f)) + "%";
+
     lyricsView->set (&lyrics, now);
 
     if (! position.isMouseButtonDown())

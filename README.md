@@ -6,6 +6,8 @@ A multitrack recording and music production app: record from any audio interface
 
 For karaoke, fetch the vocal model and ONNX Runtime once (about 210 MB, kept out of git): `tools/fetch-karaoke.sh`. Without them the app builds and runs, minus vocal removal.
 
+Lyrics by listening uses whisper.cpp (`libs/whisper.cpp`, a submodule, MIT). For its tests, put Whisper's small model in `third_party/whisper/ggml-base.bin` (from huggingface.co/ggerganov/whisper.cpp, SHA-1 `465707469ff3a37a2b9b8d8f89f2f99de7299dac`); the app's Setup installs the multilingual model on each Mac.
+
 
 Requirements: Xcode, CMake 3.25+, Ninja (`brew install cmake ninja`).
 
@@ -69,7 +71,17 @@ Milestones 1 to 6 and karaoke mode are in place.
 - Plugin settings are saved with the song and their delay is compensated. While recording with low latency, plugins that add delay are switched off for the take and come back after. A song whose plugin is missing still opens and plays (the plugin passes the sound through and keeps its settings); a plugin that crashes the app while a song loads is turned off until you try it again.
 - Instruments (synths) are found but not used yet.
 
-**Karaoke**
+**Start screen and Setup**
+- Tracksmith starts by asking Studio (everything below) or Karaoke. Either switches to the other from its menu; a song double-clicked in Finder opens in Studio.
+- Setup checks what the app needs on this Mac and installs what's missing with one click: microphone access, the vocal remover, yt-dlp (with Homebrew, or yt-dlp's own build checked against its published checksums) and Whisper's multilingual model. Shown on first launch when something is missing; also in the menus and on the start screen.
+
+**Karaoke mode**
+- Drop a song, choose one, paste a YouTube link (a one-time personal-use agreement; yt-dlp downloads the audio only), or click one of the songs downloaded in the last three days. The vocals are taken out on your Mac.
+- Synced lyrics are found by name (LRCLIB), the version that fits this recording's singing is chosen, and they are lined up with it (downloads often have a different intro). Shown large, each line filling in as it is sung, with the next lines below. Songs not found online (Bengali, lesser-known) are written down by listening with Whisper on the Mac's GPU; pasted lyrics are timed to the singing; Earlier/Later nudges them.
+- Play, Record (one take at a time; Undo brings the last back), the mic with its input light, Hear yourself, the original voice faded in to sing along with, and Export (an MP3 in Music > Tracksmith Exports).
+- After each take, your voice is made to sound like the record: its level against the music, EQ, compression, reverb and echo are set to match the original singer, measured from the separated vocal (one undo step; Sound like the record runs it again).
+
+**Karaoke in Studio**
 - File > Karaoke from a Song... (Cmd+Shift+K): pick any song (WAV, AIFF, FLAC, MP3...). Its vocals are taken out on your Mac by a trained model (HT-Demucs, vocals specialist), at about a quarter of the song's length on Apple Silicon.
 - You get three tracks: the backing, the original vocal muted (unmute and turn it down to sing with a guide), and Your vocal, armed on your first free input with the Vocal chain and Hear yourself on. Press R to sing, then export as usual.
 - Needs an Apple Silicon Mac. The model and ONNX Runtime come from `tools/fetch-karaoke.sh` (both MIT licensed, checked against fixed checksums) and are built into the app.

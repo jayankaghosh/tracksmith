@@ -54,6 +54,10 @@ struct ChosenLyrics
 std::optional<ChosenLyrics> chooseLyrics (const std::vector<LyricsResult>&, double songSeconds,
                                           const juce::AudioBuffer<float>& vocal, double rate);
 
+/** Moves each line's start to where the voice really starts singing, within `within` seconds after
+    it (transcribed lines start early, often from the silence before the phrase). */
+void snapToSinging (std::vector<LyricLine>&, const juce::AudioBuffer<float>& vocal, double rate, double within = 4.0);
+
 /** Lines without times (pasted from a lyrics site), each given the start of a sung phrase in turn. */
 std::vector<LyricLine> timeToPhrases (const juce::StringArray& lines, const juce::AudioBuffer<float>& vocal, double rate);
 }

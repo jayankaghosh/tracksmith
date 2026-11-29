@@ -113,6 +113,15 @@ struct LyricsTests : juce::UnitTest
             expect (! chooseLyrics ({}, 66.0, vocal, rate).has_value());
         }
 
+        beginTest ("lines that start too early are moved to where the singing starts");
+        {
+            std::vector<LyricLine> lines { { 0.0, "a" }, { 8.5, "b" }, { 12.0, "c" } };
+            snapToSinging (lines, vocalWithPhrasesAt ({ 2.0, 9.0, 12.0 }, 20.0), rate);
+            expectWithinAbsoluteError (lines[0].time, 2.0, 0.05);
+            expectWithinAbsoluteError (lines[1].time, 9.0, 0.05);
+            expectWithinAbsoluteError (lines[2].time, 12.0, 0.05, "a line already on time stays");
+        }
+
         beginTest ("pasted lyrics without times are timed to the sung phrases");
         {
             auto lines = timeToPhrases ({ "one", "two", "three" }, vocalWithPhrasesAt ({ 5.0, 9.0, 13.0 }, 20.0), rate);

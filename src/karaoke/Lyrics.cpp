@@ -297,6 +297,33 @@ std::optional<ChosenLyrics> chooseLyrics (const std::vector<LyricsResult>& resul
     return best;
 }
 
+void snapToSinging (std::vector<LyricLine>& lines, const juce::AudioBuffer<float>& vocal, double rate, double within)
+{
+    auto frame = juce::jmax (1, (int) (rate * 0.02));
+    std::vector<float> db;
+
+    for (int s = 0; s + frame <= vocal.getNumSamples(); s += frame)
+        db.push_back (juce::Decibels::gainToDecibels (vocal.getRMSLevel (0, s, frame), -120.0f));
+
+    if (db.empty())
+        return;
+
+    auto top = *std::max_element (db.begin(), db.end());
+
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        // Never past the next line's own start.
+        auto limit = juce::jmin (lines[i].time + within, i + 1 < lines.size() ? lines[i + 1].time : 1.0e9);
+
+        for (auto f = (size_t) juce::jmax (0.0, lines[i].time * rate / frame); f < db.size() && f * frame / rate < limit; ++f)
+            if (db[f] > top - 25.0f)
+            {
+                lines[i].time = (double) f * frame / rate;
+                break;
+            }
+    }
+}
+
 std::vector<LyricLine> timeToPhrases (const juce::StringArray& texts, const juce::AudioBuffer<float>& vocal, double rate)
 {
     auto starts = phraseStarts (vocal, rate);

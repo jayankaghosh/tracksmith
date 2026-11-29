@@ -2,6 +2,7 @@
 #include "core/Permissions.h"
 #include "karaoke/SongDownload.h"
 #include "karaoke/VocalSeparator.h"
+#include "karaoke/Transcriber.h"
 
 namespace ts
 {
@@ -19,10 +20,10 @@ namespace
         void fail (const juce::String& e) { const juce::ScopedLock sl (lock); error = e; }
     };
 
-    juce::String sha256Of (const juce::File& f)
+    juce::String sha256Of (const juce::File& f, const char* algorithm = "256")
     {
         juce::ChildProcess shasum;
-        if (! shasum.start (juce::StringArray { "/usr/bin/shasum", "-a", "256", f.getFullPathName() }))
+        if (! shasum.start (juce::StringArray { "/usr/bin/shasum", "-a", algorithm, f.getFullPathName() }))
             return {};
         return shasum.readAllProcessOutput().upToFirstOccurrenceOf (" ", false, false).trim().toLowerCase();
     }
@@ -273,6 +274,36 @@ SetupPanel::SetupPanel()
             }
 
             target.setExecutePermission (true);
+        });
+    };
+
+    // 4. Lyrics by listening: Whisper's multilingual model, for songs whose lyrics aren't online.
+    auto* whisper = items.add (new Item ("Lyrics by listening (Whisper)",
+                                         "Writes down the words for songs whose lyrics aren't online, such as Bengali songs. About 1.6 GB.", "Install"));
+    whisper->ready = [] { return Transcriber::installedModel().existsAsFile(); };
+    whisper->blocked = [] { return Transcriber::isBuiltIn() ? juce::String() : juce::String ("Needs a Mac with Apple Silicon (M1 or later)."); };
+    whisper->install = [] (std::shared_ptr<Progress> p)
+    {
+        runInBackground (p, [] (Progress& pr)
+        {
+            pr.say ("Downloading Whisper's model from Hugging Face...");
+            auto target = Transcriber::installedModel();
+            auto temp = target.getSiblingFile ("download.bin");
+
+            if (! download ("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin", temp, pr))
+                return;
+
+            pr.say ("Checking it...");
+
+            // The checksum whisper.cpp publishes for this model.
+            if (sha256Of (temp, "1") != "4af2b29d7ec73d781377bfd1758ca957a807e941")
+            {
+                temp.deleteFile();
+                pr.fail ("The download didn't match the published file, so it was thrown away. Try again.");
+                return;
+            }
+
+            temp.moveFileTo (target);
         });
     };
 
