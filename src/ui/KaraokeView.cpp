@@ -533,7 +533,8 @@ void KaraokeView::openSong (const juce::File& file)
     if (auto made = dir.getChildFile (title + ProjectFolder::folderExtension); made.isDirectory())
     {
         // Prepared before: straight from the library. Left half-made (the app quit midway): start again.
-        auto finished = std::any_of (karaokeLibrary (dir).begin(), karaokeLibrary (dir).end(), [&] (auto& song) { return song.folder == made; });
+        auto songs = karaokeLibrary (dir);
+        auto finished = std::any_of (songs.begin(), songs.end(), [&] (auto& song) { return song.folder == made; });
 
         if (finished)
         {
@@ -894,6 +895,7 @@ void KaraokeView::showSheet (std::unique_ptr<stage::Sheet> s)
         });
     };
     sheet = std::move (s);
+    sheet->setAlwaysOnTop (true);   // the home screen rebuilds its download buttons while this is open
     addAndMakeVisible (*sheet);
 }
 
@@ -1226,18 +1228,15 @@ void KaraokeView::setStatus (const juce::String& s)
 void KaraokeView::timerCallback()
 {
     // Finished background work comes back here, on the message thread.
-    for (auto it = jobs.begin(); it != jobs.end();)
+    // Taken off the list first: a finished job often starts the next one.
+    std::vector<std::shared_ptr<Job>> finished;
+    for (auto& job : jobs)
+        if (job->done) finished.push_back (job);
+
+    for (auto& job : finished)
     {
-        if ((*it)->done)
-        {
-            auto job = *it;
-            it = jobs.erase (it);
-            if (job->onDone) job->onDone (*job);
-        }
-        else
-        {
-            ++it;
-        }
+        jobs.erase (std::find (jobs.begin(), jobs.end(), job));
+        if (job->onDone) job->onDone (*job);
     }
 
     if (preparing != nullptr)
