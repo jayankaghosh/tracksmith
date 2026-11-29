@@ -1198,6 +1198,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         m.addSeparator();
         for (auto id : { commands::save, commands::saveAs, commands::renameSong, commands::revealSong }) add (id);
         m.addSeparator();
+        m.addItem ("Setup...", [this] { if (app.openSetup) app.openSetup(); });
         m.addItem ("Switch to Karaoke Mode", app.switchToKaraoke != nullptr && (session == nullptr || ! session->isRecording()),
                    false, [this] { if (app.switchToKaraoke) app.switchToKaraoke(); });
         m.addSeparator();

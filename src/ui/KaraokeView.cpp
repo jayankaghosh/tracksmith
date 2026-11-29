@@ -4,6 +4,7 @@
 #include "core/InputPeaks.h"
 #include "karaoke/VocalMatch.h"
 #include "karaoke/VocalSeparator.h"
+#include "karaoke/SongDownload.h"
 
 #if JUCE_MAC
  #include <pthread/qos.h>
@@ -186,8 +187,10 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
     lyricsView = std::make_unique<LyricsView>();
     addChildComponent (*lyricsView);
 
-    for (auto* b : { &chooseButton, &studioButton })
+    for (auto* b : { &chooseButton, &linkButton, &studioButton })
         addAndMakeVisible (b);
+
+    linkButton.onClick = [this] { pasteLink(); };
 
     for (auto* c : std::initializer_list<juce::Component*> { &cancelButton, &bar, &playButton, &recordButton, &exportButton, &position,
                                                              &timeLabel, &micBox, &hearYourself, &guide, &guideLabel, &searchLyricsButton,
@@ -281,6 +284,24 @@ void KaraokeView::showRecent()
     {
         auto* b = recentButtons.add (new juce::TextButton (songs[i].getFileNameWithoutExtension()));
         b->onClick = [this, f = songs[i]] { openSong (f); };
+        addAndMakeVisible (b);
+    }
+
+    // Songs downloaded lately that haven't been sung yet: one click each.
+    newButtons.clear();
+    auto downloads = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads");
+
+    for (auto& f : recentSongs (downloads, juce::Time::getCurrentTime(), juce::RelativeTime::days (3)))
+    {
+        auto title = ProjectFolder::sanitiseName (searchTextFor (f.getFileNameWithoutExtension()));
+
+        if (newButtons.size() >= 3 || karaokeDir().getChildFile (title + ProjectFolder::folderExtension).isDirectory())
+            continue;
+
+        auto* b = newButtons.add (new juce::TextButton ("Sing " + title));
+        b->setColour (juce::TextButton::buttonColourId, colours::pink.withAlpha (0.25f));
+        b->setTooltip (f.getFullPathName());
+        b->onClick = [this, f] { openSong (f); };
         addAndMakeVisible (b);
     }
 
@@ -478,6 +499,7 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
         findLyrics (searchQuery);
 
     for (auto* b : recentButtons) b->setVisible (false);
+    for (auto* b : newButtons) b->setVisible (false);
     resized();
     grabKeyboardFocus();
 }
@@ -685,6 +707,96 @@ void KaraokeView::matchToRecord()
             });
 }
 
+void KaraokeView::pasteLink()
+{
+    if (preparing != nullptr || (session != nullptr && session->isRecording()))
+        return;
+
+    if (app.properties.getUserSettings()->getBoolValue ("youtubeAgreed"))
+    {
+        askForLink();
+        return;
+    }
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Songs from YouTube",
+        "Tracksmith can download a song's audio from a YouTube link so you can sing along to it.\n\n"
+        "By clicking I agree you confirm that:\n"
+        "- you'll use downloaded songs for your own personal practice only;\n"
+        "- you won't publish, share, sell or monetize them, or anything you make with them;\n"
+        "- you're responsible for following YouTube's terms and the songs' copyright.",
+        "I agree", "Cancel", this,
+        juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<KaraokeView> (this)] (int result)
+        {
+            if (safe == nullptr || result != 1)
+                return;
+
+            safe->app.properties.getUserSettings()->setValue ("youtubeAgreed", true);
+            safe->app.properties.saveIfNeeded();
+            safe->askForLink();
+        }));
+}
+
+void KaraokeView::askForLink()
+{
+    if (! findDownloader())
+    {
+        setStatus ("YouTube links need yt-dlp. Install it in Setup, then paste the link again.");
+        if (app.openSetup) app.openSetup();
+        return;
+    }
+
+    auto clipboard = juce::SystemClipboard::getTextFromClipboard().trim();
+    auto* w = new juce::AlertWindow ("YouTube link", "Paste the link to the song:", juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor ("link", isVideoLink (clipboard) ? clipboard : juce::String());
+    w->addButton ("Get song", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<KaraokeView> (this), w] (int r)
+    {
+        if (safe == nullptr || r != 1)
+            return;
+
+        auto link = w->getTextEditorContents ("link").trim();
+
+        if (isVideoLink (link))
+            safe->startDownload (link);
+        else
+            safe->setStatus ("That isn't a YouTube link.");
+    }), true);
+}
+
+void KaraokeView::startDownload (const juce::String& link)
+{
+    closeSong();
+    stage = Stage::preparing;
+    prepareText = "Downloading the song from YouTube...";
+    preparing = std::make_shared<Job>();
+    auto folder = karaokeDir().getChildFile ("Downloads");
+
+    runJob (preparing,
+            [link, folder] (Job& job)
+            {
+                auto result = downloadSong (link, folder, [&job] (float p) { job.progress = p; return ! job.cancelled.load(); });
+                job.error = result.error;
+                job.note = result.file.getFullPathName();
+            },
+            [this] (Job& job)
+            {
+                preparing = nullptr;
+
+                if (job.note.isEmpty())
+                {
+                    stage = Stage::empty;
+                    setStatus (job.cancelled ? juce::String() : "Couldn't get the song: " + job.error);
+                    showRecent();
+                    return;
+                }
+
+                openSong (juce::File (job.note));
+            });
+
+    resized();
+}
+
 void KaraokeView::exportSong()
 {
     if (session == nullptr || session->isRecording())
@@ -779,6 +891,14 @@ void KaraokeView::timerCallback()
         return;
     }
 
+    // While waiting for a song, notice new downloads (every few seconds).
+    if (stage == Stage::empty && ++framesSinceDownloadsCheck > 150)
+    {
+        framesSinceDownloadsCheck = 0;
+        showRecent();
+        repaint();
+    }
+
     if (session == nullptr || stage != Stage::ready)
         return;
 
@@ -862,6 +982,13 @@ void KaraokeView::paint (juce::Graphics& g)
         g.drawText ("or click Choose song. The vocals are taken out on your Mac, and the lyrics are found for you.",
                     drop.withTrimmedTop (drop.getHeight() / 2 + 10).withHeight (24), juce::Justification::centredTop);
 
+        if (! newButtons.isEmpty())
+        {
+            g.setColour (colours::pink);
+            g.setFont (fonts::caps());
+            g.drawText ("NEW IN DOWNLOADS", drop.withTrimmedTop (drop.getHeight() / 2 + 40).withHeight (16), juce::Justification::centredTop);
+        }
+
         if (! recentButtons.isEmpty())
         {
             g.setColour (colours::faint);
@@ -902,6 +1029,8 @@ void KaraokeView::resized()
     auto header = r.removeFromTop (64).reduced (16, 14);
     studioButton.setBounds (header.removeFromRight (90));
     header.removeFromRight (10);
+    linkButton.setBounds (header.removeFromRight (140));
+    header.removeFromRight (10);
     chooseButton.setBounds (header.removeFromRight (140));
 
     auto ready = stage == Stage::ready, preparingNow = stage == Stage::preparing;
@@ -918,12 +1047,27 @@ void KaraokeView::resized()
     cancelButton.setVisible (preparingNow);
     bar.setVisible (preparingNow);
     chooseButton.setEnabled (! preparingNow);
+    linkButton.setEnabled (! preparingNow);
 
     if (preparingNow)
     {
         auto centre = r.withSizeKeepingCentre (juce::jmin (480, r.getWidth() - 80), 24);
         bar.setBounds (centre);
         cancelButton.setBounds (centre.translated (0, 48).withSizeKeepingCentre (100, 30));
+    }
+
+    if (stage == Stage::empty && ! newButtons.isEmpty())
+    {
+        auto drop = getLocalBounds().withTrimmedTop (64).reduced (60, 50).withTrimmedBottom (recentButtons.isEmpty() ? 0 : 120);
+        auto row = drop.withTrimmedTop (drop.getHeight() / 2 + 60).removeFromTop (36).reduced (40, 0);
+        auto w = juce::jmin (260, (row.getWidth() - 10 * (newButtons.size() - 1)) / newButtons.size());
+        row = row.withSizeKeepingCentre (w * newButtons.size() + 10 * (newButtons.size() - 1), row.getHeight());
+
+        for (auto* b : newButtons)
+        {
+            b->setBounds (row.removeFromLeft (w));
+            row.removeFromLeft (10);
+        }
     }
 
     if (stage == Stage::empty && ! recentButtons.isEmpty())
@@ -1014,9 +1158,11 @@ juce::PopupMenu KaraokeWindow::getMenuForIndex (int, const juce::String&)
 {
     juce::PopupMenu m;
     m.addItem ("Choose Song...", [this] { content->chooseSong(); });
+    m.addItem ("YouTube Link...", [this] { content->pasteLink(); });
     m.addItem ("Export", [this] { content->exportSong(); });
     m.addSeparator();
     m.addItem ("Restart Audio", [this] { app.restartAudio(); });
+    m.addItem ("Setup...", [this] { if (app.openSetup) app.openSetup(); });
     m.addItem ("Switch to Studio", [this] { if (onSwitchToStudio) onSwitchToStudio(); });
     return m;
 }

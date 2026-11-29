@@ -64,6 +64,8 @@ struct AppContext
     /** A window's song changed (opened, renamed, closed), so the list to reopen next time is updated. */
     std::function<void()> songsChanged;
     /** Closes the audio interface and opens it again (garbled sound after a device change). */
+    /** Opens the Setup window (set by the app). */
+    std::function<void()> openSetup;
     /** Leaves Studio for Karaoke mode (set by the app). */
     std::function<void()> switchToKaraoke;
     /** Shows a message in whatever windows are open (set by the mode that is showing). */

@@ -38,6 +38,9 @@ StartScreen::StartScreen()
     karaoke.onClick = [this] { if (onChoose) onChoose (Mode::karaoke); };
     addAndMakeVisible (studio);
     addAndMakeVisible (karaoke);
+    setupLink.setColour (juce::HyperlinkButton::textColourId, colours::dim);
+    setupLink.onClick = [this] { if (onSetup) onSetup(); };
+    addAndMakeVisible (setupLink);
     setSize (860, 520);
 }
 
@@ -62,6 +65,7 @@ void StartScreen::paint (juce::Graphics& g)
 
 void StartScreen::resized()
 {
+    setupLink.setBounds (getLocalBounds().removeFromBottom (40).withSizeKeepingCentre (120, 24));
     auto r = getLocalBounds().withTrimmedTop (190).reduced (48, 0).withTrimmedBottom (48);
     auto gap = 24;
     auto w = (r.getWidth() - gap) / 2;
@@ -70,11 +74,12 @@ void StartScreen::resized()
     karaoke.setBounds (r);
 }
 
-StartWindow::StartWindow (std::function<void (StartScreen::Mode)> onChoose)
+StartWindow::StartWindow (std::function<void (StartScreen::Mode)> onChoose, std::function<void()> onSetup)
     : juce::DocumentWindow ("Tracksmith", colours::base, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
 {
     auto* screen = new StartScreen();
     screen->onChoose = std::move (onChoose);
+    screen->onSetup = std::move (onSetup);
     setUsingNativeTitleBar (true);
     setContentOwned (screen, true);
     centreWithSize (getWidth(), getHeight());

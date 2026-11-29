@@ -1,6 +1,6 @@
 // Renders the main window off-screen to a PNG, for checking the interface without
 // launching (or disturbing) the app. Usage: TracksmithSnapshot <song.tracksmith> <out.png> [width height]
-// Also: --start <out.png> (the start screen), and --karaoke <karaoke song folder> <out.png> [seconds]
+// Also: --start <out.png> (the start screen), and --karaoke <karaoke song folder, or -> <out.png> [seconds]
 // (karaoke mode on that song, at that moment, after its lyrics have been looked up).
 
 #include <JuceHeader.h>
@@ -57,7 +57,8 @@ int main (int argc, char** argv)
             ts::AppContext app (*engine, properties);
             ts::KaraokeView view (app);
             view.setSize (1100, 720);
-            view.openSong (juce::File (argv[2]));
+            if (juce::String (argv[2]) != "-")   // "-": the empty screen, before a song is chosen
+                view.openSong (juce::File (argv[2]));
 
             for (int i = 0; i < 400; ++i)   // up to 8 s for the lyrics to be looked up and lined up
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (20);

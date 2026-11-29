@@ -12,6 +12,7 @@ public:
 
     StartScreen();
     std::function<void (Mode)> onChoose;
+    std::function<void()> onSetup;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -28,13 +29,14 @@ private:
     Card studio { "Studio", "Record, edit and mix songs with tracks, effects, drums and plugins.", colours::accent },
          karaoke { "Karaoke", "Pick any song and sing along: the vocals are taken out, the lyrics scroll with the music, "
                               "and your voice is made to sound like the record.", colours::pink };
+    juce::HyperlinkButton setupLink { "Setup...", {} };
 };
 
 /** The window holding the start screen. */
 class StartWindow : public juce::DocumentWindow
 {
 public:
-    explicit StartWindow (std::function<void (StartScreen::Mode)> onChoose);
+    StartWindow (std::function<void (StartScreen::Mode)> onChoose, std::function<void()> onSetup);
     void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 };
 }

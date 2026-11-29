@@ -6,6 +6,7 @@
 #include "ui/SongWindows.h"
 #include "ui/StartScreen.h"
 #include "ui/KaraokeView.h"
+#include "ui/SetupWindow.h"
 #include "ui/Theme.h"
 
 namespace ts
@@ -44,11 +45,17 @@ public:
         engine = createEngine ("Tracksmith");
         useLowLatencyBufferOnce();
         context = std::make_unique<AppContext> (*engine, properties);
+        context->openSetup = [this] { showSetup(); };
         showStart();
+
+        // The first time, and whenever something is still missing until it has been seen once.
+        if (! SetupPanel::everythingReady() && ! properties.getUserSettings()->getBoolValue ("setupSeen"))
+            showSetup();
     }
 
     void shutdown() override
     {
+        setupWindow = nullptr;
         startWindow = nullptr;
         karaoke = nullptr;   // saves its song
 
@@ -90,9 +97,27 @@ public:
     }
 
 private:
+    void showSetup()
+    {
+        if (setupWindow != nullptr)
+        {
+            setupWindow->toFront (true);
+            return;
+        }
+
+        setupWindow = std::make_unique<SetupWindow>();
+        setupWindow->onClosed = [this]
+        {
+            setupWindow = nullptr;
+            properties.getUserSettings()->setValue ("setupSeen", true);
+            properties.saveIfNeeded();
+        };
+    }
+
     void showStart()
     {
-        startWindow = std::make_unique<StartWindow> ([this] (StartScreen::Mode mode) { switchTo (mode); });
+        startWindow = std::make_unique<StartWindow> ([this] (StartScreen::Mode mode) { switchTo (mode); },
+                                                     [this] { showSetup(); });
     }
 
     /** Closes whatever mode is showing (saving its songs) and opens the other. Called from a button
@@ -154,6 +179,7 @@ private:
     std::unique_ptr<SongWindows> windows;
     std::unique_ptr<StartWindow> startWindow;
     std::unique_ptr<KaraokeWindow> karaoke;
+    std::unique_ptr<SetupWindow> setupWindow;
 };
 }
 
