@@ -122,6 +122,37 @@ struct LyricsTests : juce::UnitTest
             expectWithinAbsoluteError (lines[2].time, 12.0, 0.05, "a line already on time stays");
         }
 
+        beginTest ("each line is pulled onto its own sung phrase, so the lyrics stay in time all the way through");
+        {
+            // This recording has an extra bar from the third line on: one shift can't fit both halves.
+            std::vector<LyricLine> lines { { 10.0, "a" }, { 14.0, "b" }, { 18.0, "c" }, { 22.0, "d" } };
+            refineToSinging (lines, vocalWithPhrasesAt ({ 10.0, 14.0, 19.2, 23.2 }, 30.0), rate);
+            expectWithinAbsoluteError (lines[0].time, 10.0, 0.05);
+            expectWithinAbsoluteError (lines[2].time, 19.2, 0.05);
+            expectWithinAbsoluteError (lines[3].time, 23.2, 0.05);
+
+            // A line with no phrase nearby stays where it was.
+            std::vector<LyricLine> lone { { 5.0, "x" } };
+            refineToSinging (lone, vocalWithPhrasesAt ({ 20.0 }, 30.0), rate);
+            expectWithinAbsoluteError (lone[0].time, 5.0, 1.0e-9);
+        }
+
+        beginTest ("lines heard where nobody sings, or Whisper's usual inventions, are left out");
+        {
+            std::vector<LyricLine> heard { { 1.0, "Thank you." }, { 10.0, "Wise men say" }, { 14.0, "Only fools rush in" },
+                                           { 40.0, "And then some words in silence" },
+                                           { 18.0, "La la la" }, { 18.5, "La la la" }, { 19.0, "La la la" }, { 19.5, "La la la" } };
+            std::sort (heard.begin(), heard.end(), [] (auto& a, auto& b) { return a.time < b.time; });
+            auto kept = keepSungLines (heard, vocalWithPhrasesAt ({ 10.0, 14.0, 17.5 }, 45.0), rate);
+
+            juce::StringArray texts;
+            for (auto& l : kept) texts.add (l.text);
+            expect (! texts.contains ("Thank you."), texts.joinIntoString (" | "));
+            expect (texts.contains ("Wise men say") && texts.contains ("Only fools rush in"));
+            expect (! texts.contains ("And then some words in silence"), "nothing is sung at 40 s");
+            expectEquals ((int) std::count (texts.begin(), texts.end(), juce::String ("La la la")), 2, "a repeated line is kept at most twice in a row");
+        }
+
         beginTest ("pasted lyrics without times are timed to the sung phrases");
         {
             auto lines = timeToPhrases ({ "one", "two", "three" }, vocalWithPhrasesAt ({ 5.0, 9.0, 13.0 }, 20.0), rate);

@@ -1,4 +1,5 @@
 #include "KaraokeView.h"
+#include "LyricsFinder.h"
 #include "Theme.h"
 #include "core/Exporter.h"
 #include "core/InputPeaks.h"
@@ -109,29 +110,44 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().reduced (24, 0);
+        auto r = getLocalBounds().reduced (32, 0);
 
         if (lines == nullptr || lines->empty())
         {
+            stage::drawIcon (g, "lyrics", r.toFloat().withSizeKeepingCentre (34.0f, 34.0f).translated (0.0f, -40.0f), colours::dim.withAlpha (0.6f));
             g.setColour (colours::dim);
-            g.setFont (fonts::ui (18.0f));
-            g.drawFittedText (emptyText, r, juce::Justification::centred, 3);
+            g.setFont (fonts::ui (17.0f, fonts::Weight::medium));
+            g.drawFittedText (emptyText, r.withSizeKeepingCentre (r.getWidth(), 80).translated (0, 20), juce::Justification::centred, 3);
             return;
         }
 
         auto& l = *lines;
         auto current = lineAt (l, seconds);
-        auto lineHeight = juce::jmax (40, getHeight() / 6);
+        auto lineHeight = juce::jlimit (44, 90, getHeight() / 5);
         auto centre = r.withSizeKeepingCentre (r.getWidth(), lineHeight);
 
-        // Before the singing starts: a countdown in the last seconds.
+        // Before the singing starts: a countdown of dots in the last seconds.
         if (current < 0)
         {
             auto wait = l.front().time - seconds;
-            g.setColour (colours::dim);
-            g.setFont (fonts::ui (20.0f, fonts::Weight::semibold));
-            g.drawText (wait < 4.0 ? juce::String (juce::jmax (1, (int) std::ceil (wait))) + "..." : juce::String ("Get ready"),
-                        centre.translated (0, -lineHeight), juce::Justification::centred);
+            auto area = centre.translated (0, -lineHeight);
+
+            if (wait < 4.0)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    auto lit = wait < 3.0 - i;
+                    auto dot = juce::Rectangle<float> (14.0f, 14.0f).withCentre ({ (float) area.getCentreX() + (i - 1) * 30.0f, (float) area.getCentreY() });
+                    g.setColour (lit ? colours::pink : juce::Colours::white.withAlpha (0.15f));
+                    g.fillEllipse (dot);
+                }
+            }
+            else
+            {
+                g.setColour (colours::dim);
+                g.setFont (fonts::ui (20.0f, fonts::Weight::semibold));
+                g.drawText ("Get ready", area, juce::Justification::centred);
+            }
         }
 
         for (int offset = -1; offset <= 2; ++offset)
@@ -146,31 +162,35 @@ public:
 
             if (offset == 0)
             {
-                // The sung part in pink, the rest white, swept left to right through the line.
-                auto font = fonts::ui (juce::jmin (44.0f, lineHeight * 0.62f), fonts::Weight::bold);
+                auto font = fonts::ui (juce::jmin (52.0f, lineHeight * 0.66f), fonts::Weight::bold);
                 juce::GlyphArrangement glyphs;
                 glyphs.addFittedText (font, text.isEmpty() ? juce::String ("~") : text, (float) area.getX(), (float) area.getY(),
                                       (float) area.getWidth(), (float) area.getHeight(), juce::Justification::centred, 1);
-                auto bounds = glyphs.getBoundingBox (0, -1, true);
+                juce::Path shape;
+                glyphs.createPath (shape);
+                auto bounds = shape.getBounds();
                 auto split = bounds.getX() + bounds.getWidth() * progressThrough (l, index, seconds);
+
+                // A soft glow under the line being sung.
+                juce::DropShadow (colours::accent.withAlpha (0.55f), 28, {}).drawForPath (g, shape);
 
                 {
                     juce::Graphics::ScopedSaveState save (g);
                     g.reduceClipRegion (juce::Rectangle<float> (0.0f, 0.0f, split, (float) getHeight()).toNearestInt());
-                    g.setColour (colours::pink);
-                    glyphs.draw (g);
+                    g.setGradientFill (juce::ColourGradient (colours::pink, bounds.getX(), 0.0f, colours::accent.brighter (0.3f), bounds.getRight(), 0.0f, false));
+                    g.fillPath (shape);
                 }
                 {
                     juce::Graphics::ScopedSaveState save (g);
                     g.reduceClipRegion (juce::Rectangle<float> (split, 0.0f, (float) getWidth() - split, (float) getHeight()).toNearestInt());
-                    g.setColour (colours::text);
-                    glyphs.draw (g);
+                    g.setColour (juce::Colours::white);
+                    g.fillPath (shape);
                 }
             }
             else
             {
-                g.setColour (offset < 0 ? colours::faint : colours::dim.withAlpha (offset == 1 ? 1.0f : 0.6f));
-                g.setFont (fonts::ui (juce::jmin (26.0f, lineHeight * 0.42f), fonts::Weight::semibold));
+                g.setColour (juce::Colours::white.withAlpha (offset < 0 ? 0.22f : offset == 1 ? 0.55f : 0.32f));
+                g.setFont (fonts::ui (juce::jmin (28.0f, lineHeight * 0.4f), fonts::Weight::semibold));
                 g.drawFittedText (text, area, juce::Justification::centred, 1);
             }
         }
@@ -182,32 +202,155 @@ private:
 };
 
 //==============================================================================
+/** The songs prepared before: one row each, newest first; click one to sing it. */
+class KaraokeView::LibraryList : public juce::Component
+{
+public:
+    std::function<void (const juce::File&)> onOpen;
+
+    void setSongs (std::vector<LibrarySong> s)
+    {
+        songs = std::move (s);
+        setSize (getWidth(), juce::jmax (1, (int) songs.size() * rowHeight));
+        repaint();
+    }
+
+    bool isEmpty() const { return songs.empty(); }
+    static constexpr int rowHeight = 60;
+
+    void paint (juce::Graphics& g) override
+    {
+        auto now = juce::Time::getCurrentTime();
+
+        for (size_t i = 0; i < songs.size(); ++i)
+        {
+            auto row = juce::Rectangle<int> (0, (int) i * rowHeight, getWidth(), rowHeight).reduced (0, 4);
+            auto& s = songs[i];
+
+            if ((int) i == hover)
+                stage::paintGlass (g, row.toFloat(), 12.0f);
+
+            auto badge = row.removeFromLeft (rowHeight - 8).reduced (8).toFloat();
+            g.setGradientFill (stage::brandGradient (badge));
+            g.fillRoundedRectangle (badge, 10.0f);
+            stage::drawIcon (g, "note", badge.reduced (badge.getWidth() * 0.28f), juce::Colours::white);
+            row.removeFromLeft (8);
+
+            g.setColour (colours::text);
+            g.setFont (fonts::ui (15.0f, fonts::Weight::semibold));
+            g.drawText (s.title, row.removeFromTop (row.getHeight() / 2).withTrimmedRight (40), juce::Justification::bottomLeft, true);
+
+            auto minutes = (int) s.seconds / 60, secs = (int) s.seconds % 60;
+            g.setColour (colours::dim);
+            g.setFont (fonts::ui (12.5f));
+            g.drawText (juce::String (minutes) + ":" + juce::String (secs).paddedLeft ('0', 2)
+                          + "   " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + "   " + (s.hasLyrics ? "Lyrics ready" : "No lyrics yet")
+                          + "   " + juce::String (juce::CharPointer_UTF8 ("\xc2\xb7")) + "   Sung " + whenText (s.lastSung, now),
+                        row.withTrimmedTop (2), juce::Justification::topLeft, true);
+
+            juce::Path chevron;
+            auto cx = (float) getWidth() - 22.0f, cy = (float) i * rowHeight + rowHeight / 2.0f;
+            chevron.startNewSubPath (cx - 3.0f, cy - 6.0f);
+            chevron.lineTo (cx + 3.0f, cy);
+            chevron.lineTo (cx - 3.0f, cy + 6.0f);
+            g.setColour (juce::Colours::white.withAlpha ((int) i == hover ? 0.8f : 0.3f));
+            g.strokePath (chevron, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override  { setHover (e.y / rowHeight); }
+    void mouseExit (const juce::MouseEvent&) override    { setHover (-1); }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        auto i = e.y / rowHeight;
+        if (juce::isPositiveAndBelow (i, (int) songs.size()) && onOpen && ! e.mouseWasDraggedSinceMouseDown())
+            onOpen (songs[(size_t) i].folder);
+    }
+
+private:
+    void setHover (int i)
+    {
+        if (i == hover) return;
+        hover = juce::isPositiveAndBelow (i, (int) songs.size()) ? i : -1;
+        setMouseCursor (hover >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+
+    std::vector<LibrarySong> songs;
+    int hover = -1;
+};
+
+//==============================================================================
 KaraokeView::KaraokeView (AppContext& a) : app (a)
 {
+    setLookAndFeel (&look);
     setWantsKeyboardFocus (true);
     lyricsView = std::make_unique<LyricsView>();
+    lyricsView->setInterceptsMouseClicks (false, false);
     addChildComponent (*lyricsView);
 
-    for (auto* b : { &chooseButton, &linkButton, &studioButton })
+    // Header
+    stage::style (libraryButton, "glass", "note");
+    stage::style (chooseButton, "glass", "download");
+    stage::style (linkButton, "glass", "link");
+    stage::style (studioButton, "glass", "studio");
+    libraryButton.onClick = [this] { showLibrary(); };
+    chooseButton.onClick = [this] { chooseSong(); };
+    linkButton.onClick = [this] { pasteLink(); };
+    studioButton.onClick = [this] { if (onSwitchToStudio) onSwitchToStudio(); };
+
+    for (auto* b : { &libraryButton, &chooseButton, &linkButton, &studioButton })
         addAndMakeVisible (b);
 
-    linkButton.onClick = [this] { pasteLink(); };
+    // Home
+    stage::style (chooseCard, "primary", "note");
+    stage::style (linkCard, "glass", "link");
+    stage::style (cancelButton, "glass");
+    chooseCard.onClick = [this] { chooseSong(); };
+    linkCard.onClick = [this] { pasteLink(); };
+    cancelButton.onClick = [this] { if (preparing != nullptr) preparing->cancelled = true; };
 
-    for (auto* c : std::initializer_list<juce::Component*> { &cancelButton, &bar, &playButton, &recordButton, &exportButton, &position,
-                                                             &timeLabel, &micBox, &hearYourself, &guide, &guideLabel, &searchLyricsButton,
-                                                             &pasteLyricsButton, &earlierButton, &laterButton, &matchButton })
+    library = std::make_unique<LibraryList>();
+    library->onOpen = [this] (const juce::File& f) { openSong (f); };
+    libraryView.setViewedComponent (library.get(), false);
+    libraryView.setScrollBarsShown (true, false);
+    libraryView.setScrollBarThickness (6);
+
+    librarySearch.setTextToShowWhenEmpty ("Search your songs", colours::dim);
+    librarySearch.setFont (fonts::ui (14.0f));
+    librarySearch.setColour (juce::TextEditor::backgroundColourId, juce::Colours::white.withAlpha (0.06f));
+    librarySearch.setColour (juce::TextEditor::outlineColourId, juce::Colours::white.withAlpha (0.12f));
+    librarySearch.setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
+    librarySearch.setColour (juce::TextEditor::textColourId, colours::text);
+    librarySearch.setIndents (14, 9);
+    librarySearch.onTextChange = [this] { refreshHome(); };
+
+    // Singing
+    stage::style (exportButton, "primary", "export");
+    stage::style (matchButton, "glass", "sparkle");
+    stage::style (searchLyricsButton, "glass", "lyrics");
+    stage::style (pasteLyricsButton, "glass", "lyrics");
+    stage::style (earlierButton, "glass", "earlier");
+    stage::style (laterButton, "glass", "later");
+
+    for (auto* c : std::initializer_list<juce::Component*> { &chooseCard, &linkCard, &cancelButton, &librarySearch, &libraryView,
+                                                             &playButton, &recordButton, &exportButton, &position, &timeLabel, &lengthLabel,
+                                                             &inputDevice, &micBox, &outputDevice, &hearYourself, &guide, &guideLabel,
+                                                             &searchLyricsButton, &pasteLyricsButton, &earlierButton, &laterButton, &matchButton })
         addChildComponent (c);
 
-    chooseButton.onClick = [this] { chooseSong(); };
-    studioButton.onClick = [this] { if (onSwitchToStudio) onSwitchToStudio(); };
-    cancelButton.onClick = [this] { if (preparing != nullptr) preparing->cancelled = true; };
     playButton.onClick = [this] { togglePlay(); };
     recordButton.onClick = [this] { record(); };
     exportButton.onClick = [this] { exportSong(); };
     searchLyricsButton.onClick = [this] { searchLyricsDialog(); };
     pasteLyricsButton.onClick = [this] { pasteLyrics(); };
     matchButton.onClick = [this] { matchToRecord(); };
+    playButton.setTooltip ("Play or pause (Space)");
+    recordButton.setTooltip ("Record your voice (R)");
     matchButton.setTooltip ("Sets your voice's level, EQ, compression, reverb and echo to match the original singer");
+    earlierButton.setTooltip ("Move the lyrics a quarter second earlier");
+    laterButton.setTooltip ("Move the lyrics a quarter second later");
 
     auto nudge = [this] (double by)
     {
@@ -218,22 +361,35 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
     earlierButton.onClick = [nudge] { nudge (-0.25); };
     laterButton.onClick = [nudge] { nudge (0.25); };
 
-    recordButton.setColour (juce::TextButton::buttonColourId, colours::record.withAlpha (0.85f));
-    playButton.setColour (juce::TextButton::buttonColourId, colours::raised2);
-
     position.setRange (0.0, 1.0);
     position.onDragEnd = [this] { setPosition (position.getValue()); };
-    timeLabel.setFont (fonts::mono (13.0f));
-    timeLabel.setColour (juce::Label::textColourId, colours::dim);
+
+    for (auto* l : { &timeLabel, &lengthLabel })
+    {
+        l->setFont (fonts::mono (13.0f));
+        l->setColour (juce::Label::textColourId, colours::dim);
+    }
+
+    timeLabel.setJustificationType (juce::Justification::centredRight);
 
     guide.setRange (0.0, 100.0, 1.0);
     guide.setValue (0.0, juce::dontSendNotification);
     guide.onValueChange = [this] { setGuideLevel (guide.getValue()); };
     guide.setTooltip ("Hear the original singer quietly, to sing along with");
     guideLabel.setText ("Original voice", juce::dontSendNotification);
-    guideLabel.setColour (juce::Label::textColourId, colours::dim);
+    guideLabel.setFont (fonts::ui (13.5f, fonts::Weight::medium));
+    guideLabel.setColour (juce::Label::textColourId, colours::text);
 
-    micBox.setTextWhenNothingSelected ("Choose your microphone");
+    // Which devices: the microphone (and which of its inputs), and where the sound goes.
+    inputDevice.getProperties().set ("icon", "mic");
+    outputDevice.getProperties().set ("icon", "headphones");
+    inputDevice.setTooltip ("Your microphone or audio interface");
+    outputDevice.setTooltip ("Where you hear the song: headphones, speakers or your interface");
+    micBox.setTooltip ("Which input of the device your microphone is plugged into");
+    inputDevice.onChange = [this] { useDevice (true, inputDevice.getText()); };
+    outputDevice.onChange = [this] { useDevice (false, outputDevice.getText()); };
+
+    micBox.setTextWhenNothingSelected ("Choose input");
     micBox.onChange = [this]
     {
         if (session != nullptr && vocalTrack >= 0 && ! session->isRecording())
@@ -257,7 +413,7 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
     };
 
     app.notify = [this] (const juce::String& message) { setStatus (message); };
-    showRecent();
+    refreshHome();
     startTimerHz (30);
 }
 
@@ -268,6 +424,7 @@ KaraokeView::~KaraokeView()
 
     app.notify = nullptr;
     closeSong();
+    setLookAndFeel (nullptr);
 }
 
 juce::File KaraokeView::karaokeDir()
@@ -275,18 +432,9 @@ juce::File KaraokeView::karaokeDir()
     return ProjectFolder::defaultSongsDir().getChildFile ("Karaoke");
 }
 
-void KaraokeView::showRecent()
+void KaraokeView::refreshHome()
 {
-    recentButtons.clear();
-    auto songs = karaokeDir().findChildFiles (juce::File::findDirectories, false, juce::String ("*") + ProjectFolder::folderExtension);
-    std::sort (songs.begin(), songs.end(), [] (auto& x, auto& y) { return x.getLastModificationTime() > y.getLastModificationTime(); });
-
-    for (int i = 0; i < juce::jmin (6, songs.size()); ++i)
-    {
-        auto* b = recentButtons.add (new juce::TextButton (songs[i].getFileNameWithoutExtension()));
-        b->onClick = [this, f = songs[i]] { openSong (f); };
-        addAndMakeVisible (b);
-    }
+    library->setSongs (filterLibrary (karaokeLibrary (karaokeDir()), librarySearch.getText()));
 
     // Songs downloaded lately that haven't been sung yet: one click each.
     newButtons.clear();
@@ -296,17 +444,28 @@ void KaraokeView::showRecent()
     {
         auto title = ProjectFolder::sanitiseName (searchTextFor (f.getFileNameWithoutExtension()));
 
-        if (newButtons.size() >= 3 || karaokeDir().getChildFile (title + ProjectFolder::folderExtension).isDirectory())
+        if (newButtons.size() >= 4 || karaokeDir().getChildFile (title + ProjectFolder::folderExtension).isDirectory())
             continue;
 
-        auto* b = newButtons.add (new juce::TextButton ("Sing " + title));
-        b->setColour (juce::TextButton::buttonColourId, colours::pink.withAlpha (0.25f));
-        b->setTooltip (f.getFullPathName());
+        auto* b = newButtons.add (new juce::TextButton (title));
+        stage::style (*b, "glass", "download");
+        b->setTooltip ("Sing " + f.getFileName());
         b->onClick = [this, f] { openSong (f); };
-        addAndMakeVisible (b);
+        addChildComponent (b);
     }
 
     resized();
+    repaint();
+}
+
+void KaraokeView::showLibrary()
+{
+    if (session != nullptr && session->isRecording())
+        return;
+
+    closeSong();
+    status = {};
+    refreshHome();
 }
 
 //==============================================================================
@@ -373,8 +532,16 @@ void KaraokeView::openSong (const juce::File& file)
 
     if (auto made = dir.getChildFile (title + ProjectFolder::folderExtension); made.isDirectory())
     {
-        openSong (made);   // already prepared once
-        return;
+        // Prepared before: straight from the library. Left half-made (the app quit midway): start again.
+        auto finished = std::any_of (karaokeLibrary (dir).begin(), karaokeLibrary (dir).end(), [&] (auto& song) { return song.folder == made; });
+
+        if (finished)
+        {
+            openSong (made);
+            return;
+        }
+
+        made.deleteRecursively();
     }
 
     ProjectFolder created;
@@ -422,7 +589,7 @@ void KaraokeView::openSong (const juce::File& file)
                     stage = Stage::empty;
                     setStatus (job.cancelled ? juce::String() : "Couldn't take the vocals out: "
                                                                  + (job.error.isNotEmpty() ? job.error : job.separation.error));
-                    showRecent();
+                    refreshHome();
                     return;
                 }
 
@@ -500,8 +667,7 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
     else
         findLyrics (searchQuery);
 
-    for (auto* b : recentButtons) b->setVisible (false);
-    for (auto* b : newButtons) b->setVisible (false);
+    refreshDevices();
     resized();
     grabKeyboardFocus();
 }
@@ -583,6 +749,7 @@ void KaraokeView::findLyrics (const juce::String& query)
 void KaraokeView::setLyrics (std::vector<LyricLine> lines, const juce::String& note)
 {
     lyrics = std::move (lines);
+    lyricsSource = lyrics.empty() ? juce::String() : note;
     lyricsView->emptyText = lyrics.empty() ? (note.isNotEmpty() ? note + "\nFind them by another name, or paste them." : "No lyrics yet.") : juce::String();
 
     if (note.isNotEmpty())
@@ -593,15 +760,104 @@ void KaraokeView::setLyrics (std::vector<LyricLine> lines, const juce::String& n
 
 void KaraokeView::searchLyricsDialog()
 {
-    auto* w = new juce::AlertWindow ("Find lyrics", "Song name and singer:", juce::MessageBoxIconType::NoIcon);
-    w->addTextEditor ("q", searchQuery);
-    w->addButton ("Search", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<KaraokeView> (this), w] (int r)
+    if (session == nullptr)
+        return;
+
+    auto* finder = new LyricsFinder (searchQuery, Transcriber::isAvailable());
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (finder);
+    o.dialogTitle = "Find lyrics";
+    o.dialogBackgroundColour = colours::base;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    auto* window = o.launchAsync();
+    juce::Component::SafePointer<juce::DialogWindow> safeWindow (window);
+    juce::Component::SafePointer<KaraokeView> safe (this);
+    auto close = [safeWindow] { if (safeWindow != nullptr) safeWindow->exitModalState (0); };
+    finder->onClose = close;
+    finder->onPaste = [safe, close] { close(); if (safe != nullptr) safe->pasteLyrics(); };
+
+    finder->onSearch = [safe, finder = juce::Component::SafePointer<LyricsFinder> (finder)] (const juce::String& q)
     {
-        if (safe != nullptr && r == 1 && safe->session != nullptr)
-            safe->findLyrics (w->getTextEditorContents ("q").trim());
-    }), true);
+        if (safe == nullptr) return;
+        safe->searchQuery = q;
+        auto job = std::make_shared<Job>();
+        auto found = std::make_shared<std::vector<LyricsResult>>();
+        auto length = safe->position.getMaximum();
+        safe->runJob (job, [q, found, length] (Job&)
+                      {
+                          // Synced versions as long as this recording first.
+                          *found = searchLyricsOnline (q);
+                          std::stable_sort (found->begin(), found->end(), [length] (auto& a, auto& b)
+                          {
+                              auto score = [length] (const LyricsResult& r) { return std::abs (r.duration - length) + (r.synced.isEmpty() ? 60.0 : 0.0); };
+                              return score (a) < score (b);
+                          });
+                      },
+                      [finder, found, q] (Job&)
+                      {
+                          if (finder != nullptr)
+                              finder->setResults (*found, found->empty() ? "Nothing found for \"" + q + "\". Try the singer's name too, or listen to the singer."
+                                                                         : juce::String());
+                      });
+    };
+
+    // A chosen version: lined up with this recording's singing, line by line.
+    finder->onPick = [safe, close] (const LyricsResult& r)
+    {
+        close();
+        if (safe == nullptr || safe->session == nullptr) return;
+        safe->setStatus ("Lining the lyrics up with the singing...");
+        auto chosen = std::make_shared<std::optional<ChosenLyrics>>();
+        auto vocals = safe->vocalsFile;
+        safe->runJob (std::make_shared<Job>(),
+                      [r, vocals, chosen] (Job&) { *chosen = chooseLyrics ({ r }, r.duration, readMono (vocals), analysisRate); },
+                      [safe, chosen] (Job&)
+                      {
+                          if (safe == nullptr || safe->session == nullptr || ! chosen->has_value()) return;
+                          auto& c = **chosen;
+                          safe->folder.root.getChildFile ("Lyrics.lrc").replaceWithText (toLrc (c.lines));
+                          safe->setLyrics (c.lines, "Lyrics: " + c.title + " - " + c.artist);
+                      });
+    };
+
+    // Listening: Whisper writes down what the singer sings, in the language chosen.
+    finder->onListen = [safe, close] (const juce::String& language)
+    {
+        close();
+        if (safe == nullptr || safe->session == nullptr) return;
+        safe->lyrics.clear();
+        safe->lyricsView->emptyText = "Listening for the lyrics...";
+        safe->lyricsJob = std::make_shared<Job>();
+        auto vocals = safe->vocalsFile;
+        safe->runJob (safe->lyricsJob,
+                      [vocals, language] (Job& job)
+                      {
+                          juce::String detected, error;
+                          if (auto heard = Transcriber::transcribe (readMono (vocals), analysisRate, Transcriber::modelFile(), language,
+                                                                    [&job] (float p) { job.progress = p; return ! job.cancelled.load(); },
+                                                                    detected, error))
+                          {
+                              job.lines = *heard;
+                              job.note = "Lyrics heard by listening. They may have mistakes: Paste lyrics to correct them.";
+                          }
+                          else
+                          {
+                              job.note = error.isNotEmpty() ? error : juce::String ("Nothing could be heard.");
+                          }
+                      },
+                      [safe] (Job& job)
+                      {
+                          if (safe == nullptr || safe->session == nullptr) return;
+                          safe->lyricsJob = nullptr;
+                          if (! job.lines.empty())
+                              safe->folder.root.getChildFile ("Lyrics.lrc").replaceWithText (toLrc (job.lines));
+                          safe->setLyrics (job.lines, job.note);
+                      });
+    };
+
+    // Start with a search for the song's name.
+    finder->search();
 }
 
 void KaraokeView::pasteLyrics()
@@ -808,7 +1064,7 @@ void KaraokeView::startDownload (const juce::String& link)
                 {
                     stage = Stage::empty;
                     setStatus (job.cancelled ? juce::String() : "Couldn't get the song: " + job.error);
-                    showRecent();
+                    refreshHome();
                     return;
                 }
 
@@ -879,12 +1135,75 @@ void KaraokeView::refreshInputs()
     for (int i = 0; i < inputs.size(); ++i)
         micBox.addItem (inputs[i], i + 1);
 
+    // A new device: the vocal goes to its first input rather than to nothing.
+    if (vocalTrack >= 0 && ! inputs.contains (session->trackInput (vocalTrack)) && ! inputs.isEmpty() && ! session->isRecording())
+    {
+        session->setTrackInput (vocalTrack, inputs[0]);
+        session->setArmed (vocalTrack, true);
+    }
+
     micBox.setText (session->trackInput (vocalTrack), juce::dontSendNotification);
+    resized();
+}
+
+void KaraokeView::refreshDevices()
+{
+    auto& dm = app.engine.getDeviceManager().deviceManager;
+    auto setup = dm.getAudioDeviceSetup();
+    inputDevice.clear (juce::dontSendNotification);
+    outputDevice.clear (juce::dontSendNotification);
+
+    if (auto* type = dm.getCurrentDeviceTypeObject())
+    {
+        auto ins = type->getDeviceNames (true), outs = type->getDeviceNames (false);
+        for (int i = 0; i < ins.size(); ++i)  inputDevice.addItem (ins[i], i + 1);
+        for (int i = 0; i < outs.size(); ++i) outputDevice.addItem (outs[i], i + 1);
+    }
+
+    inputDevice.setText (setup.inputDeviceName, juce::dontSendNotification);
+    outputDevice.setText (setup.outputDeviceName, juce::dontSendNotification);
+}
+
+void KaraokeView::useDevice (bool input, const juce::String& name)
+{
+    if (name.isEmpty() || (session != nullptr && session->isRecording()))
+    {
+        refreshDevices();
+        return;
+    }
+
+    auto& dm = app.engine.getDeviceManager().deviceManager;
+    auto setup = dm.getAudioDeviceSetup();
+
+    if ((input ? setup.inputDeviceName : setup.outputDeviceName) == name)
+        return;
+
+    if (session != nullptr)
+        session->stop();
+
+    (input ? setup.inputDeviceName : setup.outputDeviceName) = name;
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+
+    if (auto error = dm.setAudioDeviceSetup (setup, true); error.isNotEmpty())
+        setStatus ("Couldn't use " + name + ": " + error);
+    else
+        setStatus (input ? "Listening to " + name + "." : "Playing through " + name + ".");
+
+    // The engine lists the new device's inputs a moment later.
+    juce::Timer::callAfterDelay (600, [safe = juce::Component::SafePointer<KaraokeView> (this)]
+    {
+        if (safe != nullptr)
+        {
+            safe->refreshDevices();
+            safe->refreshInputs();
+        }
+    });
 }
 
 void KaraokeView::setStatus (const juce::String& s)
 {
     status = s;
+    statusAt = juce::Time::getMillisecondCounterHiRes();
     repaint();
 }
 
@@ -916,7 +1235,7 @@ void KaraokeView::timerCallback()
     if (stage == Stage::empty && ++framesSinceDownloadsCheck > 150)
     {
         framesSinceDownloadsCheck = 0;
-        showRecent();
+        refreshHome();
         repaint();
     }
 
@@ -933,14 +1252,17 @@ void KaraokeView::timerCallback()
     if (! position.isMouseButtonDown())
         position.setValue (now, juce::dontSendNotification);
 
-    timeLabel.setText (clock (now) + " / " + clock (position.getMaximum()), juce::dontSendNotification);
-    playButton.setButtonText (session->isPlaying() && ! session->isRecording() ? "Pause" : "Play");
-    recordButton.setButtonText (session->isRecording() ? "Stop" : "Record");
+    timeLabel.setText (clock (now), juce::dontSendNotification);
+    lengthLabel.setText (clock (position.getMaximum()), juce::dontSendNotification);
+    playButton.setActive (session->isPlaying() && ! session->isRecording());
+    recordButton.setActive (session->isRecording());
 
     if (session->isRecording() != wasRecording)
     {
         wasRecording = session->isRecording();
         micBox.setEnabled (! wasRecording);
+        inputDevice.setEnabled (! wasRecording);
+        outputDevice.setEnabled (! wasRecording);
         hearYourself.setEnabled (! wasRecording);
         exportButton.setEnabled (! wasRecording);
     }
@@ -950,6 +1272,13 @@ void KaraokeView::timerCallback()
     if (inputLightFor (inputPeak) == InputLight::clipping)
         clipUntil = juce::Time::getMillisecondCounterHiRes() + 3000.0;
     repaint (lightArea);
+
+    // Messages fade out after a few seconds.
+    if (status.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() - statusAt > 7000.0)
+    {
+        status = {};
+        repaint();
+    }
 }
 
 bool KaraokeView::keyPressed (const juce::KeyPress& key)
@@ -968,8 +1297,14 @@ bool KaraokeView::isInterestedInFileDrag (const juce::StringArray& files)
     return false;
 }
 
+void KaraokeView::fileDragEnter (const juce::StringArray&, int, int) { draggingOver = true; repaint(); }
+void KaraokeView::fileDragExit (const juce::StringArray&)            { draggingOver = false; repaint(); }
+
 void KaraokeView::filesDropped (const juce::StringArray& files, int, int)
 {
+    draggingOver = false;
+    repaint();
+
     for (auto& f : files)
         if (juce::File (f).hasFileExtension ("mp3;m4a;aac;wav;aif;aiff;flac;caf;ogg"))
         {
@@ -979,168 +1314,266 @@ void KaraokeView::filesDropped (const juce::StringArray& files, int, int)
 }
 
 //==============================================================================
+juce::Rectangle<int> KaraokeView::dockArea() const
+{
+    return getLocalBounds().reduced (20, 0).removeFromBottom (158).withTrimmedBottom (18);
+}
+
 void KaraokeView::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::base);
+    stage::paintBackdrop (g, getLocalBounds());
     auto r = getLocalBounds();
-    auto header = r.removeFromTop (64);
+    auto header = r.removeFromTop (76).reduced (24, 16);
 
-    g.setColour (colours::panel);
-    g.fillRect (header);
-    auto logo = header.reduced (16, 14).removeFromLeft (36);
-    g.drawImage (logoImage(), logo.toFloat(), juce::RectanglePlacement::centred);
+    // Header: the logo with a soft glow, the song, and where its lyrics came from.
+    auto logo = header.removeFromLeft (44).withSizeKeepingCentre (44, 44).toFloat();
+    juce::DropShadow (colours::accent.withAlpha (0.6f), 18, {}).drawForRectangle (g, logo.toNearestInt());
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (logo, 11.0f);
+        g.reduceClipRegion (clip);
+        g.drawImage (logoImage(), logo, juce::RectanglePlacement::fillDestination);
+    }
+    header.removeFromLeft (14);
+
+    auto titleArea = header.withTrimmedRight (560);
     g.setColour (colours::text);
-    g.setFont (fonts::ui (17.0f, fonts::Weight::bold));
-    g.drawText (stage == Stage::empty ? juce::String ("Karaoke") : songName, header.withTrimmedLeft (64).withTrimmedRight (260),
-                juce::Justification::centredLeft, true);
+    g.setFont (fonts::ui (20.0f, fonts::Weight::bold));
+    auto title = stage == Stage::ready ? songName : juce::String ("Karaoke");
+    g.drawText (title, titleArea.removeFromTop (titleArea.getHeight() / 2 + 3), juce::Justification::bottomLeft, true);
+    g.setColour (colours::dim);
+    g.setFont (fonts::ui (12.5f));
+    g.drawText (stage == Stage::ready ? (lyricsSource.isNotEmpty() ? lyricsSource : juce::String ("Sing along"))
+                                      : juce::String ("Sing anything. The vocals come out, the lyrics come in."),
+                titleArea, juce::Justification::topLeft, true);
 
     if (stage == Stage::empty)
     {
-        auto drop = r.reduced (60, 50).withTrimmedBottom (recentButtons.isEmpty() ? 0 : 120);
-        g.setColour (draggingOver ? colours::pink : colours::line);
-        g.drawRoundedRectangle (drop.toFloat(), 16.0f, 2.0f);
-        g.setColour (colours::text);
-        g.setFont (fonts::ui (24.0f, fonts::Weight::semibold));
-        g.drawText ("Drop a song here", drop.withTrimmedBottom (drop.getHeight() / 2 - 10), juce::Justification::centredBottom);
-        g.setColour (colours::dim);
-        g.setFont (fonts::ui (15.0f));
-        g.drawText ("or click Choose song. The vocals are taken out on your Mac, and the lyrics are found for you.",
-                    drop.withTrimmedTop (drop.getHeight() / 2 + 10).withHeight (24), juce::Justification::centredTop);
+        auto body = r.reduced (40, 10);
 
-        if (! newButtons.isEmpty())
+        // A drop target the size of the window while a file hovers over it.
+        if (draggingOver)
         {
+            g.setColour (colours::pink.withAlpha (0.12f));
+            g.fillRoundedRectangle (body.toFloat(), 20.0f);
             g.setColour (colours::pink);
-            g.setFont (fonts::caps());
-            g.drawText ("NEW IN DOWNLOADS", drop.withTrimmedTop (drop.getHeight() / 2 + 40).withHeight (16), juce::Justification::centredTop);
+            g.drawRoundedRectangle (body.toFloat().reduced (1.0f), 20.0f, 2.0f);
         }
 
-        if (! recentButtons.isEmpty())
+        auto hero = body.removeFromTop (150);
+        g.setFont (fonts::ui (40.0f, fonts::Weight::bold));
+        auto headline = juce::String ("Sing anything.");
+        juce::GlyphArrangement glyphs;
+        glyphs.addLineOfText (g.getCurrentFont(), headline, 0.0f, 0.0f);
+        juce::Path shape;
+        glyphs.createPath (shape);
+        auto bounds = shape.getBounds();
+        shape.applyTransform (juce::AffineTransform::translation (hero.getCentreX() - bounds.getCentreX(), hero.getY() + 34.0f - bounds.getY()));
+        g.setGradientFill (stage::brandGradient (shape.getBounds()));
+        g.fillPath (shape);
+        g.setColour (colours::dim);
+        g.setFont (fonts::ui (15.0f));
+        g.drawText ("Drop a song anywhere here, choose one, or paste a YouTube link.", hero.withTrimmedTop (92).withHeight (24), juce::Justification::centredTop);
+
+        auto captions = [&] (const juce::String& text, juce::Rectangle<int> above)
         {
-            g.setColour (colours::faint);
-            g.setFont (fonts::caps());
-            g.drawText ("SING AGAIN", getLocalBounds().withTrimmedTop (getHeight() - 150).reduced (60, 0).removeFromTop (20),
-                        juce::Justification::centredLeft);
+            g.setColour (colours::faint.brighter (0.4f));
+            g.setFont (fonts::caps (10.5f));
+            g.drawText (text, above.withHeight (18).translated (0, -24), juce::Justification::centredLeft);
+        };
+
+        if (! newButtons.isEmpty() && newButtons[0]->isVisible())
+            captions ("NEW IN YOUR DOWNLOADS", newButtons[0]->getBounds().withWidth (300));
+
+        if (libraryView.isVisible())
+        {
+            g.setColour (colours::text);
+            g.setFont (fonts::ui (18.0f, fonts::Weight::bold));
+            g.drawText ("Your library", librarySearch.getBounds().withX (libraryView.getX()).withWidth (300), juce::Justification::centredLeft);
+
+            if (library->isEmpty())
+            {
+                g.setColour (colours::dim);
+                g.setFont (fonts::ui (14.0f));
+                g.drawText (librarySearch.isEmpty() ? "Songs you prepare are kept here, ready to sing again without waiting."
+                                                    : "No songs match.",
+                            libraryView.getBounds().withHeight (40), juce::Justification::centredLeft);
+            }
         }
     }
     else if (stage == Stage::preparing)
     {
+        // A ring that fills as the song is prepared.
+        auto centre = r.getCentre().toFloat().translated (0.0f, -30.0f);
+        auto ring = juce::Rectangle<float> (150.0f, 150.0f).withCentre (centre);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.drawEllipse (ring, 10.0f);
+        juce::Path arc;
+        arc.addCentredArc (centre.x, centre.y, 75.0f, 75.0f, 0.0f, 0.0f,
+                           juce::MathConstants<float>::twoPi * (float) juce::jlimit (0.02, 1.0, prepareProgress), true);
+        g.setGradientFill (stage::brandGradient (ring));
+        g.strokePath (arc, juce::PathStrokeType (10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour (colours::text);
-        g.setFont (fonts::ui (18.0f, fonts::Weight::semibold));
-        g.drawText (prepareText, r.withSizeKeepingCentre (r.getWidth(), 40).translated (0, -50), juce::Justification::centred);
+        g.setFont (fonts::ui (30.0f, fonts::Weight::bold));
+        g.drawText (juce::String (juce::roundToInt (prepareProgress * 100.0)) + "%", ring, juce::Justification::centred);
+        g.setFont (fonts::ui (17.0f, fonts::Weight::semibold));
+        g.drawText (prepareText, juce::Rectangle<float> ((float) getWidth(), 30.0f).withCentre ({ centre.x, centre.y + 110.0f }), juce::Justification::centred);
+        g.setColour (colours::dim);
+        g.setFont (fonts::ui (13.0f));
+        g.drawText ("Done once per song: next time it opens straight away from your library.",
+                    juce::Rectangle<float> ((float) getWidth(), 24.0f).withCentre ({ centre.x, centre.y + 138.0f }), juce::Justification::centred);
     }
     else
     {
-        // The mic's input light, next to its menu.
+        // The dock: transport, timeline and the singer's settings on frosted glass.
+        stage::paintGlass (g, dockArea().toFloat(), 22.0f);
+
         auto peak = inputLightFor (inputPeak);
         if (juce::Time::getMillisecondCounterHiRes() < clipUntil) peak = InputLight::clipping;
-        auto dot = lightArea.toFloat().withSizeKeepingCentre (10.0f, 10.0f);
-        g.setColour (peak == InputLight::clipping ? colours::record : peak == InputLight::hot ? colours::amber
-                     : peak == InputLight::good ? colours::ok : colours::line);
+        auto dot = lightArea.toFloat().withSizeKeepingCentre (12.0f, 12.0f);
+        auto c = peak == InputLight::clipping ? colours::record : peak == InputLight::hot ? colours::amber
+               : peak == InputLight::good ? colours::ok : juce::Colours::white.withAlpha (0.18f);
+        if (peak != InputLight::off) { g.setColour (c.withAlpha (0.35f)); g.fillEllipse (dot.expanded (4.0f)); }
+        g.setColour (c);
         g.fillEllipse (dot);
     }
 
+    // A message, briefly, as a pill above the dock (or the bottom of the window).
     if (status.isNotEmpty())
     {
-        g.setColour (colours::dim);
-        g.setFont (fonts::ui (13.5f));
-        auto line = stage == Stage::ready ? getLocalBounds().withTrimmedBottom (112).removeFromBottom (26) : getLocalBounds().removeFromBottom (40);
-        g.drawFittedText (status, line.reduced (24, 0), juce::Justification::centred, 2);
+        auto font = fonts::ui (13.5f, fonts::Weight::medium);
+        auto width = juce::jmin ((float) getWidth() - 80.0f, juce::GlyphArrangement::getStringWidth (font, status) + 40.0f);
+        auto bottom = stage == Stage::ready ? (float) dockArea().getY() - 14.0f : (float) getHeight() - 24.0f;
+        auto pill = juce::Rectangle<float> (width, 36.0f).withCentre ({ getWidth() / 2.0f, bottom - 18.0f });
+        g.setColour (juce::Colour (0xee1d1730));
+        g.fillRoundedRectangle (pill, 18.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.14f));
+        g.drawRoundedRectangle (pill.reduced (0.5f), 18.0f, 1.0f);
+        g.setColour (colours::text);
+        g.setFont (font);
+        g.drawFittedText (status, pill.reduced (18.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1);
     }
 }
 
 void KaraokeView::resized()
 {
+    auto ready = stage == Stage::ready, home = stage == Stage::empty, preparingNow = stage == Stage::preparing;
     auto r = getLocalBounds();
-    auto header = r.removeFromTop (64).reduced (16, 14);
-    studioButton.setBounds (header.removeFromRight (90));
-    header.removeFromRight (10);
-    linkButton.setBounds (header.removeFromRight (140));
-    header.removeFromRight (10);
-    chooseButton.setBounds (header.removeFromRight (140));
+    auto header = r.removeFromTop (76).reduced (24, 20);
 
-    auto ready = stage == Stage::ready, preparingNow = stage == Stage::preparing;
+    for (auto* b : { &studioButton, &linkButton, &chooseButton, &libraryButton })
+    {
+        auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (13.0f, fonts::Weight::semibold), b->getButtonText()) + 58;
+        b->setBounds (header.removeFromRight (w));
+        header.removeFromRight (10);
+    }
 
-    for (auto* c : std::initializer_list<juce::Component*> { &playButton, &recordButton, &exportButton, &position, &timeLabel, &micBox,
-                                                             &hearYourself, &guide, &guideLabel, &matchButton, lyricsView.get() })
-        c->setVisible (ready);
-
-    for (auto* c : { &searchLyricsButton, &pasteLyricsButton })
-        c->setVisible (ready);
-
-    earlierButton.setVisible (ready && ! lyrics.empty());
-    laterButton.setVisible (ready && ! lyrics.empty());
-    cancelButton.setVisible (preparingNow);
-    bar.setVisible (preparingNow);
+    libraryButton.setVisible (ready);
+    chooseButton.setVisible (! home);
+    linkButton.setVisible (! home);
     chooseButton.setEnabled (! preparingNow);
     linkButton.setEnabled (! preparingNow);
 
+    for (auto* c : std::initializer_list<juce::Component*> { &playButton, &recordButton, &exportButton, &position, &timeLabel, &lengthLabel,
+                                                             &inputDevice, &outputDevice, &hearYourself, &guide, &guideLabel, &matchButton,
+                                                             &searchLyricsButton, &pasteLyricsButton, lyricsView.get() })
+        c->setVisible (ready);
+
+    micBox.setVisible (ready && micBox.getNumItems() > 1);
+    earlierButton.setVisible (ready && ! lyrics.empty());
+    laterButton.setVisible (ready && ! lyrics.empty());
+    cancelButton.setVisible (preparingNow);
+
+    for (auto* c : std::initializer_list<juce::Component*> { &chooseCard, &linkCard, &librarySearch, &libraryView })
+        c->setVisible (home);
+
+    for (auto* b : newButtons)
+        b->setVisible (home);
+
     if (preparingNow)
-    {
-        auto centre = r.withSizeKeepingCentre (juce::jmin (480, r.getWidth() - 80), 24);
-        bar.setBounds (centre);
-        cancelButton.setBounds (centre.translated (0, 48).withSizeKeepingCentre (100, 30));
-    }
+        cancelButton.setBounds (r.getCentreX() - 60, r.getCentreY() + 110, 120, 38);
 
-    if (stage == Stage::empty && ! newButtons.isEmpty())
+    if (home)
     {
-        auto drop = getLocalBounds().withTrimmedTop (64).reduced (60, 50).withTrimmedBottom (recentButtons.isEmpty() ? 0 : 120);
-        auto row = drop.withTrimmedTop (drop.getHeight() / 2 + 60).removeFromTop (36).reduced (40, 0);
-        auto w = juce::jmin (260, (row.getWidth() - 10 * (newButtons.size() - 1)) / newButtons.size());
-        row = row.withSizeKeepingCentre (w * newButtons.size() + 10 * (newButtons.size() - 1), row.getHeight());
+        auto body = r.reduced (40, 10);
+        body.removeFromTop (150);
 
-        for (auto* b : newButtons)
+        // Two big ways in.
+        auto cards = body.removeFromTop (58).withSizeKeepingCentre (juce::jmin (body.getWidth(), 620), 58);
+        chooseCard.setBounds (cards.removeFromLeft (cards.getWidth() / 2 - 8));
+        cards.removeFromLeft (16);
+        linkCard.setBounds (cards);
+        body.removeFromTop (46);
+
+        auto column = body.withSizeKeepingCentre (juce::jmin (body.getWidth(), 760), body.getHeight());
+
+        if (! newButtons.isEmpty())
         {
-            b->setBounds (row.removeFromLeft (w));
-            row.removeFromLeft (10);
+            auto row = column.removeFromTop (38);
+            for (auto* b : newButtons)
+            {
+                auto w = juce::jmin (220, juce::GlyphArrangement::getStringWidthInt (fonts::ui (13.0f, fonts::Weight::semibold), b->getButtonText()) + 58);
+                b->setBounds (row.removeFromLeft (w));
+                row.removeFromLeft (10);
+            }
+            column.removeFromTop (46);
         }
-    }
 
-    if (stage == Stage::empty && ! recentButtons.isEmpty())
-    {
-        auto row = getLocalBounds().withTrimmedTop (getHeight() - 120).reduced (60, 0).removeFromTop (40);
-        auto w = juce::jmin (220, (row.getWidth() - 10 * (recentButtons.size() - 1)) / recentButtons.size());
-
-        for (auto* b : recentButtons)
-        {
-            b->setBounds (row.removeFromLeft (w));
-            row.removeFromLeft (10);
-        }
+        auto searchRow = column.removeFromTop (38);
+        librarySearch.setBounds (searchRow.removeFromRight (260));
+        column.removeFromTop (12);
+        libraryView.setBounds (column.withTrimmedBottom (10));
+        library->setSize (libraryView.getWidth() - (libraryView.getVerticalScrollBar().isVisible() ? 8 : 0), library->getHeight());
     }
 
     if (! ready)
         return;
 
-    // Bottom: the controls, in two rows.
-    auto controls = r.removeFromBottom (112).reduced (20, 12);
-    auto top = controls.removeFromTop (40);
-    playButton.setBounds (top.removeFromLeft (90));
-    top.removeFromLeft (10);
-    recordButton.setBounds (top.removeFromLeft (110));
-    top.removeFromLeft (16);
-    exportButton.setBounds (top.removeFromRight (100));
-    top.removeFromRight (16);
-    timeLabel.setBounds (top.removeFromRight (110));
-    position.setBounds (top);
+    // The dock: transport and timeline on top, the singer's settings below.
+    auto dock = dockArea().reduced (22, 14);
+    auto top = dock.removeFromTop (76);
+    playButton.setBounds (top.removeFromLeft (64));
+    top.removeFromLeft (8);
+    recordButton.setBounds (top.removeFromLeft (76));
+    top.removeFromLeft (20);
+    exportButton.setBounds (top.removeFromRight (120).withSizeKeepingCentre (120, 42));
+    top.removeFromRight (12);
+    matchButton.setBounds (top.removeFromRight (220).withSizeKeepingCentre (220, 42));
+    top.removeFromRight (20);
+    timeLabel.setBounds (top.removeFromLeft (52));
+    lengthLabel.setBounds (top.removeFromRight (52));
+    position.setBounds (top.reduced (6, 0));
 
-    controls.removeFromTop (10);
-    auto bottom = controls.removeFromTop (34);
-    micBox.setBounds (bottom.removeFromLeft (200));
-    lightArea = bottom.removeFromLeft (26);
-    bottom.removeFromLeft (10);
-    hearYourself.setBounds (bottom.removeFromLeft (130));
-    bottom.removeFromLeft (10);
-    guideLabel.setBounds (bottom.removeFromLeft (100));
-    guide.setBounds (bottom.removeFromLeft (160));
-    matchButton.setBounds (bottom.removeFromRight (180));
+    dock.removeFromTop (10);
+    auto bottom = dock.removeFromTop (38);
+    inputDevice.setBounds (bottom.removeFromLeft (juce::jmin (230, bottom.getWidth() / 5)));
+    bottom.removeFromLeft (8);
 
-    // Above the status line: lyrics tools, small, on the right.
-    r.removeFromBottom (30);
-    auto tools = r.removeFromBottom (30).reduced (20, 0);
+    if (micBox.isVisible())
+    {
+        micBox.setBounds (bottom.removeFromLeft (120));
+        bottom.removeFromLeft (4);
+    }
+
+    lightArea = bottom.removeFromLeft (24);
+    bottom.removeFromLeft (14);
+    outputDevice.setBounds (bottom.removeFromLeft (juce::jmin (230, bottom.getWidth() / 4)));
+    bottom.removeFromLeft (20);
+    hearYourself.setBounds (bottom.removeFromLeft (150));
+    bottom.removeFromLeft (16);
+    guideLabel.setBounds (bottom.removeFromLeft (104));
+    guide.setBounds (bottom.removeFromLeft (juce::jmin (180, bottom.getWidth())));
+
+    // Lyric tools, small, at the top right of the lyrics.
+    r.removeFromBottom (getHeight() - dockArea().getY());
+    auto tools = r.removeFromTop (34).reduced (24, 0);
 
     for (auto* b : { &pasteLyricsButton, &searchLyricsButton, &laterButton, &earlierButton })
         if (b->isVisible())
         {
-            b->setBounds (tools.removeFromRight (120));
+            auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (12.0f, fonts::Weight::semibold), b->getButtonText()) + 50;
+            b->setBounds (tools.removeFromRight (w));
             tools.removeFromRight (8);
         }
 

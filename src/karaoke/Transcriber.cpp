@@ -22,10 +22,8 @@ juce::File Transcriber::installedModel()
 
 juce::File Transcriber::modelFile()
 {
-    if (installedModel().existsAsFile())
-        return installedModel();
-
-    return juce::File (TS_WHISPER_TEST_MODEL);
+    // Only the multilingual model: the small one used for tests invents lines over music.
+    return installedModel();
 }
 
 std::optional<std::vector<LyricLine>> Transcriber::transcribe (const juce::AudioBuffer<float>& vocal, double rate, const juce::File& model,
@@ -63,7 +61,10 @@ std::optional<std::vector<LyricLine>> Transcriber::transcribe (const juce::Audio
     } state { &progress };
 
     auto languageCode = language.toStdString();
-    auto params = whisper_full_default_params (WHISPER_SAMPLING_GREEDY);
+    // Beam search listens more carefully; no context stops one misheard line from leading the next astray.
+    auto params = whisper_full_default_params (WHISPER_SAMPLING_BEAM_SEARCH);
+    params.beam_search.beam_size = 5;
+    params.no_context = true;
     params.language = languageCode.empty() ? "auto" : languageCode.c_str();
     params.translate = false;
     params.print_progress = params.print_realtime = params.print_timestamps = params.print_special = false;
@@ -101,9 +102,10 @@ std::optional<std::vector<LyricLine>> Transcriber::transcribe (const juce::Audio
         lines.push_back ({ whisper_full_get_segment_t0 (ctx.get(), i) / 100.0, text });   // centiseconds
     }
 
-    // Whisper's lines start early (from the quiet before a phrase): start them where the voice does.
+    // Whisper's lines start early (from the quiet before a phrase): start them where the voice does,
+    // and leave out what it heard where nobody sings.
     snapToSinging (lines, vocal, rate);
-    return lines;
+    return keepSungLines (lines, vocal, rate);
    #else
     juce::ignoreUnused (vocal, rate, model, language, progress, detected);
     error = "Lyrics by listening needs a Mac with Apple Silicon.";

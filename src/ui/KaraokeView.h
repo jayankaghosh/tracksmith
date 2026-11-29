@@ -4,6 +4,8 @@
 #include "Widgets.h"
 #include "core/Session.h"
 #include "karaoke/Lyrics.h"
+#include "karaoke/KaraokeLibrary.h"
+#include "Stage.h"
 
 namespace ts
 {
@@ -37,16 +39,21 @@ public:
 
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int, int) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override;
+    void fileDragExit (const juce::StringArray&) override;
 
 private:
     class LyricsView;
+    class LibraryList;
     struct Job;
 
     void timerCallback() override;
-    void showRecent();
+    /** The home screen's lists: songs new in Downloads, and the library of songs prepared before. */
+    void refreshHome();
     void askForLink();
     void startDownload (const juce::String& link);
     void closeSong();
+    void showLibrary();
     void openPrepared (const ProjectFolder&, const juce::File& backing, const juce::File& vocals, bool setUp);
     void findLyrics (const juce::String& query);
     void pasteLyrics();
@@ -57,13 +64,18 @@ private:
     void matchToRecord();
     void setStatus (const juce::String&);
     void refreshInputs();
+    /** The audio devices for the microphone and for the sound out, in their menus. */
+    void refreshDevices();
+    void useDevice (bool input, const juce::String& name);
     void setGuideLevel (double percent);
     void runJob (std::shared_ptr<Job>, std::function<void (Job&)> work, std::function<void (Job&)> done);
+    juce::Rectangle<int> dockArea() const;
 
     AppContext& app;
+    stage::StageLook look;
     std::unique_ptr<Session> session;
     ProjectFolder folder;
-    juce::String songName, searchQuery;
+    juce::String songName, searchQuery, lyricsSource;
     juce::File backingFile, vocalsFile;
     int vocalTrack = -1, guideTrack = -1;
     std::vector<LyricLine> lyrics;
@@ -73,19 +85,26 @@ private:
     std::shared_ptr<Job> preparing, lyricsJob;
     double prepareProgress = 0.0;
     juce::String prepareText, status;
+    double statusAt = 0.0;
 
-    juce::TextButton chooseButton { "Choose song..." }, linkButton { "YouTube link..." }, studioButton { "Studio" }, cancelButton { "Cancel" };
-    juce::TextButton playButton { "Play" }, recordButton { "Record" }, exportButton { "Export" };
-    juce::TextButton searchLyricsButton { "Find lyrics..." }, pasteLyricsButton { "Paste lyrics..." },
-                     earlierButton { "Lyrics earlier" }, laterButton { "Lyrics later" }, matchButton { "Sound like the record" };
+    // Header
+    juce::TextButton libraryButton { "Library" }, chooseButton { "Choose song" }, linkButton { "YouTube link" }, studioButton { "Studio" };
+    // Home
+    juce::TextButton chooseCard { "Choose a song" }, linkCard { "Paste a YouTube link" }, cancelButton { "Cancel" };
+    juce::TextEditor librarySearch;
+    std::unique_ptr<LibraryList> library;
+    juce::Viewport libraryView;
+    juce::OwnedArray<juce::TextButton> newButtons;
+    int framesSinceDownloadsCheck = 0;
+    // Singing
+    stage::RoundButton playButton { stage::RoundButton::Kind::play }, recordButton { stage::RoundButton::Kind::record };
+    juce::TextButton exportButton { "Export" }, matchButton { "Sound like the record" };
+    juce::TextButton searchLyricsButton { "Find lyrics" }, pasteLyricsButton { "Paste lyrics" }, earlierButton { "Earlier" }, laterButton { "Later" };
     juce::ToggleButton hearYourself { "Hear yourself" };
-    juce::ComboBox micBox;
+    juce::ComboBox inputDevice, micBox, outputDevice;
     juce::Slider position { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox },
                  guide { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
-    juce::Label timeLabel, guideLabel;
-    juce::ProgressBar bar { prepareProgress };
-    juce::OwnedArray<juce::TextButton> recentButtons, newButtons;
-    int framesSinceDownloadsCheck = 0;
+    juce::Label timeLabel, lengthLabel, guideLabel;
     std::unique_ptr<LyricsView> lyricsView;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::File lastExport;

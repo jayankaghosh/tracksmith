@@ -281,6 +281,7 @@ std::optional<ChosenLyrics> chooseLyrics (const std::vector<LyricsResult>& resul
             auto [shift, fit] = lineUp (c.lines, starts);
             for (auto& l : c.lines) l.time += shift;
             c.fit = fit;
+            refineToSinging (c.lines, vocal, rate);
         }
         else
         {
@@ -322,6 +323,68 @@ void snapToSinging (std::vector<LyricLine>& lines, const juce::AudioBuffer<float
                 break;
             }
     }
+}
+
+void refineToSinging (std::vector<LyricLine>& lines, const juce::AudioBuffer<float>& vocal, double rate, double window)
+{
+    auto starts = phraseStarts (vocal, rate);
+    double previous = -1.0e9;
+
+    for (auto& l : lines)
+    {
+        auto best = l.time;
+        auto bestGap = window;
+
+        for (auto s : starts)
+            if (std::abs (s - l.time) < bestGap && s > previous + 0.2)
+            {
+                bestGap = std::abs (s - l.time);
+                best = s;
+            }
+
+        l.time = best;
+        previous = l.time;
+    }
+}
+
+std::vector<LyricLine> keepSungLines (const std::vector<LyricLine>& lines, const juce::AudioBuffer<float>& vocal, double rate)
+{
+    auto frame = juce::jmax (1, (int) (rate * 0.02));
+    std::vector<float> db;
+
+    for (int s = 0; s + frame <= vocal.getNumSamples(); s += frame)
+        db.push_back (juce::Decibels::gainToDecibels (vocal.getRMSLevel (0, s, frame), -120.0f));
+
+    auto top = db.empty() ? -120.0f : *std::max_element (db.begin(), db.end());
+    auto sungNear = [&] (double t)
+    {
+        for (auto f = (size_t) juce::jmax (0.0, t * rate / frame); f < db.size() && f * frame / rate < t + 3.0; ++f)
+            if (db[f] > top - 25.0f)
+                return true;
+
+        return false;
+    };
+
+    // What Whisper writes over music or silence, learned from subtitles.
+    static const juce::StringArray invented { "thank you", "thanks for watching", "thank you for watching", "please subscribe",
+                                              "subscribe", "you", "bye", "thank you very much", "subtitles by the amara.org community" };
+    std::vector<LyricLine> kept;
+    int run = 0;
+
+    for (auto& l : lines)
+    {
+        auto plain = l.text.toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz .").trim().trimCharactersAtEnd (".").trim();
+
+        if (invented.contains (plain) || ! sungNear (l.time))
+            continue;
+
+        run = (! kept.empty() && kept.back().text.equalsIgnoreCase (l.text)) ? run + 1 : 1;
+
+        if (run <= 2)
+            kept.push_back (l);
+    }
+
+    return kept;
 }
 
 std::vector<LyricLine> timeToPhrases (const juce::StringArray& texts, const juce::AudioBuffer<float>& vocal, double rate)

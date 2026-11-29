@@ -77,7 +77,9 @@ Milestones 1 to 6 and karaoke mode are in place.
 
 **Karaoke mode**
 - Drop a song, choose one, paste a YouTube link (a one-time personal-use agreement; yt-dlp downloads the audio only), or click one of the songs downloaded in the last three days. The vocals are taken out on your Mac.
-- Synced lyrics are found by name (LRCLIB), the version that fits this recording's singing is chosen, and they are lined up with it (downloads often have a different intro). Shown large, each line filling in as it is sung, with the next lines below. Songs not found online (Bengali, lesser-known) are written down by listening with Whisper on the Mac's GPU; pasted lyrics are timed to the singing; Earlier/Later nudges them.
+- Every prepared song is kept in Music > Tracksmith > Karaoke and listed in Your library (searchable, newest first), so it opens straight away next time without being processed again.
+- Input and output pickers sit in the dock, next to the mic and Hear yourself.
+- Synced lyrics are found by name (LRCLIB), the version that fits this recording's singing is chosen, and they are lined up with it, first as a whole (downloads often have a different intro), then line by line to where each phrase is sung. Find lyrics shows every version found (closest length first) to pick from, or listens to the singer in a chosen language. Shown large, each line filling in as it is sung, with the next lines below. Songs not found online (Bengali, lesser-known) are written down by listening with Whisper on the Mac's GPU (the model Setup installs), dropping lines nobody sings; pasted lyrics are timed to the singing; Earlier/Later nudges them.
 - Play, Record (one take at a time; Undo brings the last back), the mic with its input light, Hear yourself, the original voice faded in to sing along with, and Export (an MP3 in Music > Tracksmith Exports).
 - After each take, your voice is made to sound like the record: its level against the music, EQ, compression, reverb and echo are set to match the original singer, measured from the separated vocal (one undo step; Sound like the record runs it again).
 

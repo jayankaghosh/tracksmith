@@ -8,6 +8,8 @@
 #include "ui/MainWindow.h"
 #include "ui/StartScreen.h"
 #include "ui/KaraokeView.h"
+#include "ui/LyricsFinder.h"
+#include "ui/SetupWindow.h"
 #include "ui/ExportDialog.h"
 #include "ui/Theme.h"
 #include "DemoSong.h"
@@ -43,6 +45,29 @@ int main (int argc, char** argv)
         std::cout << "wrote " << out.getFullPathName() << std::endl;
     };
 
+    // --finder <out.png> <query>: the Find lyrics panel with real search results; --setup <out.png>: Setup.
+    if (juce::String (argv[1]) == "--finder" || juce::String (argv[1]) == "--setup")
+    {
+        std::unique_ptr<juce::Component> panel;
+
+        if (juce::String (argv[1]) == "--setup")
+        {
+            panel = std::make_unique<ts::SetupPanel>();
+            for (int i = 0; i < 20; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        }
+        else
+        {
+            auto finder = std::make_unique<ts::LyricsFinder> (argc > 3 ? argv[3] : "", true);
+            finder->setResults (ts::searchLyricsOnline (argc > 3 ? argv[3] : ""), {});
+            panel = std::move (finder);
+        }
+
+        write (*panel, juce::File (argv[2]));
+        panel = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        return 0;
+    }
+
     if (juce::String (argv[1]) == "--start")
     {
         ts::StartScreen screen;
@@ -61,11 +86,13 @@ int main (int argc, char** argv)
                 view.openSong (juce::File (argv[2]));
 
             // A song file is prepared first (vocals out, then lyrics): wait for that, then for the lyrics.
-            auto waitSeconds = juce::File (argv[2]).existsAsFile() ? 240 : 8;
+            // "early" as the moment: capture while a song file is still being prepared.
+            auto early = argc > 4 && juce::String (argv[4]) == "early";
+            auto waitSeconds = early ? 2 : juce::File (argv[2]).existsAsFile() ? 240 : 8;
             for (int i = 0; i < waitSeconds * 50; ++i)
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
 
-            if (argc > 4)
+            if (argc > 4 && ! early)
                 view.setPosition (juce::String (argv[4]).getDoubleValue());
 
             for (int i = 0; i < 50; ++i)   // a second for the screen to catch up with the new position

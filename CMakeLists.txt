@@ -42,6 +42,7 @@ set(TS_CORE_SOURCES
     src/karaoke/Lyrics.cpp
     src/karaoke/SongDownload.cpp
     src/karaoke/Transcriber.cpp
+    src/karaoke/KaraokeLibrary.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -84,6 +85,7 @@ set(TS_UI_SOURCES
     src/ui/AppContext.cpp
     src/ui/StartScreen.cpp
     src/ui/KaraokeView.cpp
+    src/ui/Stage.cpp
     src/ui/SetupWindow.cpp
 )
 
