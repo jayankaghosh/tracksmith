@@ -1,7 +1,7 @@
 #include "VocalSeparator.h"
 #include "SongDownload.h"
 
-#define TS_KARAOKE_ML (TS_HAVE_ONNXRUNTIME && (defined (__arm64__) || defined (__aarch64__)))
+#define TS_KARAOKE_ML TS_HAVE_ONNXRUNTIME
 
 #if TS_KARAOKE_ML
  #include <onnxruntime_cxx_api.h>
@@ -167,8 +167,7 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
     }
    #else
     juce::ignoreUnused (file);
-    error = TS_HAVE_ONNXRUNTIME ? "Vocal removal needs an Apple Silicon Mac."
-                                : "This build doesn't include the vocal model (run tools/fetch-karaoke.sh and build again).";
+    error = "This build doesn't include the vocal model (run tools/fetch-karaoke.sh and build again).";
     return {};
    #endif
 }

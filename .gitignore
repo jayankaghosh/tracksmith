@@ -3,3 +3,6 @@ build*/
 
 # Karaoke runtime and model (tools/fetch-karaoke.sh)
 /third_party/
+
+# Release zips (tools/build-release.sh)
+/dist/

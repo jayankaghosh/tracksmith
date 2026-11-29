@@ -9,7 +9,7 @@ namespace ts
     vocal, with times. For songs whose lyrics can't be found online, such as Bengali or lesser-known songs. */
 struct Transcriber
 {
-    /** Whisper is part of this build (Apple Silicon). */
+    /** Whisper is part of this build. */
     static bool isBuiltIn();
 
     /** The model to use: the multilingual one Setup installs (the small test model invents lines over music). */

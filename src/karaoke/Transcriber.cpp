@@ -1,7 +1,7 @@
 #include "Transcriber.h"
 #include "SongDownload.h"
 
-#if TS_HAVE_WHISPER && defined (__arm64__)
+#if TS_HAVE_WHISPER
  #define TS_WHISPER 1
  #include <whisper.h>
 #else
@@ -108,7 +108,7 @@ std::optional<std::vector<LyricLine>> Transcriber::transcribe (const juce::Audio
     return keepSungLines (lines, vocal, rate);
    #else
     juce::ignoreUnused (vocal, rate, model, language, progress, detected);
-    error = "Lyrics by listening needs a Mac with Apple Silicon.";
+    error = "This build doesn't include lyrics by listening.";
     return std::nullopt;
    #endif
 }

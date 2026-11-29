@@ -1,10 +1,23 @@
 cmake_minimum_required(VERSION 3.25)
 
+# One chip per build: Apple Silicon (arm64) and Intel (x86_64) are separate apps, each built for its own
+# chip, so neither gives anything up. Without CMAKE_OSX_ARCHITECTURES a build is for this Mac's chip;
+# tools/build-release.sh makes both.
 if(APPLE)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-    if(CMAKE_BUILD_TYPE STREQUAL "Release")
-        set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
+    if(NOT CMAKE_OSX_ARCHITECTURES)
+        execute_process(COMMAND uname -m OUTPUT_VARIABLE TS_THIS_MAC OUTPUT_STRIP_TRAILING_WHITESPACE)
+        set(CMAKE_OSX_ARCHITECTURES "${TS_THIS_MAC}" CACHE STRING "arm64 or x86_64" FORCE)
     endif()
+    if(NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(arm64|x86_64)$")
+        message(FATAL_ERROR "Build for one chip: -DCMAKE_OSX_ARCHITECTURES=arm64 or x86_64")
+    endif()
+    # Intel's ONNX Runtime (1.23.2) needs macOS 13.4.
+    if(CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "13.4" CACHE STRING "Minimum macOS version")
+    else()
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+    endif()
+    set(TS_MAC_CHIP ${CMAKE_OSX_ARCHITECTURES})
 endif()
 
 project(Tracksmith VERSION 0.1.0 LANGUAGES C CXX)
@@ -135,11 +148,11 @@ set(TS_LIBS
     juce::juce_recommended_warning_flags)
 
 # ---- Karaoke: ONNX Runtime and the vocals model (tools/fetch-karaoke.sh puts them in third_party) ----
-set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime)
+set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/${TS_MAC_CHIP})
 set(TS_KARAOKE_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/models/htdemucs_ft_vocals_fp16weights.onnx)
 
 if(APPLE AND EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib AND EXISTS ${TS_KARAOKE_MODEL})
-    # The runtime is Apple Silicon only: the Intel half of a universal build compiles karaoke out.
+    # Each chip's own runtime, with its own headers (they must match the library's version).
     add_library(ts_onnxruntime SHARED IMPORTED)
     set_target_properties(ts_onnxruntime PROPERTIES
         IMPORTED_LOCATION ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib
@@ -151,9 +164,8 @@ else()
     message(STATUS "Karaoke: run tools/fetch-karaoke.sh to enable vocal removal")
 endif()
 
-# ---- Lyrics by listening: whisper.cpp (libs/whisper.cpp), on the GPU. Apple Silicon only, like the
-#      vocal model: its CPU code is chosen per architecture, so the Intel half of a universal build
-#      leaves it out. The model is installed by Setup (or third_party/whisper for development). ----
+# ---- Lyrics by listening: whisper.cpp (libs/whisper.cpp): on the GPU on Apple Silicon, on the CPU on
+#      Intel. The model is installed by Setup (or third_party/whisper for development). ----
 set(TS_WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/whisper.cpp)
 
 if(APPLE AND EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
@@ -161,18 +173,22 @@ if(APPLE AND EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
     set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-    set(GGML_METAL ON CACHE BOOL "" FORCE)
-    set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
     set(GGML_BLAS ON CACHE BOOL "" FORCE)
+
+    if(TS_MAC_CHIP STREQUAL "x86_64")
+        # Intel: the CPU, with AVX2 (every Intel Mac on macOS 13.4 has it) and Accelerate.
+        set(GGML_METAL OFF CACHE BOOL "" FORCE)
+        foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
+            set(${option} ON CACHE BOOL "" FORCE)
+        endforeach()
+    else()
+        # Apple Silicon: the GPU.
+        set(GGML_METAL ON CACHE BOOL "" FORCE)
+        set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+    endif()
     # Built into the app, not as libraries beside it (whisper.cpp's own option would make them shared).
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     add_subdirectory(${TS_WHISPER_DIR} ${CMAKE_BINARY_DIR}/whisper EXCLUDE_FROM_ALL)
-
-    foreach(t whisper ggml ggml-base ggml-cpu ggml-metal ggml-blas)
-        if(TARGET ${t})
-            set_target_properties(${t} PROPERTIES OSX_ARCHITECTURES arm64)
-        endif()
-    endforeach()
 
     set(TS_HAVE_WHISPER 1)
     message(STATUS "Lyrics by listening: whisper.cpp found")
