@@ -75,6 +75,7 @@ set(TS_CORE_SOURCES
     src/core/Autosaver.cpp
     src/core/Permissions_other.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/Permissions_mac.mm>
+    $<$<PLATFORM_ID:Linux>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/LinuxAudio_linux.cpp>
 )
 
 set(TS_UI_SOURCES
@@ -166,6 +167,16 @@ set(TS_LIBS
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+set(TS_NEEDS_CURL FALSE)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # JACK (PipeWire's JACK on current Ubuntu) for the lowest latency, ALSA as the fallback.
+    # VST3 and LV2 plugins. libcurl for Setup's downloads over HTTPS. SHA-256 inside the app.
+    list(REMOVE_ITEM TS_DEFINITIONS JUCE_PLUGINHOST_AU=1 JUCE_USE_CURL=0)
+    list(APPEND TS_DEFINITIONS JUCE_JACK=1 JUCE_ALSA=1 JUCE_PLUGINHOST_LV2=1)
+    set(TS_NEEDS_CURL TRUE)
+endif()
+
 # ---- Karaoke: ONNX Runtime and the vocals model (tools/fetch-karaoke.sh puts them in third_party) ----
 if(WIN32)
     set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/win-x64)
@@ -245,6 +256,45 @@ if((APPLE OR WIN32) AND EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
     message(STATUS "Lyrics by listening: whisper.cpp found")
 else()
     set(TS_HAVE_WHISPER 0)
+endif()
+
+# ---- Linux x86_64: ONNX Runtime's CUDA build (tools/fetch-karaoke-linux.sh), which runs on an NVIDIA
+#      card when CUDA and cuDNN are installed and on the CPU otherwise. whisper.cpp with its backends
+#      loaded at run time: the best CPU variant for the machine (AVX2 and up), plus Vulkan or CUDA
+#      when the machine has them, so one build runs everywhere and never needs a GPU to start. ----
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.so.1 AND EXISTS ${TS_KARAOKE_MODEL})
+        add_library(ts_onnxruntime SHARED IMPORTED)
+        set_target_properties(ts_onnxruntime PROPERTIES
+            IMPORTED_LOCATION ${TS_ORT_DIR}/lib/libonnxruntime.so.1
+            INTERFACE_INCLUDE_DIRECTORIES ${TS_ORT_DIR}/include)
+        set(TS_HAVE_ONNXRUNTIME 1)
+        message(STATUS "Karaoke: ONNX Runtime and vocals model found")
+    else()
+        message(STATUS "Karaoke: run tools/fetch-karaoke-linux.sh to enable vocal removal")
+    endif()
+
+    if(EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
+        set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+        set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+        set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+        set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
+        # ggml's own thread pool, not OpenMP's: OpenMP threads spin while waiting, next to the audio thread.
+        set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+        find_package(Vulkan QUIET COMPONENTS glslc)
+        option(TS_WHISPER_VULKAN "whisper.cpp's Vulkan backend (needs libvulkan-dev and glslc)" ${Vulkan_FOUND})
+        option(TS_WHISPER_CUDA "whisper.cpp's CUDA backend (needs the CUDA toolkit)" OFF)
+        set(GGML_VULKAN ${TS_WHISPER_VULKAN} CACHE BOOL "" FORCE)
+        set(GGML_CUDA ${TS_WHISPER_CUDA} CACHE BOOL "" FORCE)
+        # Backends loaded at run time have to be shared libraries.
+        set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+        add_subdirectory(${TS_WHISPER_DIR} ${CMAKE_BINARY_DIR}/whisper EXCLUDE_FROM_ALL)
+
+        set(TS_HAVE_WHISPER 1)
+        message(STATUS "Lyrics by listening: whisper.cpp found (Vulkan ${TS_WHISPER_VULKAN}, CUDA ${TS_WHISPER_CUDA})")
+    endif()
 endif()
 
 set(TS_WHISPER_TEST_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/whisper/ggml-base.bin)
@@ -332,7 +382,7 @@ juce_add_gui_app(Tracksmith
     MICROPHONE_PERMISSION_TEXT "Tracksmith needs access to your audio interface to record."
     ${TS_APPLE_APP_OPTIONS}
     ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.png
-    NEEDS_CURL FALSE
+    NEEDS_CURL ${TS_NEEDS_CURL}
     NEEDS_WEB_BROWSER FALSE)
 
 juce_generate_juce_header(Tracksmith)
@@ -395,3 +445,10 @@ juce_generate_juce_header(TracksmithSnapshot)
 target_sources(TracksmithSnapshot PRIVATE tools/Snapshot.cpp tools/DemoSong.cpp ${TS_CORE_SOURCES} ${TS_UI_SOURCES})
 target_link_libraries(TracksmithSnapshot PRIVATE TracksmithAssets)
 ts_configure(TracksmithSnapshot)
+
+# ---- Linux: where a development build finds whisper.cpp's backends (an AppImage has them beside the app) ----
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TS_HAVE_WHISPER)
+    foreach(t Tracksmith TracksmithTests TracksmithSnapshot)
+        target_compile_definitions(${t} PRIVATE TS_GGML_BACKEND_DIR="${CMAKE_BINARY_DIR}/bin")
+    endforeach()
+endif()

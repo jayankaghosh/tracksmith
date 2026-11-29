@@ -45,6 +45,11 @@ juce::Array<juce::File> downloaderPlaces();
 /** yt-dlp if it is installed. */
 std::optional<juce::File> findDownloader();
 
+#if JUCE_LINUX
+/** ffmpeg, which yt-dlp needs on Linux to turn a song's audio into FLAC. */
+std::optional<juce::File> findFfmpeg();
+#endif
+
 struct DownloadResult
 {
     juce::File file;

@@ -8,6 +8,7 @@
 #include "ui/KaraokeView.h"
 #include "ui/SetupWindow.h"
 #include "ui/Theme.h"
+#include "core/LinuxAudio.h"
 
 namespace ts
 {
@@ -42,7 +43,13 @@ public:
         properties.setStorageParameters (options);
 
         juce::LookAndFeel::setDefaultLookAndFeel (&theme);
+       #if JUCE_LINUX
+        requestLowPipeWireLatency();
+       #endif
         engine = createEngine ("Tracksmith");
+       #if JUCE_LINUX
+        preferJackOnce (engine->getDeviceManager().deviceManager, *properties.getUserSettings());
+       #endif
         useLowLatencyBufferOnce();
         context = std::make_unique<AppContext> (*engine, properties);
         context->openSetup = [this] { showSetup(); };
