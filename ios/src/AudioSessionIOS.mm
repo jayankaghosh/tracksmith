@@ -1,5 +1,10 @@
-#include "AudioSessionIOS.h"
 #import <AVFoundation/AVFoundation.h>
+#include "AudioSessionIOS.h"
+
+namespace
+{
+    juce::String toJuce (NSString* s)          { return juce::String::fromUTF8 (s != nil ? [s UTF8String] : ""); }
+}
 
 namespace ts::ios
 {
@@ -100,7 +105,7 @@ Route AudioSession::currentRoute() const
 
     for (AVAudioSessionPortDescription* out in session.currentRoute.outputs)
     {
-        r.outputName = juce::nsStringToJuce (out.portName);
+        r.outputName = toJuce (out.portName);
         r.bluetooth = r.bluetooth || isBluetooth (out.portType);
         r.builtInSpeaker = r.builtInSpeaker || [out.portType isEqualToString: AVAudioSessionPortBuiltInSpeaker];
         r.headphones = r.headphones || isBluetooth (out.portType)
@@ -109,7 +114,7 @@ Route AudioSession::currentRoute() const
     }
 
     for (AVAudioSessionPortDescription* in in session.currentRoute.inputs)
-        r.inputName = juce::nsStringToJuce (in.portName);
+        r.inputName = toJuce (in.portName);
 
     r.outputLatencyMs = session.outputLatency * 1000.0;
     r.inputLatencyMs = session.inputLatency * 1000.0;
