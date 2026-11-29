@@ -48,9 +48,9 @@ Ubuntu 22.04 or later, x86_64, with GCC 11+ or Clang 14+, CMake 3.25+ and Ninja.
 
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config patchelf \
-    libasound2-dev libjack-jackd2-dev libcurl4-openssl-dev \
+    libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
     libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
-    libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev \
+    libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev \
     libvulkan-dev glslc spirv-headers ffmpeg
 ```
 
