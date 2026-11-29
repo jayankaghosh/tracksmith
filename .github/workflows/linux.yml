@@ -26,7 +26,7 @@ jobs:
             libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
             libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
             libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev \
-            libvulkan-dev glslc spirv-headers xvfb
+            libvulkan-dev glslc spirv-headers xvfb ccache
 
       - name: Karaoke files (cached)
         uses: actions/cache@v4
@@ -37,15 +37,23 @@ jobs:
       - name: Fetch karaoke files
         run: tools/fetch-karaoke-linux.sh
 
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+
       # Each step's errors also become annotations, readable on the run page without signing in.
       - name: Configure
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug 2>&1 | tee configure.log; status=${PIPESTATUS[0]}
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee configure.log; status=${PIPESTATUS[0]}
           [ $status -eq 0 ] || grep -A12 "CMake Error" configure.log | head -60 | sed 's/^/::error::/'
           exit $status
 
       - name: Build
         run: |
+          ccache --max-size=2G
           cmake --build build 2>&1 | tee build.log; status=${PIPESTATUS[0]}
           [ $status -eq 0 ] || grep -E "error|undefined reference|FAILED" build.log | head -40 | sed 's/^/::error::/'
           exit $status
@@ -54,5 +62,6 @@ jobs:
         # JUCE's windowing needs a display, even for the tests.
         run: |
           xvfb-run -a ./build/TracksmithTests_artefacts/Debug/TracksmithTests 2>&1 | tee test.log; status=${PIPESTATUS[0]}
-          [ $status -eq 0 ] || grep -iE "FAIL|!!!|crash|Segmentation|Abort" test.log | head -40 | sed 's/^/::error::/'
+          # One annotation for all of them (GitHub shows at most 10 per step): each failure with the test it was in.
+          [ $status -eq 0 ] || echo "::error::$(grep -E "^Starting tests in|^!!!|TESTS FAILED|Segmentation|Abort" test.log | grep -B1 -E "^!!!|TESTS FAILED|Segmentation|Abort" | grep -v '^--$' | head -80 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           exit $status
