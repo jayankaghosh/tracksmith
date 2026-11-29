@@ -1,6 +1,7 @@
 #include "TestHelpers.h"
 #include "core/Session.h"
 #include "karaoke/Takes.h"
+#include "karaoke/VocalMatch.h"
 #include <tracktion_engine/testing/tracktion_EnginePlayer.h>
 
 namespace te = tracktion;
@@ -86,6 +87,53 @@ struct KaraokeTakesTests : juce::UnitTest
             auto third = startNewTake (*s);
             expectEquals (karaokeTakes (*s).back().track, third);
             expectEquals (karaokeTakes (*s).back().name, juce::String ("Take 3"));
+        }
+
+        beginTest ("a take sounds good live from the start: levelled and lifted, with reverb and echo, and no added delay");
+        {
+            ProjectFolder g;
+            ProjectFolder::create (test::tempDir(), "Live", g);
+            auto live = Session::open (engine, g);
+            auto take = live->setUpKaraoke (backing, vocals, "Live");
+            auto param = [&] (const juce::String& type, const juce::String& id) -> float
+            {
+                for (auto* p : live->effectsOn (take))
+                    if (p->getPluginType() == "tracksmith." + type)
+                        return p->getAutomatableParameterByID (id)->getCurrentValue();
+                return -1000.0f;
+            };
+
+            expect (param ("compressor", "makeup") >= 8.0f, "lifted: quiet voices come up");
+            expect (param ("compressor", "ratio") >= 3.5f, "levelled");
+            expect (param ("reverb", "mix") >= 18.0f, "a reverb you can hear");
+            expect (param ("delay", "mix") > 0.0f, "a soft echo");
+            expectEquals (param ("limiter", "ceiling"), -1000.0f, "nothing with look-ahead: you'd hear yourself late");
+
+            // Once a take has been matched to the record, new takes start from that sound.
+            VocalSettings matched;
+            matched.effects = { { "compressor", { { "ratio", 6.0f } } }, { "reverb", { { "mix", 31.0f } } } };
+            matched.volumeDb = -2.0f;
+            live->importAudio (take, sung, te::TimePosition::fromSeconds (0.5));
+            auto next = startNewTake (*live, &matched);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            take = next;
+            expectWithinAbsoluteError (param ("compressor", "ratio"), 6.0f, 0.01f);
+            expectWithinAbsoluteError (param ("reverb", "mix"), 31.0f, 0.01f);
+            expectWithinAbsoluteError (live->track (next)->getVolumePlugin()->getVolumeDb(), -2.0f, 0.05f);
+        }
+
+        beginTest ("matched settings are kept with the song and read back the same");
+        {
+            VocalSettings m;
+            m.effects = { { "eq", { { "b3gain", 4.5f }, { "highcut", 9000.0f } } }, { "delay", { { "mix", 12.0f } } } };
+            m.volumeDb = -3.5f;
+            auto back = vocalSettingsFrom (toVar (m));
+            expect (back.has_value());
+            expectEquals ((int) back->effects.size(), 2);
+            expectEquals (back->effects[0].first, juce::String ("eq"));
+            expectWithinAbsoluteError (back->effects[0].second[1].second, 9000.0f, 0.01f);
+            expectWithinAbsoluteError (back->volumeDb, -3.5f, 0.001f);
+            expect (! vocalSettingsFrom (juce::var()).has_value());
         }
 
         beginTest ("with every take deleted, a new one is made to sing on");

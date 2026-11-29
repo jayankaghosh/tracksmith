@@ -430,7 +430,7 @@ int Session::setUpKaraoke (const juce::File& backing, const juce::File& vocals, 
     auto index = numTracks() - 1;
 
     if (yours != nullptr)
-        applyChain (index, "Vocal");
+        applyChain (index, "Karaoke Voice");
 
     if (backingClip == nullptr || guideClip == nullptr || yours == nullptr)
     {

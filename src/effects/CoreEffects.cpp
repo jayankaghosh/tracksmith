@@ -35,6 +35,7 @@ std::vector<EffectInfo> coreEffects()
           p ("lowcut", "Low cut", 20, 1000, 150, "Hz", 200), p ("mix", "Mix", 0, 100, 25, "%") },
         { { "Room",        { { "size", 30 }, { "decay", 0.8f }, { "damping", 50 }, { "predelay", 5 },  { "mix", 20 } } },
           { "Vocal Plate", { { "size", 50 }, { "decay", 1.5f }, { "damping", 55 }, { "predelay", 30 }, { "lowcut", 250 }, { "mix", 13 } } },
+          { "Karaoke Plate", { { "size", 60 }, { "decay", 2.0f }, { "damping", 50 }, { "predelay", 35 }, { "lowcut", 250 }, { "mix", 22 } } },
           { "Hall",        { { "size", 85 }, { "decay", 3.5f }, { "damping", 40 }, { "predelay", 30 }, { "mix", 25 } } },
           { "Chamber",     { { "size", 55 }, { "decay", 1.6f }, { "damping", 45 }, { "predelay", 15 }, { "mix", 22 } } },
           { "Ambience",    { { "size", 20 }, { "decay", 0.5f }, { "damping", 60 }, { "predelay", 0 },  { "mix", 18 } } } },
@@ -47,6 +48,7 @@ std::vector<EffectInfo> coreEffects()
         { { "Slapback",      { { "sync", 0 }, { "time", 110 }, { "feedback", 5 },  { "mix", 30 } } },
           { "Quarter",       { { "sync", 3 }, { "feedback", 30 }, { "mix", 25 } } },
           { "Dotted Eighth", { { "sync", 7 }, { "feedback", 35 }, { "mix", 25 } } },
+          { "Karaoke Echo",  { { "sync", 0 }, { "time", 320 }, { "feedback", 22 }, { "lowcut", 300 }, { "highcut", 5000 }, { "mix", 12 } } },
           { "Long Ambient",  { { "sync", 2 }, { "feedback", 55 }, { "highcut", 4000 }, { "mix", 20 } } } },
         makeProcessor ("delay") });
 
@@ -70,6 +72,7 @@ std::vector<EffectInfo> coreEffects()
           p ("knee", "Knee", 0, 12, 6, "dB"), p ("makeup", "Makeup", 0, 24, 0, "dB"), p ("mix", "Mix", 0, 100, 100, "%") },
         { { "Gentle Glue",   { { "threshold", -14 }, { "ratio", 2 }, { "attack", 30 }, { "release", 200 }, { "knee", 6 }, { "makeup", 2 } } },
           { "Vocal Leveler", { { "threshold", -18 }, { "ratio", 3 }, { "attack", 5 },  { "release", 120 }, { "knee", 6 }, { "makeup", 4 } } },
+          { "Karaoke Leveler", { { "threshold", -28 }, { "ratio", 4 }, { "attack", 3 },  { "release", 140 }, { "knee", 8 }, { "makeup", 10 } } },
           { "Punchy Drums",  { { "threshold", -16 }, { "ratio", 4 }, { "attack", 25 }, { "release", 80 },  { "makeup", 3 } } },
           { "Bass Squash",   { { "threshold", -20 }, { "ratio", 6 }, { "attack", 5 },  { "release", 150 }, { "makeup", 5 } } } },
         makeProcessor ("compressor") });

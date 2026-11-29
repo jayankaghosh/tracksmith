@@ -385,4 +385,60 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
     settings.volumeDb = juce::jlimit (-24.0f, 24.0f, target.levelVsMusic - measureVoice (spaced, music, singing, rate).levelVsMusic);
     return settings;
 }
+juce::var toVar (const VocalSettings& v)
+{
+    auto* root = new juce::DynamicObject();
+    juce::Array<juce::var> effects;
+
+    for (auto& [type, params] : v.effects)
+    {
+        auto* e = new juce::DynamicObject();
+        e->setProperty ("type", type);
+        juce::Array<juce::var> list;
+
+        for (auto& [id, value] : params)
+        {
+            auto* p = new juce::DynamicObject();
+            p->setProperty ("id", id);
+            p->setProperty ("value", value);
+            list.add (juce::var (p));
+        }
+
+        e->setProperty ("params", list);
+        effects.add (juce::var (e));
+    }
+
+    root->setProperty ("effects", effects);
+    root->setProperty ("volumeDb", v.volumeDb);
+    return juce::var (root);
+}
+
+std::optional<VocalSettings> vocalSettingsFrom (const juce::var& data)
+{
+    auto* effects = data["effects"].getArray();
+
+    if (effects == nullptr || ! data.hasProperty ("volumeDb"))
+        return {};
+
+    VocalSettings v;
+    v.volumeDb = (float) data["volumeDb"];
+
+    for (auto& e : *effects)
+    {
+        auto type = e["type"].toString();
+
+        if (type.isEmpty())
+            return {};
+
+        std::vector<std::pair<juce::String, float>> params;
+
+        if (auto* list = e["params"].getArray())
+            for (auto& p : *list)
+                params.emplace_back (p["id"].toString(), (float) p["value"]);
+
+        v.effects.emplace_back (type, params);
+    }
+
+    return v;
+}
 }

@@ -172,6 +172,9 @@ std::vector<ChainPreset> chainPresets()
     return {
         { "Vocal", "Gate, de-ess, level, presence and a plate",
           { { "gate", "Vocal" }, { "deesser", "Soft" }, { "compressor", "Vocal Leveler" }, { "eq", "Vocal Presence" }, { "reverb", "Vocal Plate" } } },
+        { "Karaoke Voice", "Levelled and lifted, with a plate and a soft echo (nothing that delays what you hear)",
+          { { "gate", "Vocal" }, { "compressor", "Karaoke Leveler" }, { "deesser", "Soft" }, { "eq", "Vocal Presence" },
+            { "reverb", "Karaoke Plate" }, { "delay", "Karaoke Echo" } } },
         { "Acoustic Guitar", "Clarity, gentle glue and a room",
           { { "eq", "Guitar Clarity" }, { "compressor", "Gentle Glue" }, { "reverb", "Room" } } },
         { "Electric Clean", "Clean amp, chorus and slapback",
