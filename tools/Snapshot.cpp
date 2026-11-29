@@ -10,6 +10,7 @@
 #include "ui/KaraokeView.h"
 #include "ui/LyricsFinder.h"
 #include "ui/SetupWindow.h"
+#include "ui/Sheet.h"
 #include "ui/ExportDialog.h"
 #include "ui/Theme.h"
 #include "DemoSong.h"
@@ -64,6 +65,24 @@ int main (int argc, char** argv)
 
         write (*panel, juce::File (argv[2]));
         panel = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        return 0;
+    }
+
+    // --sheet <out.png> link|paste: a question over a stage backdrop.
+    if (juce::String (argv[1]) == "--sheet" && argc > 3)
+    {
+        struct Backdrop : juce::Component { void paint (juce::Graphics& g) override { ts::stage::paintBackdrop (g, getLocalBounds()); } } back;
+        back.setSize (980, 680);
+        auto paste = juce::String (argv[3]) == "paste";
+        ts::stage::Sheet sheet ("link", paste ? "Paste lyrics" : "Sing a song from YouTube",
+                                paste ? "One line per sung line. Tracksmith times them to the singing."
+                                      : "Paste the link to the song. Its audio is downloaded, then the vocals are taken out.",
+                                paste ? "Use these" : "Get song", paste ? "check" : "download");
+        sheet.addEditor (paste ? "Wise men say\nOnly fools rush in" : "", "https://www.youtube.com/watch?v=...", paste);
+        back.addAndMakeVisible (sheet);
+        write (back, juce::File (argv[2]));
+        back.removeAllChildren();
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
         return 0;
     }

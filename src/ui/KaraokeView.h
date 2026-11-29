@@ -5,7 +5,7 @@
 #include "core/Session.h"
 #include "karaoke/Lyrics.h"
 #include "karaoke/KaraokeLibrary.h"
-#include "Stage.h"
+#include "Sheet.h"
 
 namespace ts
 {
@@ -57,6 +57,8 @@ private:
     void openPrepared (const ProjectFolder&, const juce::File& backing, const juce::File& vocals, bool setUp);
     void findLyrics (const juce::String& query);
     void pasteLyrics();
+    /** Shows a question over the view; the answer goes to its onResult, then it closes. */
+    void showSheet (std::unique_ptr<stage::Sheet>);
     void searchLyricsDialog();
     void setLyrics (std::vector<LyricLine>, const juce::String& note);
     void togglePlay();
@@ -107,6 +109,7 @@ private:
     juce::Label timeLabel, lengthLabel, guideLabel;
     std::unique_ptr<LyricsView> lyricsView;
     std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<stage::Sheet> sheet;
     juce::File lastExport;
     juce::Rectangle<int> lightArea;
     float inputPeak = 0.0f;
