@@ -3,8 +3,9 @@
 # macOS to use that copy for songs double-clicked in Finder. Run again after each Release build.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-app="$here/build-rel/Tracksmith_artefacts/Release/Tracksmith.app"
-[[ -d "$app" ]] || { echo "Build it first: cmake --build build-rel" >&2; exit 1; }
+# This Mac's own build (tools/build-release.sh makes it).
+app="$here/build-rel-$(uname -m)/Tracksmith_artefacts/Release/Tracksmith.app"
+[[ -d "$app" ]] || { echo "Build it first: tools/build-release.sh $(uname -m)" >&2; exit 1; }
 pgrep -qf "/Applications/Tracksmith.app/Contents/MacOS/Tracksmith" && { echo "Quit Tracksmith first." >&2; exit 1; }
 rm -rf /Applications/Tracksmith.app
 ditto "$app" /Applications/Tracksmith.app

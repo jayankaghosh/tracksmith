@@ -82,15 +82,6 @@ namespace
     {
         return toolsDir().getSiblingFile ("Models").getChildFile ("htdemucs_ft_vocals_fp16weights.onnx");
     }
-
-    bool isAppleSilicon()
-    {
-       #if defined (__arm64__)
-        return true;
-       #else
-        return juce::SystemStats::getCpuModel().containsIgnoreCase ("Apple");
-       #endif
-    }
 }
 
 //==============================================================================
@@ -234,7 +225,7 @@ SetupPanel::SetupPanel()
     // 2. The vocal remover for karaoke (inside the app; fetched only if this copy lacks it).
     auto* model = items.add (new Item ("Vocal remover (for karaoke)", "Takes the singing out of a song, on this Mac. About 170 MB.", "Install", "wave"));
     model->ready = [] { return VocalSeparator::isAvailable(); };
-    model->blocked = [] { return isAppleSilicon() ? juce::String() : juce::String ("Needs a Mac with Apple Silicon (M1 or later)."); };
+    model->blocked = [] { return TS_HAVE_ONNXRUNTIME ? juce::String() : juce::String ("This build doesn't include the vocal remover."); };
     model->install = [] (std::shared_ptr<Progress> p)
     {
         runInBackground (p, [] (Progress& pr)
@@ -315,7 +306,7 @@ SetupPanel::SetupPanel()
     auto* whisper = items.add (new Item ("Lyrics by listening (Whisper)",
                                          "Writes down the words for songs whose lyrics aren't online, such as Bengali songs. About 1.6 GB.", "Install", "lyrics"));
     whisper->ready = [] { return Transcriber::installedModel().existsAsFile(); };
-    whisper->blocked = [] { return Transcriber::isBuiltIn() ? juce::String() : juce::String ("Needs a Mac with Apple Silicon (M1 or later)."); };
+    whisper->blocked = [] { return Transcriber::isBuiltIn() ? juce::String() : juce::String ("This build doesn't include lyrics by listening."); };
     whisper->install = [] (std::shared_ptr<Progress> p)
     {
         runInBackground (p, [] (Progress& pr)
@@ -357,7 +348,7 @@ SetupPanel::~SetupPanel() { setLookAndFeel (nullptr); }
 
 bool SetupPanel::everythingReady()
 {
-    return hasMicrophonePermission() && (VocalSeparator::isAvailable() || ! isAppleSilicon()) && findDownloader().has_value();
+    return hasMicrophonePermission() && VocalSeparator::isAvailable() && findDownloader().has_value();
 }
 
 void SetupPanel::timerCallback() { refresh(); }

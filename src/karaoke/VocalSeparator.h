@@ -21,7 +21,7 @@ struct VocalSeparator
     static bool separate (const juce::AudioBuffer<float>& mix, juce::AudioBuffer<float>& vocals, const Model&,
                           std::function<bool (float)> progress);
 
-    /** True when this build and this Mac can run the model (Apple Silicon, model installed). */
+    /** True when this build includes the vocal remover and its model is in place. */
     static bool isAvailable();
     /** The model file: inside the app, or where tools/fetch-karaoke.sh put it. */
     static juce::File modelFile();
