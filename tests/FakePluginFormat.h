@@ -87,18 +87,18 @@ public:
         {
             auto words = juce::StringArray::fromTokens (line, " ", {});
 
-            if (words.size() < 2 || (words[0] != "effect" && words[0] != "instrument"))
+            if (words.size() < 2 || (words[0] != "effect" && words[0] != "instrument" && words[0] != "generator"))
                 continue;
 
             auto d = std::make_unique<juce::PluginDescription>();
             d->name = words.joinIntoString (" ", 1, words[0] == "effect" ? words.size() - 2 : words.size() - 1);
             d->pluginFormatName = getName();
             d->manufacturerName = "Test Co";
-            d->category = words[0] == "effect" ? "Effect" : "Synth";
+            d->category = words[0] == "effect" ? "Effect" : words[0] == "generator" ? "Generator" : "Synth";
             d->isInstrument = words[0] == "instrument";
             d->fileOrIdentifier = id;
             d->uniqueId = d->deprecatedUid = (int) d->name.hashCode();
-            d->numInputChannels = d->isInstrument ? 0 : 2;
+            d->numInputChannels = words[0] == "effect" ? 2 : 0;   // instruments and generators make sound from nothing
             d->numOutputChannels = 2;
             d->lastFileModTime = juce::File (id).getLastModificationTime();
             results.add (d.release());

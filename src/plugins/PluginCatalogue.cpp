@@ -129,8 +129,9 @@ juce::Array<juce::PluginDescription> PluginCatalogue::usableEffects() const
     auto hidden = read (hiddenKey);
     juce::Array<juce::PluginDescription> out;
 
+    // An effect has to take audio in: instruments and generators (like Apple's speech synthesizer) don't.
     for (auto& d : allFound())
-        if (! d.isInstrument && ! hidden.contains (d.createIdentifierString()))
+        if (! d.isInstrument && d.numInputChannels > 0 && ! hidden.contains (d.createIdentifierString()))
             out.add (d);
 
     return out;
