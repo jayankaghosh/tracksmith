@@ -1,0 +1,63 @@
+name: Build
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            tests: ./build/TracksmithTests_artefacts/Debug/TracksmithTests
+          - os: windows-latest
+            tests: .\build\TracksmithTests_artefacts\Debug\TracksmithTests.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # JUCE (inside tracktion_engine) is listed with an SSH address; CI reads it over HTTPS.
+      - name: Submodules
+        shell: bash
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Karaoke runtime and model (cached)
+        uses: actions/cache@v4
+        with:
+          path: third_party
+          key: karaoke-${{ runner.os }}-${{ hashFiles('tools/fetch-karaoke.sh', 'tools/fetch-karaoke.ps1') }}
+
+      - name: Fetch karaoke files (macOS)
+        if: runner.os == 'macOS'
+        run: tools/fetch-karaoke.sh arm64
+
+      - name: Fetch karaoke files (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: tools\fetch-karaoke.ps1
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTS_SIGN_IDENTITY=
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+
+      - name: Test
+        run: ${{ matrix.tests }}
