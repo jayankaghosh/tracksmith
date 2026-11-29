@@ -1,0 +1,129 @@
+# Developing Tracksmith
+
+A multitrack recording and music production app: record from any audio interface, edit, mix with built-in and VST3/AU effects, generate drum beats, and export finished songs.
+
+## Build (macOS)
+
+For karaoke, fetch the vocal model and ONNX Runtime once (about 210 MB, kept out of git): `tools/fetch-karaoke.sh`. Without them the app builds and runs, minus vocal removal.
+
+Lyrics by listening uses whisper.cpp (`libs/whisper.cpp`, a submodule, MIT). For its tests, put Whisper's small model in `third_party/whisper/ggml-base.bin` (from huggingface.co/ggerganov/whisper.cpp, SHA-1 `465707469ff3a37a2b9b8d8f89f2f99de7299dac`); the app's Setup installs the multilingual model on each Mac.
+
+
+Requirements: Xcode, CMake 3.25+, Ninja (`brew install cmake ninja`).
+
+```bash
+git -C libs/tracktion_engine config submodule.modules/juce.url https://github.com/juce-framework/JUCE.git
+git submodule update --init --recursive
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/TracksmithTests_artefacts/Debug/TracksmithTests
+open build/Tracksmith_artefacts/Debug/Tracksmith.app
+```
+
+Release (universal Apple Silicon + Intel): `cmake -B build-rel -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-rel`, then `tools/install-app.sh` to copy it into /Applications (for Spotlight and Launchpad; songs double-clicked in Finder open that copy). Run the script again after each Release build.
+
+To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folder ./build/TracksmithTests_artefacts/Debug/TracksmithTests Fixtures`.
+
+## Status
+
+Milestones 1 to 6 and karaoke mode are in place.
+
+**Recording**
+- Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take. Finder shows each as one document; double-click to open it.
+- Each song opens in its own window (Window menu to switch); the songs open at quit come back at launch. Only one song uses the audio interface at a time: the one in front, unless another is still playing or recording. Play in one window stops the other; nothing else can start while a song records.
+- New songs are "Untitled", "Untitled 1"...; Save names one the first time, Save As copies a song, Rename Song (or click its name) renames it. An untouched new song leaves nothing behind when closed.
+- Any audio interface; each input channel is its own mono input; one armed track per input.
+- "Hear yourself" switch for live monitoring, with or without a track: armed tracks are heard through their effects, every other input straight from the interface; 128-sample buffer by default; Bluetooth devices flagged.
+- Metronome (never in exports), count-in, loop recording with takes, punch in/out.
+- Latency calibration (Audio > Measure Latency) with a loopback cable or headphones against a mic, or type a Recording offset in Audio Settings; corrects new takes and can shift older ones.
+- Never lose a take: autosave, crash recovery, and recording stops safely with a reason if the interface, an input or the disk fails.
+
+**Editing**
+- Drag a recording by its name bar left/right or onto other tracks (free by default, Shift for fine moves, snap selector for the grid), trim edges, drag fade handles; Move By... for an exact number of milliseconds.
+- Split, duplicate, nudge, clip gain, fades, takes, all undoable.
+- Effects on part of a recording: drag across its waveform to select a part, then drag in or double-click any effect, chain or plugin. That part is split off into its own recording carrying the effect (one undo step); reverb and echo tails ring on after it. Click the part to see and change its effects; Escape drops the selection.
+- Tempo (drag, type or tap), time signature, markers, drag-and-drop import, a tuner on every track.
+
+**Mixing and effects**
+- Mixer with a strip per track, Reverb and Delay send buses and their return strips, and the master. New songs get a master limiter.
+- 31 built-in effects with 72 ready-made presets, in six groups:
+  - Space: Reverb, Convolution Reverb (room, hall, plate, spring), Delay, Ping-Pong Delay, Tape Echo
+  - Tone: EQ, Tilt EQ, Filter with sweep, Auto-Wah
+  - Dynamics: Compressor, Limiter, Noise Gate, Noise Reduction, De-esser, Transient Shaper, Multiband Compressor
+  - Modulation: Chorus, Flanger, Phaser, Tremolo, Vibrato, Rotary Speaker, Stereo Widener
+  - Drive & Amp: Overdrive, Amp + Cab, Tape, Distortion / Fuzz, Bitcrusher
+  - Pitch & Utility: Auto-Tune (key, scale, retune speed from natural to hard tune, keeps the voice's own tone), Pitch Shifter, Utility
+- Ready-made chains: Vocal, Acoustic Guitar, Electric Clean, Electric Crunch, Bass DI and Master Bus.
+- The Effects tab shows the selected track's chain (or the master's) as cards: drag to reorder, click the power icon to bypass, drag effects in from the library on the right.
+- Low-latency mode: while recording, effects that would delay what you hear are paused and come back when you stop.
+- Pitch shifting uses Signalsmith Stretch (MIT).
+
+**Drums**
+- Drum tracks play pattern clips on the timeline (track menu > Add drum track, or the Drums tab on the right).
+- Twelve styles, each with a groove, a variation and a fill: Rock, Pop, Funk, Hip-hop, R&B, Reggae, Ballad, Shuffle / Blues, Metal, Bossa nova, House, Lo-fi. Double-click one to add four bars at the playhead (groove, groove, variation, fill), or drag it onto the timeline. Patterns fit the song's time signature and keep their beats when the tempo changes.
+- The Drums tab at the bottom is a step editor: 16 or 32 steps per bar, click or drag to add hits, right-click (or Shift-click) for accent, soft and ghost hits, 1 to 8 bars, swing and humanize. Click a sound's name to hear it. Making a pattern clip longer repeats it.
+- Kits made in code: Classic machine, Electronic, Studio (an acoustic-style kit, also synthesised; no sampled kit is bundled yet); or any folder of WAV/AIFF/FLAC files as a kit (named kick, snare, hat, open hat, tom, crash, ride...), which is how to use real acoustic drum samples. The kit plays through the track's effects and mixer strip and adds no delay.
+
+**Third-party plugins (VST3 and Audio Units)**
+- Plugins tab: Scan for plugins, then double-click an effect to add it to the selected track, or drag it onto a track or into the effects rack. Its own window opens when it is added; double-click its card (or Open plugin window) to bring it back.
+- Scanning happens in a helper copy of the app, so a plugin that crashes or hangs can't take Tracksmith down; it is skipped and remembered. Intel-only plugins are recognised from their files and never loaded on Apple Silicon.
+- Audio > Plugins... lists everything found, what was skipped and why, Intel-only plugins, and lets you hide plugins, rescan, try skipped ones again and add folders.
+- Plugin settings are saved with the song and their delay is compensated. While recording with low latency, plugins that add delay are switched off for the take and come back after. A song whose plugin is missing still opens and plays (the plugin passes the sound through and keeps its settings); a plugin that crashes the app while a song loads is turned off until you try it again.
+- Instruments (synths) are found but not used yet.
+
+**Start screen and Setup**
+- Tracksmith starts by asking Studio (everything below) or Karaoke. Either opens the other in its own window, and both stay open until closed; a song double-clicked in Finder opens in Studio.
+- Setup checks what the app needs on this Mac and installs what's missing with one click: microphone access, the vocal remover, yt-dlp (with Homebrew, or yt-dlp's own build checked against its published checksums) and Whisper's multilingual model. Shown on first launch when something is missing; also in the menus and on the start screen.
+
+**Karaoke mode**
+- Drop a song, choose one, paste a link to it (YouTube today, in any of its forms: youtu.be, watch, Shorts, Music; playlist and radio parts are ignored, and only a clean link is passed on; a one-time personal-use agreement; yt-dlp downloads the audio only), or click one of the songs downloaded in the last three days. Once a song is open, New song offers the library, a file or a link, and Studio opens in its own window. The vocals are taken out on your Mac.
+- Every prepared song is kept in Music > Tracksmith > Karaoke and listed in Your library (searchable, newest first), so it opens straight away next time without being processed again.
+- Input and output pickers sit in the dock, next to the mic and Hear yourself.
+- Synced lyrics are found by name (LRCLIB), the version that fits this recording's singing is chosen, and they are lined up with it, first as a whole (downloads often have a different intro), then line by line to where each phrase is sung. Find lyrics shows every version found (closest length first) to pick from, or listens to the singer in a chosen language. Shown large, each line filling in as it is sung, with the next lines below. Songs not found online (Bengali, lesser-known) are written down by listening with Whisper on the Mac's GPU (the model Setup installs), dropping lines nobody sings; pasted lyrics are timed to the singing; Earlier/Later nudges them. Bengali and Hindi lyrics can be shown in English letters ("Ami tomake bhalobasi") with the small switch on the lyrics, and back to their own script.
+- Voices: the live card on top is your voice as you hear it now, with Hear yourself, its level and its effects; it is outlined until you record, red while you do, and then kept as a take below while a fresh live card (same effects and level) takes its place. Every take has its level, its effects, an on/off switch for playback (several together for a duet), and a menu to rename, match to the record or delete; coloured lanes under the timeline show where each take sang.
+- Play, Record (always a new take), the mic with its input light, Hear yourself, the original voice faded in to sing along with, and Export (an MP3 in Music > Tracksmith Exports, with the takes that are switched on).
+- Effects: any voice, live or recorded, opens Studio's effects rack (every effect and chain, presets, reorder, bypass, remove). New songs start with a voice chain that adds no delay: a leveller that lifts quiet singing, presence, a plate and a soft echo.
+- Music and Original voice levels sit in the dock.
+- Sound like the record (from a take's menu, or the dock for the newest take): your voice is made to sound like the record: its level against the music, EQ, compression, reverb and echo are set to match the original singer, measured from the separated vocal (one undo step; Sound like the record runs it again).
+
+**Karaoke in Studio**
+- File > Karaoke from a Song... (Cmd+Shift+K): pick any song (WAV, AIFF, FLAC, MP3...). Its vocals are taken out on your Mac by a trained model (HT-Demucs, vocals specialist), at about a quarter of the song's length on Apple Silicon.
+- You get three tracks: the backing, the original vocal muted (unmute and turn it down to sing with a guide), and Your vocal, armed on your first free input with the Vocal chain and Hear yourself on. Press R to sing, then export as usual.
+- Needs an Apple Silicon Mac. The model and ONNX Runtime come from `tools/fetch-karaoke.sh` (both MIT licensed, checked against fixed checksums) and are built into the app.
+
+**Export**
+- File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).
+- Presets: For video and Instagram, To send to people, Master, Lossless.
+- Loudness normalising to -14 LUFS with true peaks under -1 dB (EBU R128 / ITU-R BS.1770 via libebur128); a live LUFS readout in the top bar.
+- MP3 encoding uses LAME (LGPL).
+
+**Shortcuts**
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| Space | Play / pause | R | Record |
+| Return / Home / Cmd+Left | To start | L | Loop |
+| End / Cmd+Right | To end (after the last recording) | | |
+| P | Punch in/out | K | Metronome |
+| Delete | Delete selected recording or track | S | Split at playhead |
+| Cmd+D | Duplicate | Left / Right | Nudge (10 ms, or one grid step with snap on) |
+| Option+Left / Right | Nudge 1 ms | Shift+drag | Fine drag |
+| Up / Down | Select track | M / Shift+S / A | Mute / solo / arm track |
+| G | Snap on/off | Shift+M | Add marker |
+| Cmd+Z / Cmd+Shift+Z | Undo / redo | Cmd+T | Add track |
+| Cmd+I | Import audio | Cmd+= / Cmd+- | Zoom |
+| Cmd+E | Export | | |
+| Cmd+, | Audio settings | Cmd+N / Cmd+O / Cmd+S | New / open / save |
+| Cmd+Shift+S | Save as | Cmd+W | Close window |
+
+Playback pauses by itself after the last recording.
+
+Next milestones: automation and packaging.
+
+To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`. To check scanning against this Mac's Audio Units: `./build/TracksmithTests_artefacts/Debug/TracksmithTests PluginsLive`.
+
+To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png` (or `--demo` for a generated five-track song).
+
+## Licence
+
+GPLv3. See `LICENSE`. Built on JUCE, Tracktion Engine, Signalsmith Stretch, libebur128 and LAME.
