@@ -29,6 +29,7 @@ set(TS_IOS_ENGINE_SOURCES
     src/core/WavRepair.cpp
     src/core/Recovery.cpp
     src/core/Autosaver.cpp
+    src/core/ThreadPriority.cpp
     src/drums/DrumPattern.cpp
     src/drums/DrumStyles.cpp
     src/drums/DrumKit.cpp
@@ -96,7 +97,6 @@ juce_add_gui_app(TracksmithMobile
     PLIST_TO_MERGE [[<plist><dict>
         <key>NSAppleMusicUsageDescription</key>
         <string>Tracksmith opens songs from your music library so you can sing along to them.</string>
-        <key>LSSupportsOpeningDocumentsInPlace</key><false/>
         <key>UIUserInterfaceStyle</key><string>Dark</string>
     </dict></plist>]]
     ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.png
@@ -109,13 +109,13 @@ juce_add_binary_data(TracksmithMobileAssets
     HEADER_NAME TracksmithAssets.h
     NAMESPACE TracksmithAssets
     SOURCES
-        assets/logo-256.png
-        assets/fonts/Inter-Regular.ttf
-        assets/fonts/Inter-Medium.ttf
-        assets/fonts/Inter-SemiBold.ttf
-        assets/fonts/Inter-Bold.ttf
-        assets/fonts/JetBrainsMono-Medium.ttf
-        assets/fonts/JetBrainsMono-SemiBold.ttf)
+        ${CMAKE_SOURCE_DIR}/assets/logo-256.png
+        ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf
+        ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Medium.ttf
+        ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-SemiBold.ttf
+        ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-Bold.ttf
+        ${CMAKE_SOURCE_DIR}/assets/fonts/JetBrainsMono-Medium.ttf
+        ${CMAKE_SOURCE_DIR}/assets/fonts/JetBrainsMono-SemiBold.ttf)
 
 target_sources(TracksmithMobile PRIVATE ${TS_IOS_APP_SOURCES} ${TS_IOS_ENGINE_SOURCES})
 target_include_directories(TracksmithMobile PRIVATE
@@ -150,6 +150,7 @@ target_link_libraries(TracksmithMobile PRIVATE
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
@@ -159,7 +160,11 @@ target_link_libraries(TracksmithMobile PRIVATE
     "-framework UniformTypeIdentifiers")
 
 if(TS_HAVE_ONNXRUNTIME)
-    target_link_libraries(TracksmithMobile PRIVATE ${TS_IOS_ORT})
+    # A static framework per platform: Xcode picks the Simulator or the iPhone slice for each build.
+    target_link_libraries(TracksmithMobile PRIVATE "-framework onnxruntime" "-framework Network" sqlite3)
+    set_target_properties(TracksmithMobile PROPERTIES
+        "XCODE_ATTRIBUTE_FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" "${TS_IOS_ORT}/ios-arm64"
+        "XCODE_ATTRIBUTE_FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" "${TS_IOS_ORT}/ios-arm64_x86_64-simulator")
     # The headers are the same in every slice of the framework.
     target_include_directories(TracksmithMobile PRIVATE ${TS_IOS_ORT}/ios-arm64/onnxruntime.framework/Headers)
     # The vocal model ships inside the app, so karaoke works with no network.

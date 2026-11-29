@@ -1,6 +1,7 @@
+#import <AVFoundation/AVFoundation.h>
+#import <UIKit/UIKit.h>
 #include "core/Permissions.h"
 #include <JuceHeader.h>
-#import <AVFoundation/AVFoundation.h>
 
 namespace ts
 {
@@ -23,5 +24,18 @@ void requestMicrophonePermission (std::function<void (bool)> callback)
         [AVAudioApplication requestRecordPermissionWithCompletionHandler: ^(BOOL granted) { done (granted); }];
     else
         [[AVAudioSession sharedInstance] requestRecordPermission: ^(BOOL granted) { done (granted); }];
+}
+}
+
+namespace ts
+{
+juce::String microphoneAccessAdvice()
+{
+    return "Allow the microphone for Tracksmith in Settings > Privacy & Security > Microphone.";
+}
+
+void openMicrophoneSettings()
+{
+    [[UIApplication sharedApplication] openURL: [NSURL URLWithString: UIApplicationOpenSettingsURLString] options: @{} completionHandler: nil];
 }
 }
