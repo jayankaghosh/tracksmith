@@ -24,6 +24,10 @@ std::vector<Take> karaokeTakes (Session& s)
         take.track = i;
         take.name = t->getName() == base ? "Take " + juce::String ((int) takes.size() + 1) : t->getName().fromFirstOccurrenceOf (prefix, false, false);
         take.on = ! t->isMuted (false);
+        take.effects = s.effectsOn (i).size();
+
+        if (auto* v = t->getVolumePlugin())
+            take.volumeDb = v->getVolumeDb();
 
         bool first = true;
         for (auto* c : t->getClips())
@@ -40,7 +44,7 @@ std::vector<Take> karaokeTakes (Session& s)
     return takes;
 }
 
-int startNewTake (Session& s, const VocalSettings* voice)
+int startNewTake (Session& s, int soundOf)
 {
     if (s.isRecording())
         return -1;
@@ -58,12 +62,9 @@ int startNewTake (Session& s, const VocalSettings* voice)
             return -1;
 
         index = s.numTracks() - 1;
-        s.applyChain (index, "Karaoke Voice");
+        if (soundOf < 0 || ! s.copyEffects (soundOf, index))
+            s.applyChain (index, "Karaoke Voice");
     }
-
-    // The sound the last take was matched to, heard live while singing this one.
-    if (voice != nullptr)
-        s.applyVocalSettings (index, *voice);
 
     // Only the new take records: the others are never recorded over.
     for (auto& take : takes)
@@ -87,6 +88,13 @@ bool renameTake (Session& s, int track, const juce::String& name)
 
     t->setName (prefix + clean);
     return true;
+}
+
+void setTakeVolume (Session& s, int track, float db)
+{
+    if (auto* t = s.track (track); t != nullptr && isTake (t->getName()))
+        if (auto* v = t->getVolumePlugin())
+            v->setVolumeDb (juce::jlimit (-60.0f, 12.0f, db));
 }
 
 void setTakeOn (Session& s, int track, bool on)

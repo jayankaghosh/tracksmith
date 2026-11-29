@@ -7,6 +7,7 @@
 #include "karaoke/KaraokeLibrary.h"
 #include "Sheet.h"
 #include "TakesPanel.h"
+#include "EffectsSheet.h"
 
 namespace ts
 {
@@ -26,6 +27,8 @@ public:
     /** A YouTube link: a one-time personal-use agreement, then yt-dlp downloads the audio. */
     void pasteLink();
     void exportSong();
+    /** The effects on your live voice (heard as you sing, kept on the next take). */
+    void openVoiceEffects() { openEffects (vocalTrack); }
     /** Moves to a moment in the song (not while recording). */
     void setPosition (double seconds);
 
@@ -68,12 +71,15 @@ private:
     void setLyrics (std::vector<LyricLine>, const juce::String& note);
     void togglePlay();
     void record();
-    /** The take the mic, Sound like the record, rename and delete work on. */
-    void selectTake (int track);
+    /** After a take is recorded: a fresh live take to sing on, with the same effects and level. */
+    void makeLiveTake();
+    void setHearYourself (bool);
+    void openEffects (int track);
     void refreshTakes();
     void renameTakeAsk (int track);
     void deleteTakeAsk (int track);
-    void matchToRecord();
+    /** Sets a take's effects to sound like the original singer. */
+    void matchToRecord (int track);
     void setStatus (const juce::String&);
     void refreshInputs();
     /** The audio devices for the microphone and for the sound out, in their menus. */
@@ -89,7 +95,7 @@ private:
     ProjectFolder folder;
     juce::String songName, searchQuery, lyricsSource;
     juce::File backingFile, vocalsFile;
-    int vocalTrack = -1, guideTrack = -1;
+    int vocalTrack = -1, guideTrack = -1, backingTrack = -1;   // vocalTrack: the live take, sung into next
     std::vector<LyricLine> lyrics;
 
     enum class Stage { empty, preparing, ready } stage = Stage::empty;
@@ -115,13 +121,15 @@ private:
     juce::ToggleButton hearYourself { "Hear yourself" };
     juce::ComboBox inputDevice, micBox, outputDevice;
     juce::Slider position { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox },
-                 guide { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
-    juce::Label timeLabel, lengthLabel, guideLabel;
+                 guide { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox },
+                 music { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Label timeLabel, lengthLabel, guideLabel, musicLabel;
     std::unique_ptr<LyricsView> lyricsView;
     TakesPanel takesPanel;
     double recordStartedAt = 0.0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<stage::Sheet> sheet;
+    std::unique_ptr<EffectsSheet> effectsSheet;
     juce::File lastExport;
     juce::Rectangle<int> lightArea;
     float inputPeak = 0.0f;
