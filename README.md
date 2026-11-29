@@ -20,7 +20,7 @@ cmake --build build
 open build/Tracksmith_artefacts/Debug/Tracksmith.app
 ```
 
-Release (universal Apple Silicon + Intel): `cmake -B build-rel -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-rel`.
+Release (universal Apple Silicon + Intel): `cmake -B build-rel -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-rel`, then `tools/install-app.sh` to copy it into /Applications (for Spotlight and Launchpad; songs double-clicked in Finder open that copy). Run the script again after each Release build.
 
 To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folder ./build/TracksmithTests_artefacts/Debug/TracksmithTests Fixtures`.
 
