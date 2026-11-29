@@ -4,12 +4,13 @@
 #if TS_HAVE_WHISPER
  #define TS_WHISPER 1
  #include <whisper.h>
-#elif TS_HAVE_WHISPER && defined (__linux__)
- #define TS_WHISPER 1
- #include <whisper.h>
- #include <ggml-backend.h>
 #else
  #define TS_WHISPER 0
+#endif
+
+#if TS_WHISPER && defined (__linux__)
+ #include <ggml-backend.h>   // Linux loads whisper.cpp's backends at run time
+ #include <mutex>
 #endif
 
 namespace ts

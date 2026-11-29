@@ -263,6 +263,7 @@ endif()
 #      loaded at run time: the best CPU variant for the machine (AVX2 and up), plus Vulkan or CUDA
 #      when the machine has them, so one build runs everywhere and never needs a GPU to start. ----
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/linux-x64)
     if(EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.so.1 AND EXISTS ${TS_KARAOKE_MODEL})
         add_library(ts_onnxruntime SHARED IMPORTED)
         set_target_properties(ts_onnxruntime PROPERTIES

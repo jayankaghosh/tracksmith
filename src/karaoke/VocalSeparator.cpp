@@ -3,11 +3,6 @@
 
 #define TS_KARAOKE_ML TS_HAVE_ONNXRUNTIME
 
-#if JUCE_LINUX   // ONNX Runtime's Linux x64 build, with CUDA when the machine has it
- #undef TS_KARAOKE_ML
- #define TS_KARAOKE_ML TS_HAVE_ONNXRUNTIME
-#endif
-
 #if TS_KARAOKE_ML
  #include <onnxruntime_cxx_api.h>
 #endif
