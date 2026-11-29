@@ -2,6 +2,25 @@
 
 namespace ts
 {
+bool DirectMonitor::isBuiltInSpeaker (const juce::String& outputDeviceName)
+{
+    if (! outputDeviceName.containsIgnoreCase ("speaker"))
+        return false;
+
+    auto device = outputDeviceName.fromFirstOccurrenceOf ("(", false, false).upToLastOccurrenceOf (")", false, false);
+
+    if (device.isEmpty())
+        return true;   // "MacBook Pro Speakers", "Laptop Speakers"
+
+    // A PC's own sound chip: Realtek, Conexant, Cirrus, Intel Smart Sound, plain HD Audio and the like.
+    for (auto chip : { "realtek", "conexant", "cirrus", "idt ", "sigmatel", "synaptics", "intel", "smart sound", "sst",
+                       "high definition audio", "amd audio", "via hd" })
+        if (device.containsIgnoreCase (chip))
+            return true;
+
+    return false;
+}
+
 void DirectMonitor::setHeardInputs (const juce::BigInteger& inputs)
 {
     juce::uint64 bits = 0;

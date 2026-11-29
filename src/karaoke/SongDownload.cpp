@@ -120,13 +120,33 @@ juce::Array<juce::File> recentSongs (const juce::File& folder, juce::Time now, j
 
 juce::File toolsDir()
 {
+   #if JUCE_WINDOWS
+    // Local, not roaming: the models are gigabytes and belong to this PC.
+    return juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Tracksmith").getChildFile ("Tools");
+   #else
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                .getChildFile ("Application Support").getChildFile ("Tracksmith").getChildFile ("Tools");
+   #endif
+}
+
+juce::File installedDownloader()
+{
+   #if JUCE_WINDOWS
+    return toolsDir().getChildFile ("yt-dlp.exe");
+   #else
+    return toolsDir().getChildFile ("yt-dlp");
+   #endif
 }
 
 juce::Array<juce::File> downloaderPlaces()
 {
-    return { juce::File ("/opt/homebrew/bin/yt-dlp"), juce::File ("/usr/local/bin/yt-dlp"), toolsDir().getChildFile ("yt-dlp") };
+   #if JUCE_WINDOWS
+    auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    return { juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Microsoft/WinGet/Links/yt-dlp.exe"),
+             home.getChildFile ("scoop/shims/yt-dlp.exe"), installedDownloader() };
+   #else
+    return { juce::File ("/opt/homebrew/bin/yt-dlp"), juce::File ("/usr/local/bin/yt-dlp"), installedDownloader() };
+   #endif
 }
 
 std::optional<juce::File> findDownloader()

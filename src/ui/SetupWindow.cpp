@@ -21,12 +21,9 @@ namespace
         void fail (const juce::String& e) { const juce::ScopedLock sl (lock); error = e; }
     };
 
-    juce::String sha256Of (const juce::File& f, const char* algorithm = "256")
+    juce::String sha256Of (const juce::File& f)
     {
-        juce::ChildProcess shasum;
-        if (! shasum.start (juce::StringArray { "/usr/bin/shasum", "-a", algorithm, f.getFullPathName() }))
-            return {};
-        return shasum.readAllProcessOutput().upToFirstOccurrenceOf (" ", false, false).trim().toLowerCase();
+        return f.existsAsFile() ? juce::SHA256 (f).toHexString() : juce::String();
     }
 
     /** Downloads `url` to `target`, reporting progress; false (with the reason) if it fails. */
@@ -82,6 +79,12 @@ namespace
     {
         return toolsDir().getSiblingFile ("Models").getChildFile ("htdemucs_ft_vocals_fp16weights.onnx");
     }
+
+   #if JUCE_MAC
+    const juce::String thisComputer ("this Mac");
+   #else
+    const juce::String thisComputer ("this computer");
+   #endif
 }
 
 //==============================================================================
@@ -207,6 +210,7 @@ struct SetupPanel::Item : juce::Component
 SetupPanel::SetupPanel()
 {
     // 1. The microphone: macOS asks once; after a "no" it can only be changed in System Settings.
+    //    Windows never asks: its privacy settings either allow it or not.
     auto* mic = items.add (new Item ("Microphone access", "So Tracksmith can hear your microphone or audio interface.", "Allow", "mic"));
     mic->ready = [] { return hasMicrophonePermission(); };
     mic->install = [] (std::shared_ptr<Progress> p)
@@ -215,15 +219,15 @@ SetupPanel::SetupPanel()
         {
             if (! granted)
             {
-                juce::URL ("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone").launchInDefaultBrowser();
-                p->fail ("Turn Tracksmith on in System Settings > Privacy & Security > Microphone.");
+                openMicrophoneSettings();
+                p->fail (microphoneAccessAdvice());
             }
             p->done = true;
         });
     };
 
     // 2. The vocal remover for karaoke (inside the app; fetched only if this copy lacks it).
-    auto* model = items.add (new Item ("Vocal remover (for karaoke)", "Takes the singing out of a song, on this Mac. About 170 MB.", "Install", "wave"));
+    auto* model = items.add (new Item ("Vocal remover (for karaoke)", "Takes the singing out of a song, on " + thisComputer + ". About 170 MB.", "Install", "wave"));
     model->ready = [] { return VocalSeparator::isAvailable(); };
     model->blocked = [] { return TS_HAVE_ONNXRUNTIME ? juce::String() : juce::String ("This build doesn't include the vocal remover."); };
     model->install = [] (std::shared_ptr<Progress> p)
@@ -250,13 +254,14 @@ SetupPanel::SetupPanel()
         });
     };
 
-    // 3. yt-dlp, for YouTube links: through Homebrew when it's there, else yt-dlp's own Mac build.
+    // 3. yt-dlp, for YouTube links: through Homebrew when it's there (Mac), else yt-dlp's own build.
     auto* ytdlp = items.add (new Item ("YouTube links (yt-dlp)", "Lets you sing songs from a link (YouTube) in Karaoke mode. For personal use only.", "Install", "link"));
     ytdlp->ready = [] { return findDownloader().has_value(); };
     ytdlp->install = [] (std::shared_ptr<Progress> p)
     {
         runInBackground (p, [] (Progress& pr)
         {
+           #if JUCE_MAC
             for (auto brew : { "/opt/homebrew/bin/brew", "/usr/local/bin/brew" })
                 if (juce::File (brew).existsAsFile())
                 {
@@ -274,19 +279,27 @@ SetupPanel::SetupPanel()
                         return;
                     }
                 }
+           #endif
 
-            // No Homebrew: yt-dlp's own build for macOS, checked against the checksums it publishes.
+            // yt-dlp's own build for this OS, checked against the checksums it publishes.
+           #if JUCE_WINDOWS
+            const juce::String asset ("yt-dlp.exe");
+           #elif JUCE_MAC
+            const juce::String asset ("yt-dlp_macos");
+           #else
+            const juce::String asset ("yt-dlp_linux");
+           #endif
             pr.say ("Downloading yt-dlp from GitHub...");
             auto base = juce::String ("https://github.com/yt-dlp/yt-dlp/releases/latest/download/");
-            auto target = toolsDir().getChildFile ("yt-dlp");
+            auto target = installedDownloader();
             auto sums = toolsDir().getChildFile ("SHA2-256SUMS");
 
-            if (! download (base + "SHA2-256SUMS", sums, pr) || ! download (base + "yt-dlp_macos", target, pr))
+            if (! download (base + "SHA2-256SUMS", sums, pr) || ! download (base + asset, target, pr))
                 return;
 
             juce::String expected;
             for (auto line : juce::StringArray::fromLines (sums.loadFileAsString()))
-                if (line.trim().endsWith (" yt-dlp_macos"))
+                if (line.trim().endsWith (" " + asset))
                     expected = line.upToFirstOccurrenceOf (" ", false, false).trim().toLowerCase();
 
             sums.deleteFile();
@@ -320,8 +333,8 @@ SetupPanel::SetupPanel()
 
             pr.say ("Checking it...");
 
-            // The checksum whisper.cpp publishes for this model.
-            if (sha256Of (temp, "1") != "4af2b29d7ec73d781377bfd1758ca957a807e941")
+            // The file whose SHA-1 whisper.cpp publishes (4af2b29d7ec73d781377bfd1758ca957a807e941).
+            if (sha256Of (temp) != "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69")
             {
                 temp.deleteFile();
                 pr.fail ("The download didn't match the published file, so it was thrown away. Try again.");
@@ -384,7 +397,7 @@ void SetupPanel::paint (juce::Graphics& g)
     g.drawText (ready == items.size() ? "Tracksmith is ready" : "Get Tracksmith ready", top.removeFromTop (34), juce::Justification::bottomLeft);
     g.setColour (colours::dim);
     g.setFont (fonts::ui (13.5f));
-    g.drawText (juce::String (ready) + " of " + juce::String (items.size()) + " ready on this Mac. Install what's missing; it's all in the menu later.",
+    g.drawText (juce::String (ready) + " of " + juce::String (items.size()) + " ready on " + thisComputer + ". Install what's missing; it's all in the menu later.",
                 top.removeFromTop (24), juce::Justification::centredLeft, true);
 
     auto bar = top.removeFromTop (16).withTrimmedTop (8).toFloat().withWidth (juce::jmin (360.0f, (float) top.getWidth()));

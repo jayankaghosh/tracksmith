@@ -31,10 +31,15 @@ juce::String downloadedFile (const juce::String& line);
 /** Songs (audio files) in `folder` changed within `maxAge` of `now`, newest first. */
 juce::Array<juce::File> recentSongs (const juce::File& folder, juce::Time now, juce::RelativeTime maxAge);
 
-/** Where Tracksmith's setup puts the tools it installs: ~/Library/Application Support/Tracksmith/Tools */
+/** Where Tracksmith's setup puts the tools it installs: ~/Library/Application Support/Tracksmith/Tools
+    on the Mac, %LOCALAPPDATA%\Tracksmith\Tools on Windows. */
 juce::File toolsDir();
 
-/** Where yt-dlp may be: Homebrew (Apple Silicon and Intel) and Tracksmith's own tools folder. */
+/** yt-dlp as Setup installs it, in toolsDir. */
+juce::File installedDownloader();
+
+/** Where yt-dlp may be: Homebrew (Apple Silicon and Intel) on the Mac, winget and Scoop on Windows,
+    and Tracksmith's own tools folder. */
 juce::Array<juce::File> downloaderPlaces();
 
 /** yt-dlp if it is installed. */

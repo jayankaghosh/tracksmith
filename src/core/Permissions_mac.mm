@@ -17,4 +17,14 @@ void requestMicrophonePermission (std::function<void (bool)> callback)
         juce::MessageManager::callAsync ([callback, granted] { if (callback) callback (granted); });
     }];
 }
+
+juce::String microphoneAccessAdvice()
+{
+    return "Turn Tracksmith on in System Settings > Privacy & Security > Microphone.";
+}
+
+void openMicrophoneSettings()
+{
+    juce::URL ("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone").launchInDefaultBrowser();
+}
 }

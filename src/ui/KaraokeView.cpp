@@ -10,9 +10,7 @@
 #include "karaoke/SongDownload.h"
 #include "karaoke/Transcriber.h"
 
-#if JUCE_MAC
- #include <pthread/qos.h>
-#endif
+#include "core/ThreadPriority.h"
 
 namespace ts
 {
@@ -84,9 +82,7 @@ void KaraokeView::runJob (std::shared_ptr<Job> job, std::function<void (Job&)> w
 
     std::thread ([job, work = std::move (work)]
     {
-       #if JUCE_MAC
-        pthread_set_qos_class_self_np (QOS_CLASS_UTILITY, 0);   // below the audio engine, always
-       #endif
+        runBelowAudio();   // below the audio engine, always
 
         try { work (*job); }
         catch (const std::exception& e) { job->error = e.what(); }
@@ -1877,6 +1873,8 @@ KaraokeWindow::KaraokeWindow (AppContext& a)
 
    #if JUCE_MAC
     juce::MenuBarModel::setMacMainMenu (this);
+   #else
+    setMenuBar (this);
    #endif
 }
 
@@ -1885,6 +1883,8 @@ KaraokeWindow::~KaraokeWindow()
    #if JUCE_MAC
     if (juce::MenuBarModel::getMacMainMenu() == this)
         juce::MenuBarModel::setMacMainMenu (nullptr);
+   #else
+    setMenuBar (nullptr);
    #endif
 }
 

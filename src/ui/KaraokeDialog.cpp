@@ -1,8 +1,6 @@
 #include "KaraokeDialog.h"
 
-#if JUCE_MAC
- #include <pthread/qos.h>
-#endif
+#include "core/ThreadPriority.h"
 
 namespace ts
 {
@@ -18,9 +16,7 @@ KaraokeDialog::KaraokeDialog (juce::File s, juce::File backing, juce::File vocal
     // The worker owns its state, so the window can close without waiting for it.
     std::thread ([st = state, file = song, backing, vocals]
     {
-       #if JUCE_MAC
-        pthread_set_qos_class_self_np (QOS_CLASS_UTILITY, 0);   // below the audio engine, always
-       #endif
+        runBelowAudio();   // below the audio engine, always
 
         try
         {
