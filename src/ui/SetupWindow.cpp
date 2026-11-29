@@ -4,6 +4,7 @@
 #include "karaoke/SongDownload.h"
 #include "karaoke/VocalSeparator.h"
 #include "karaoke/Transcriber.h"
+#include "core/LinuxAudio.h"
 
 namespace ts
 {
@@ -209,6 +210,12 @@ struct SetupPanel::Item : juce::Component
 //==============================================================================
 SetupPanel::SetupPanel()
 {
+   #if JUCE_LINUX
+    // 1. Linux has no microphone prompt; what matters is that the audio thread may run in real time.
+    auto* realtime = items.add (new Item ("Real-time audio", "Lets recording run at the lowest latency without crackles.", "Check", "mic"));
+    realtime->ready = [] { return realtimeAudioProblem().isEmpty(); };
+    realtime->blocked = [] { return realtimeAudioProblem(); };
+   #else
     // 1. The microphone: macOS asks once; after a "no" it can only be changed in System Settings.
     //    Windows never asks: its privacy settings either allow it or not.
     auto* mic = items.add (new Item ("Microphone access", "So Tracksmith can hear your microphone or audio interface.", "Allow", "mic"));
@@ -225,6 +232,7 @@ SetupPanel::SetupPanel()
             p->done = true;
         });
     };
+   #endif
 
     // 2. The vocal remover for karaoke (inside the app; fetched only if this copy lacks it).
     auto* model = items.add (new Item ("Vocal remover (for karaoke)", "Takes the singing out of a song, on " + thisComputer + ". About 170 MB.", "Install", "wave"));
@@ -256,7 +264,12 @@ SetupPanel::SetupPanel()
 
     // 3. yt-dlp, for YouTube links: through Homebrew when it's there (Mac), else yt-dlp's own build.
     auto* ytdlp = items.add (new Item ("YouTube links (yt-dlp)", "Lets you sing songs from a link (YouTube) in Karaoke mode. For personal use only.", "Install", "link"));
+   #if JUCE_LINUX
+    ytdlp->ready = [] { return findDownloader().has_value() && findFfmpeg().has_value(); };
+    ytdlp->blocked = [] { return findFfmpeg() ? juce::String() : juce::String ("Needs ffmpeg first. Run: sudo apt install ffmpeg"); };
+   #else
     ytdlp->ready = [] { return findDownloader().has_value(); };
+   #endif
     ytdlp->install = [] (std::shared_ptr<Progress> p)
     {
         runInBackground (p, [] (Progress& pr)
@@ -361,7 +374,12 @@ SetupPanel::~SetupPanel() { setLookAndFeel (nullptr); }
 
 bool SetupPanel::everythingReady()
 {
+   #if JUCE_LINUX
+    return realtimeAudioProblem().isEmpty() && (VocalSeparator::isAvailable() || ! TS_HAVE_ONNXRUNTIME)
+             && findDownloader().has_value() && findFfmpeg().has_value();
+   #else
     return hasMicrophonePermission() && VocalSeparator::isAvailable() && findDownloader().has_value();
+   #endif
 }
 
 void SetupPanel::timerCallback() { refresh(); }

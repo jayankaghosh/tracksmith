@@ -1,0 +1,67 @@
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Submodules
+        run: |
+          git submodule update --init libs/tracktion_engine
+          git -C libs/tracktion_engine config submodule.modules/juce.url https://github.com/juce-framework/JUCE.git
+          git submodule update --init --recursive
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config patchelf \
+            libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev \
+            libvulkan-dev glslc spirv-headers xvfb ccache
+
+      - name: Karaoke files (cached)
+        uses: actions/cache@v4
+        with:
+          path: third_party
+          key: karaoke-linux-${{ hashFiles('tools/fetch-karaoke-linux.sh') }}
+
+      - name: Fetch karaoke files
+        run: tools/fetch-karaoke-linux.sh
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+
+      # Each step's errors also become annotations, readable on the run page without signing in.
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee configure.log; status=${PIPESTATUS[0]}
+          [ $status -eq 0 ] || grep -A12 "CMake Error" configure.log | head -60 | sed 's/^/::error::/'
+          exit $status
+
+      - name: Build
+        run: |
+          ccache --max-size=2G
+          cmake --build build 2>&1 | tee build.log; status=${PIPESTATUS[0]}
+          [ $status -eq 0 ] || grep -E "error|undefined reference|FAILED" build.log | head -40 | sed 's/^/::error::/'
+          exit $status
+
+      - name: Test
+        # JUCE's windowing needs a display, even for the tests.
+        run: |
+          xvfb-run -a ./build/TracksmithTests_artefacts/Debug/TracksmithTests 2>&1 | tee test.log; status=${PIPESTATUS[0]}
+          # One annotation for all of them (GitHub shows at most 10 per step): each failure with the test it was in.
+          [ $status -eq 0 ] || echo "::error::$(grep -E "^Starting tests in|^!!!|TESTS FAILED|Segmentation|Abort" test.log | grep -B1 -E "^!!!|TESTS FAILED|Segmentation|Abort" | grep -v '^--$' | head -80 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit $status

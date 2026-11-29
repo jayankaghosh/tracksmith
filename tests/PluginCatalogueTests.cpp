@@ -61,8 +61,10 @@ struct PluginCatalogueTests : juce::UnitTest
             expect (names (cat.allFound()).contains ("Fake Synth"), "instruments are found");
             expect (names (cat.allFound()).contains ("Fake Speech"), "generators are found, but not offered as effects");
             expect (cat.skippedFiles().contains (plugins.getChildFile ("Broken.fakeplugin").getFullPathName()));
+           #if ! JUCE_LINUX   // Linux has no Mach-O check: its plugins are built for the machine they're on
             expect (cat.intelOnlyFiles().contains (plugins.getChildFile ("Old.fakeplugin").getFullPathName()));
             expectEquals (test::FakePluginFormat::scansOf[plugins.getChildFile ("Old.fakeplugin").getFullPathName()], 0, "never loaded");
+           #endif
         }
 
         beginTest ("skipped plugins are not tried again unless asked");
@@ -177,6 +179,7 @@ struct PluginCatalogueTests : juce::UnitTest
             expect (! cat.isBlockedFromLoading (id), "trying skipped plugins again also lets it load");
         }
 
+       #if ! JUCE_LINUX
         beginTest ("a stopped scan keeps what it knew about Intel-only plugins");
         {
             PluginCatalogue cat (engine, settings);
@@ -187,6 +190,7 @@ struct PluginCatalogueTests : juce::UnitTest
             cat.scan (false, [] { return true; });
             expect (cat.intelOnlyFiles() == intel);
         }
+       #endif
 
         beginTest ("removing a folder removes its plugins from the list");
         {

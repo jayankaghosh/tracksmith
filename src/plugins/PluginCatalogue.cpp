@@ -216,6 +216,7 @@ PluginCatalogue::ScanResult PluginCatalogue::scan (bool retrySkipped, std::funct
         if (skipped.contains (id))
             continue;
 
+       #if ! JUCE_LINUX   // Linux plugins are ELF, built for the machine they're installed on
         // An Intel-only binary on Apple Silicon is never loaded.
         if (juce::File::isAbsolutePath (id) && ! runsOnThisMac (juce::File (id)))
         {
@@ -227,6 +228,7 @@ PluginCatalogue::ScanResult PluginCatalogue::scan (bool retrySkipped, std::funct
 
             continue;
         }
+       #endif
 
         if (known.isListingUpToDate (id, *format))
             continue;

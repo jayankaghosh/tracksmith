@@ -75,6 +75,17 @@ bool isVideoLink (const juce::String& raw)
 
 juce::StringArray downloadArguments (const juce::String& link, const juce::File& folder)
 {
+   #if JUCE_LINUX
+    // Linux has no system AAC decoder, so yt-dlp has ffmpeg turn the audio into FLAC, which JUCE reads.
+    return { "-f", "bestaudio",
+             "-x", "--audio-format", "flac",
+             "--no-playlist",
+             "--newline", "--progress",
+             "-o", folder.getFullPathName() + "/%(title)s.%(ext)s",
+             "--print", "after_move:TRACKSMITH_FILE:%(filepath)s",
+             "--",
+             withScheme (link) };
+   #else
     return { "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
              "--no-playlist",
              "--newline", "--progress",
@@ -82,6 +93,7 @@ juce::StringArray downloadArguments (const juce::String& link, const juce::File&
              "--print", "after_move:TRACKSMITH_FILE:%(filepath)s",
              "--",
              withScheme (link) };
+   #endif
 }
 
 std::optional<float> downloadProgress (const juce::String& line)
@@ -123,6 +135,11 @@ juce::File toolsDir()
    #if JUCE_WINDOWS
     // Local, not roaming: the models are gigabytes and belong to this PC.
     return juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Tracksmith").getChildFile ("Tools");
+   #elif JUCE_LINUX
+    auto data = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    auto base = juce::File::isAbsolutePath (data) ? juce::File (data)
+                                                  : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".local/share");
+    return base.getChildFile ("Tracksmith").getChildFile ("Tools");
    #else
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                .getChildFile ("Application Support").getChildFile ("Tracksmith").getChildFile ("Tools");
@@ -144,6 +161,10 @@ juce::Array<juce::File> downloaderPlaces()
     auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
     return { juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Microsoft/WinGet/Links/yt-dlp.exe"),
              home.getChildFile ("scoop/shims/yt-dlp.exe"), installedDownloader() };
+   #elif JUCE_LINUX
+    // Tracksmith's own copy first: distribution packages of yt-dlp are often too old for YouTube.
+    return { installedDownloader(), juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".local/bin/yt-dlp"),
+             juce::File ("/usr/local/bin/yt-dlp"), juce::File ("/usr/bin/yt-dlp") };
    #else
     return { juce::File ("/opt/homebrew/bin/yt-dlp"), juce::File ("/usr/local/bin/yt-dlp"), installedDownloader() };
    #endif
@@ -226,4 +247,15 @@ DownloadResult downloadSong (const juce::String& link, const juce::File& folder,
 
     return { juce::File (file), {} };
 }
+
+#if JUCE_LINUX
+std::optional<juce::File> findFfmpeg()
+{
+    for (auto* place : { "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg" })
+        if (juce::File f (place); f.existsAsFile())
+            return f;
+
+    return std::nullopt;
+}
+#endif
 }

@@ -42,6 +42,43 @@ GitHub Actions (`.github/workflows/build.yml`) builds and runs the tests on Wind
 
 To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folder ./build/TracksmithTests_artefacts/Debug/TracksmithTests Fixtures`.
 
+## Build (Linux)
+
+Ubuntu 22.04 or later, x86_64, with GCC 11+ or Clang 14+, CMake 3.25+ and Ninja. The packages JUCE and Tracksmith need:
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config patchelf \
+    libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
+    libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+    libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev \
+    libvulkan-dev glslc spirv-headers ffmpeg
+```
+
+WebKit2GTK isn't needed: the app has no web view (`JUCE_WEB_BROWSER=0`). On Ubuntu 22.04 the CMake in apt is too old; use Kitware's apt repository or `pip install cmake`.
+
+```bash
+git -C libs/tracktion_engine config submodule.modules/juce.url https://github.com/juce-framework/JUCE.git
+git submodule update --init --recursive
+tools/fetch-karaoke-linux.sh          # optional: vocal removal (ONNX Runtime 1.31.1 with CUDA, and the model)
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/TracksmithTests_artefacts/Debug/TracksmithTests
+./build/Tracksmith_artefacts/Debug/Tracksmith
+tools/make-appimage-linux.sh          # Release build packed as Tracksmith-x86_64.AppImage
+```
+
+How Linux gets the best of each part:
+
+- **Audio:** JACK first (PipeWire's JACK on current Ubuntu, or jackd), chosen once when its server runs, asking PipeWire for a 128-sample period; ALSA is the fallback. Real-time scheduling needs the user in the `audio` group with real-time rights: Setup checks and names the fix (`sudo usermod -aG audio $USER`, then log out and in). Direct monitoring never goes to the onboard sound chip (a laptop's speakers), only to an interface.
+- **Plugins:** VST3 and LV2.
+- **Vocal remover:** ONNX Runtime's CUDA build. With an NVIDIA card, its driver, CUDA 13 and cuDNN 9 it runs on the GPU; otherwise on the CPU, on half the cores.
+- **Lyrics by listening:** whisper.cpp's backends are loaded at run time: the best CPU variant for the machine (AVX2 and up), plus Vulkan when the machine has a Vulkan driver. The Vulkan backend is built when `libvulkan-dev` and `glslc` are installed with `spirv-headers` (`-DTS_WHISPER_VULKAN=OFF` turns it off); the CUDA backend with `-DTS_WHISPER_CUDA=ON` and the CUDA toolkit. ggml's own threads are used, not OpenMP's, which spin beside the audio thread.
+- **Background work** (vocal removal, lyrics, downloads) runs with batch scheduling and a lower priority than the audio engine.
+- **Song links:** yt-dlp's Linux build, checked against its published SHA-256 (Setup puts it in `~/.local/share/Tracksmith/Tools`), and ffmpeg (`sudo apt install ffmpeg`) to turn the audio into FLAC.
+- **Menus:** each window has its own menu bar.
+
+`.github/workflows/linux.yml` builds and runs the tests on Ubuntu for every push.
+
 ## Status
 
 Milestones 1 to 6 and karaoke mode are in place.

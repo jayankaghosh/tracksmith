@@ -8,6 +8,11 @@
  #define TS_WHISPER 0
 #endif
 
+#if TS_WHISPER && defined (__linux__)
+ #include <ggml-backend.h>   // Linux loads whisper.cpp's backends at run time
+ #include <mutex>
+#endif
+
 namespace ts
 {
 bool Transcriber::isBuiltIn()
@@ -42,6 +47,20 @@ std::optional<std::vector<LyricLine>> Transcriber::transcribe (const juce::Audio
     std::vector<float> samples ((size_t) (vocal.getNumSamples() * whisperRate / rate));
     juce::LagrangeInterpolator interp;
     interp.process (rate / whisperRate, vocal.getReadPointer (0), samples.data(), (int) samples.size());
+
+   #if defined (__linux__)
+    // The backends are libraries loaded at run time: the best CPU variant for this machine, and Vulkan
+    // or CUDA when it has them. An AppImage has them beside the app; a development build in its build folder.
+    static std::once_flag backendsLoaded;
+    std::call_once (backendsLoaded, []
+    {
+        ggml_backend_load_all();
+       #ifdef TS_GGML_BACKEND_DIR
+        if (ggml_backend_dev_count() == 0)
+            ggml_backend_load_all_from_path (TS_GGML_BACKEND_DIR);
+       #endif
+    });
+   #endif
 
     auto contextParams = whisper_context_default_params();
     contextParams.use_gpu = true;

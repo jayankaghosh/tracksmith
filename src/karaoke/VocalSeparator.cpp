@@ -77,8 +77,14 @@ bool VocalSeparator::separate (const juce::AudioBuffer<float>& mix, juce::AudioB
 juce::File VocalSeparator::modelFile()
 {
     auto name = juce::File (TS_KARAOKE_MODEL_PATH).getFileName();
+   #if JUCE_LINUX
+    // An AppImage keeps it in usr/share/tracksmith/Models, beside usr/bin where the app is.
+    auto inApp = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory()
+                     .getSiblingFile ("share").getChildFile ("tracksmith/Models").getChildFile (name);
+   #else
     auto inApp = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
                      .getChildFile ("Contents/Resources/Models").getChildFile (name);
+   #endif
 
     if (inApp.existsAsFile())
         return inApp;
@@ -126,6 +132,19 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
         options.SetInterOpNumThreads (1);
         options.AddConfigEntry ("session.intra_op.allow_spinning", "0");
         options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
+       #if JUCE_LINUX
+        // An NVIDIA card does this many times faster. Without one, or without CUDA and cuDNN installed,
+        // the CUDA provider can't load and the CPU does it.
+        try
+        {
+            auto gpu = options.Clone();
+            gpu.AppendExecutionProvider_CUDA (OrtCUDAProviderOptions {});
+            runner->session = std::make_unique<Ort::Session> (env, file.getFullPathName().toRawUTF8(), gpu);
+        }
+        catch (...) {}
+
+        if (runner->session == nullptr)
+       #endif
         runner->session = std::make_unique<Ort::Session> (env, file.getFullPathName().toRawUTF8(), options);
         runner->input.resize ((size_t) 2 * segmentLength);
         runner->output.resize ((size_t) 4 * 2 * segmentLength);

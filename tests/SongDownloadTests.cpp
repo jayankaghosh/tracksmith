@@ -37,7 +37,9 @@ struct SongDownloadTests : juce::UnitTest
         {
             auto args = downloadArguments ("https://youtu.be/abc", juce::File ("/tmp/songs"));
             expect (args.contains ("--no-playlist"));
+           #if ! JUCE_LINUX   // Linux converts to FLAC instead (LinuxTests)
             expect (args.contains ("bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio"), "a format macOS can read without converting");
+           #endif
             expect (args[args.size() - 1] == "https://youtu.be/abc", "the link goes last, as its own argument");
             expect (args.joinIntoString (" ").contains ("/tmp/songs/"));
         }
@@ -85,7 +87,9 @@ struct SongDownloadTests : juce::UnitTest
             expect (places.contains (juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Microsoft/WinGet/Links/yt-dlp.exe")));
            #else
             expect (installedDownloader() == toolsDir().getChildFile ("yt-dlp"));
+           #if ! JUCE_LINUX
             expect (places.contains (juce::File ("/opt/homebrew/bin/yt-dlp")));
+           #endif
             expect (places.contains (juce::File ("/usr/local/bin/yt-dlp")));
            #endif
             expect (places.contains (installedDownloader()));

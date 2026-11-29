@@ -4,6 +4,14 @@ namespace ts
 {
 bool DirectMonitor::isBuiltInSpeaker (const juce::String& outputDeviceName)
 {
+   #if JUCE_LINUX
+    // ALSA and PipeWire name the computer's own sound chip, not its speakers: a laptop's speakers
+    // (and a desktop's front jack) sit on the onboard HD Audio codec, an interface has its own name.
+    for (auto* onboard : { "HDA Intel", "HD-Audio Generic", "sof-hda-dsp", "sof-soundwire", "Built-in Audio" })
+        if (outputDeviceName.containsIgnoreCase (onboard))
+            return true;
+   #endif
+
     if (! outputDeviceName.containsIgnoreCase ("speaker"))
         return false;
 
