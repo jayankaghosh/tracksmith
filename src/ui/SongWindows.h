@@ -19,6 +19,9 @@ public:
     void newSong();
     void close (MainComponent&);
 
+    /** Brings a song window forward, opening the songs from last time if none is showing. */
+    void toFront();
+
     /** At quit: saves and closes every song. */
     void closeAll();
 

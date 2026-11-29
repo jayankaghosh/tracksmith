@@ -81,7 +81,6 @@ public:
         if (windows == nullptr)
         {
             startWindow = nullptr;
-            karaoke = nullptr;
             windows = std::make_unique<SongWindows> (*context);
             context->switchToKaraoke = [this] { switchTo (StartScreen::Mode::karaoke); };
         }
@@ -120,31 +119,53 @@ private:
                                                      [this] { showSetup(); });
     }
 
-    /** Closes whatever mode is showing (saving its songs) and opens the other. Called from a button
-        inside the window that is about to go, so the swap happens just after. */
+    /** Opens Studio or Karaoke in its own window, or brings it forward; the other stays open. Called
+        from buttons inside windows, so it happens just after the click. */
     void switchTo (StartScreen::Mode mode)
     {
         juce::MessageManager::callAsync ([this, mode]
         {
             startWindow = nullptr;
-            karaoke = nullptr;
-
-            if (windows != nullptr)
-                windows->closeAll();
-
-            windows = nullptr;
 
             if (mode == StartScreen::Mode::studio)
             {
-                windows = std::make_unique<SongWindows> (*context);
-                context->switchToKaraoke = [this] { switchTo (StartScreen::Mode::karaoke); };
-                windows->openStartupSongs();
+                if (windows == nullptr)
+                {
+                    windows = std::make_unique<SongWindows> (*context);
+                    context->switchToKaraoke = [this] { switchTo (StartScreen::Mode::karaoke); };
+                    windows->openStartupSongs();
+                }
+                else
+                {
+                    windows->toFront();
+                }
+
+                return;
             }
-            else
+
+            if (karaoke != nullptr)
             {
-                karaoke = std::make_unique<KaraokeWindow> (*context);
-                karaoke->onSwitchToStudio = [this] { switchTo (StartScreen::Mode::studio); };
+                karaoke->toFront (true);
+                return;
             }
+
+            context->karaokeOpen = [this] { return karaoke != nullptr; };
+            karaoke = std::make_unique<KaraokeWindow> (*context);
+            karaoke->onSwitchToStudio = [this] { switchTo (StartScreen::Mode::studio); };
+            karaoke->onClose = [this]
+            {
+                // With song windows open, only Karaoke closes; on its own, closing it quits.
+                if (windows == nullptr || windows->size() == 0)
+                {
+                    systemRequestedQuit();
+                    return;
+                }
+
+                if (karaoke->view().isRecording())
+                    return;   // the take finishes first
+
+                juce::MessageManager::callAsync ([this] { karaoke = nullptr; });   // saves its song
+            };
         });
     }
 

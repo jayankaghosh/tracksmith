@@ -11,6 +11,7 @@
 #include "ui/LyricsFinder.h"
 #include "ui/SetupWindow.h"
 #include "ui/Sheet.h"
+#include "karaoke/Takes.h"
 #include "ui/ExportDialog.h"
 #include "ui/Theme.h"
 #include "DemoSong.h"
@@ -92,6 +93,24 @@ int main (int argc, char** argv)
         ts::StartScreen screen;
         write (screen, juce::File (argv[2]));
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        return 0;
+    }
+
+    // --add-take <karaoke song folder> <audio file> <start seconds> <name>: a take, for pictures with several singers.
+    if (juce::String (argv[1]) == "--add-take" && argc > 5)
+    {
+        {
+            ts::ProjectFolder f;
+            if (ts::ProjectFolder::open (juce::File (argv[2]), f).failed()) return 1;
+            auto s = ts::Session::open (*engine, f);
+            auto take = s != nullptr ? ts::startNewTake (*s) : -1;
+            if (take < 0) return 1;
+            s->importAudio (take, juce::File (argv[3]), tracktion::TimePosition::fromSeconds (juce::String (argv[4]).getDoubleValue()));
+            ts::renameTake (*s, take, argv[5]);
+            s->save();
+        }
+
+        engine = nullptr;
         return 0;
     }
 

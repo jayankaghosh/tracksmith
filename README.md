@@ -72,7 +72,7 @@ Milestones 1 to 6 and karaoke mode are in place.
 - Instruments (synths) are found but not used yet.
 
 **Start screen and Setup**
-- Tracksmith starts by asking Studio (everything below) or Karaoke. Either switches to the other from its menu; a song double-clicked in Finder opens in Studio.
+- Tracksmith starts by asking Studio (everything below) or Karaoke. Either opens the other in its own window, and both stay open until closed; a song double-clicked in Finder opens in Studio.
 - Setup checks what the app needs on this Mac and installs what's missing with one click: microphone access, the vocal remover, yt-dlp (with Homebrew, or yt-dlp's own build checked against its published checksums) and Whisper's multilingual model. Shown on first launch when something is missing; also in the menus and on the start screen.
 
 **Karaoke mode**
@@ -80,7 +80,8 @@ Milestones 1 to 6 and karaoke mode are in place.
 - Every prepared song is kept in Music > Tracksmith > Karaoke and listed in Your library (searchable, newest first), so it opens straight away next time without being processed again.
 - Input and output pickers sit in the dock, next to the mic and Hear yourself.
 - Synced lyrics are found by name (LRCLIB), the version that fits this recording's singing is chosen, and they are lined up with it, first as a whole (downloads often have a different intro), then line by line to where each phrase is sung. Find lyrics shows every version found (closest length first) to pick from, or listens to the singer in a chosen language. Shown large, each line filling in as it is sung, with the next lines below. Songs not found online (Bengali, lesser-known) are written down by listening with Whisper on the Mac's GPU (the model Setup installs), dropping lines nobody sings; pasted lyrics are timed to the singing; Earlier/Later nudges them.
-- Play, Record (one take at a time; Undo brings the last back), the mic with its input light, Hear yourself, the original voice faded in to sing along with, and Export (an MP3 in Music > Tracksmith Exports).
+- Takes: every recording is kept as a take of its own, listed beside the lyrics with how much of the song it covers, so several people can sing the same song. Name a take for its singer, switch takes on or off to hear them (together for a duet), or delete one; coloured lanes under the timeline show where each take sang.
+- Play, Record (always a new take), the mic with its input light, Hear yourself, the original voice faded in to sing along with, and Export (an MP3 in Music > Tracksmith Exports, with the takes that are switched on).
 - After each take, your voice is made to sound like the record: its level against the music, EQ, compression, reverb and echo are set to match the original singer, measured from the separated vocal (one undo step; Sound like the record runs it again).
 
 **Karaoke in Studio**
