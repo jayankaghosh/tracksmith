@@ -1225,6 +1225,232 @@ namespace
         float lastShift = 1000.0f;
     };
 
+    //==============================================================================
+    /** Auto-Tune, done the way the standard tools do it: the sung pitch is measured (YIN) many times a
+        second, the nearest note of the chosen key and scale becomes the target, and the voice is moved
+        towards it at the retune speed (0 snaps instantly, the "hard tune" sound; slower keeps vibrato).
+        The shift keeps the voice's own formants so it doesn't turn chipmunk. Pitch is measured on the
+        same stretch of audio the shifter is working on, so corrections land on the right note. */
+    struct AutoTuneProcessor : Processor
+    {
+        enum { key, scale, retune, amount, mix };
+        static constexpr int hop = 128;            // how often the pitch is measured (about every 3 ms)
+        static constexpr float minHz = 70.0f, maxHz = 1000.0f;
+
+        void prepare (double rate, int maxBlock, int) override
+        {
+            sr = rate;
+            // ~45 ms analysis: short enough to sing through, long enough for a deep voice.
+            stretch.configure (2, (int) (rate * 0.045), (int) (rate * 0.0075));
+            stretch.setFormantFactor (1.0f, true);
+            latency = stretch.inputLatency() + stretch.outputLatency();
+
+            decimation = rate > 64000.0 ? 4 : 2;
+            auto detectRate = rate / decimation;
+            minTau = juce::jmax (2, (int) (detectRate / maxHz));
+            maxTau = (int) (detectRate / minHz);
+            window = maxTau;
+            // Measure the audio the shifter is busy with: centred on its analysis point.
+            detectOffset = juce::jmax (0, stretch.inputLatency() / decimation - (window + maxTau) / 2);
+            ring.assign (ringSize, 0.0f);
+            frame.assign ((size_t) (window + maxTau), 0.0f);
+            diff.assign ((size_t) maxTau + 1, 0.0f);
+
+            for (auto* b : { &in, &out })
+                b->setSize (2, juce::jmax (hop, maxBlock));
+
+            for (auto& l : dry) l.prepare (latency + 8);
+            reset();
+        }
+
+        void reset() override
+        {
+            stretch.reset();
+            std::fill (ring.begin(), ring.end(), 0.0f);
+            for (auto& l : dry) l.reset();
+            written = 0; decimateSum = 0.0f; decimateCount = 0;
+            untilDetect = hop;
+            correction = 0.0f;
+            lastNote = -1;
+            stretch.setTransposeSemitones (0.0f);
+        }
+
+        double latencySeconds() const override { return latency / sr; }
+
+        void process (juce::AudioBuffer<float>& buf, int start, int n, const float* p, const ProcessContext&) override
+        {
+            auto m = p[mix] * 0.01f;
+            auto chans = channelsOf (buf);
+
+            for (int done = 0; done < n;)
+            {
+                auto len = juce::jmin (n - done, untilDetect);
+
+                for (int ch = 0; ch < 2; ++ch)
+                    in.copyFrom (ch, 0, buf, juce::jmin (ch, chans - 1), start + done, len);
+
+                // Mono, low-passed and decimated for pitch measuring.
+                for (int i = 0; i < len; ++i)
+                {
+                    decimateSum += 0.5f * (in.getSample (0, i) + in.getSample (1, i));
+
+                    if (++decimateCount == decimation)
+                    {
+                        ring[(size_t) (written++ & (ringSize - 1))] = decimateSum / (float) decimation;
+                        decimateSum = 0.0f;
+                        decimateCount = 0;
+                    }
+                }
+
+                stretch.process (in.getArrayOfReadPointers(), len, out.getArrayOfWritePointers(), len);
+
+                for (int ch = 0; ch < chans; ++ch)
+                {
+                    auto* d = buf.getWritePointer (ch, start + done);
+                    auto* w = out.getReadPointer (ch);
+                    auto& line = dry[(size_t) ch];
+
+                    for (int i = 0; i < len; ++i)
+                    {
+                        line.push (d[i]);
+                        d[i] = line.read ((float) latency) * (1.0f - m) + w[i] * m;
+                    }
+                }
+
+                done += len;
+
+                if ((untilDetect -= len) == 0)
+                {
+                    untilDetect = hop;
+                    retarget (p);
+                }
+            }
+        }
+
+        /** Measures the pitch and moves the correction towards the nearest allowed note. */
+        void retarget (const float* p)
+        {
+            auto hz = measure();
+            float wanted = 0.0f;
+            auto speedMs = p[retune];
+            auto tau = hz > 0.0f ? speedMs * 0.5f : 30.0f;   // without a note, ease back to no correction
+
+            if (hz > 0.0f)
+            {
+                auto midi = 69.0f + 12.0f * std::log2 (hz / 440.0f);
+                auto note = nearestNote (midi, (int) p[key], (int) p[scale]);
+                wanted = (float) (note - midi) * p[amount] * 0.01f;
+                stretch.setFormantBase ((float) (hz / sr));
+            }
+            else
+            {
+                lastNote = -1;
+            }
+
+            auto hopMs = 1000.0f * (float) hop / (float) sr;
+            auto follow = tau <= 0.5f ? 1.0f : 1.0f - std::exp (-hopMs / tau);
+            correction += (wanted - correction) * follow;
+            stretch.setTransposeSemitones (correction);
+        }
+
+        /** The nearest note of the scale, staying on the current one until another is clearly closer. */
+        int nearestNote (float midi, int keyIndex, int scaleIndex)
+        {
+            static constexpr int major[] = { 0, 2, 4, 5, 7, 9, 11 }, minor[] = { 0, 2, 3, 5, 7, 8, 10 };
+            auto allowed = [&] (int note)
+            {
+                auto degree = ((note - keyIndex) % 12 + 12) % 12;
+
+                if (scaleIndex == 1) return std::find (std::begin (major), std::end (major), degree) != std::end (major);
+                if (scaleIndex == 2) return std::find (std::begin (minor), std::end (minor), degree) != std::end (minor);
+                return true;
+            };
+
+            int best = -1;
+
+            for (int note = (int) std::round (midi) - 3; note <= (int) std::round (midi) + 3; ++note)
+                if (allowed (note) && (best < 0 || std::abs (note - midi) < std::abs (best - midi)))
+                    best = note;
+
+            if (lastNote >= 0 && allowed (lastNote) && std::abs (lastNote - midi) < std::abs (best - midi) + 0.15f)
+                best = lastNote;
+
+            lastNote = best;
+            return best;
+        }
+
+        /** YIN on the decimated input; 0 for silence, noise or anything without a clear pitch. */
+        float measure()
+        {
+            auto length = window + maxTau;
+            auto from = written - detectOffset - length;
+
+            if (from < 0)
+                return 0.0f;
+
+            double energy = 0.0;
+
+            for (int i = 0; i < length; ++i)
+            {
+                frame[(size_t) i] = ring[(size_t) ((from + i) & (ringSize - 1))];
+                energy += frame[(size_t) i] * frame[(size_t) i];
+            }
+
+            if (std::sqrt (energy / length) < 0.003)   // below -50 dB: nothing sung
+                return 0.0f;
+
+            float running = 0.0f;
+            diff[0] = 1.0f;
+
+            for (int tau = 1; tau <= maxTau; ++tau)
+            {
+                float d = 0.0f;
+
+                for (int j = 0; j < window; ++j)
+                {
+                    auto delta = frame[(size_t) j] - frame[(size_t) (j + tau)];
+                    d += delta * delta;
+                }
+
+                running += d;
+                diff[(size_t) tau] = running > 0.0f ? d * (float) tau / running : 1.0f;
+            }
+
+            int found = -1;
+
+            for (int tau = minTau; tau < maxTau; ++tau)
+                if (diff[(size_t) tau] < 0.15f)
+                {
+                    while (tau + 1 < maxTau && diff[(size_t) tau + 1] < diff[(size_t) tau])
+                        ++tau;
+
+                    found = tau;
+                    break;
+                }
+
+            if (found < 0)
+                return 0.0f;
+
+            // Parabolic interpolation between neighbouring lags for sub-sample accuracy.
+            auto a = diff[(size_t) found - 1], b = diff[(size_t) found], c = diff[(size_t) found + 1];
+            auto denom = a - 2.0f * b + c;
+            auto exact = (float) found + (std::abs (denom) > 1.0e-9f ? 0.5f * (a - c) / denom : 0.0f);
+            return (float) (sr / decimation) / exact;
+        }
+
+        static constexpr int ringSize = 8192;
+        signalsmith::stretch::SignalsmithStretch<float> stretch { 7L };
+        juce::AudioBuffer<float> in, out;
+        std::array<DelayLine, 2> dry;
+        std::vector<float> ring, frame, diff;
+        double sr = 48000.0;
+        int latency = 0, decimation = 2, minTau = 2, maxTau = 300, window = 300, detectOffset = 0;
+        juce::int64 written = 0;
+        float decimateSum = 0.0f;
+        int decimateCount = 0, untilDetect = hop, lastNote = -1;
+        float correction = 0.0f;
+    };
+
     template <typename T>
     std::function<std::unique_ptr<Processor>()> factory() { return [] { return std::make_unique<T>(); }; }
 }
@@ -1249,6 +1475,7 @@ std::function<std::unique_ptr<Processor>()> makeMoreProcessor (const juce::Strin
     if (id == "bitcrusher")  return factory<BitcrusherProcessor>();
     if (id == "pitch")       return factory<PitchProcessor>();
     if (id == "denoise")     return factory<NoiseReductionProcessor>();
+    if (id == "autotune")    return factory<AutoTuneProcessor>();
     return {};
 }
 }

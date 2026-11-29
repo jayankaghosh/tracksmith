@@ -394,7 +394,9 @@ public:
     // Mouse editing: click selects, drag moves (also onto other tracks), edges trim,
     // corner handles fade. Snapped to the grid unless Option is held. Escape cancels a drag.
 
-    enum class Hit { none, body, trimStart, trimEnd, fadeIn, fadeOut };
+    // Dragging a recording's name bar moves it; dragging across its waveform selects part of it
+    // (for an effect on just that part).
+    enum class Hit { none, body, part, trimStart, trimEnd, fadeIn, fadeOut };
 
     void mouseMove (const juce::MouseEvent& e) override
     {
@@ -424,6 +426,7 @@ public:
 
         setMouseCursor (hit == Hit::trimStart || hit == Hit::trimEnd ? juce::MouseCursor::LeftRightResizeCursor
                         : hit == Hit::fadeIn || hit == Hit::fadeOut  ? juce::MouseCursor::CrosshairCursor
+                        : hit == Hit::part                          ? juce::MouseCursor::IBeamCursor
                         : hit == Hit::body                          ? juce::MouseCursor::DraggingHandCursor
                                                                      : juce::MouseCursor::NormalCursor);
     }
@@ -477,6 +480,14 @@ public:
         if (session.isRecording())
             return;
 
+        if (hit == Hit::part)
+        {
+            partDrag = { clip->itemID, trackIndex, view.xToTime (e.x - TrackHeader::width) };
+            setWantsKeyboardFocus (true);
+            grabKeyboardFocus();
+            return;
+        }
+
         // Cmd + Option drag copies the recording and drags the copy.
         if (hit == Hit::body && e.mods.isCommandDown() && e.mods.isAltDown())
         {
@@ -507,6 +518,23 @@ public:
         {
             session.setPosition (view.xToTime (juce::jmax (0, e.x - TrackHeader::width)));
             if (auto* p = getParentComponent()) p->repaint();
+            repaint();
+            return;
+        }
+
+        if (partDrag.clip != te::EditItemID())
+        {
+            auto* c = te::findClipForID (session.edit(), partDrag.clip);
+
+            if (c == nullptr || std::abs (e.getDistanceFromDragStartX()) < 4)
+                return;
+
+            // Snapped to the grid unless Option is held, and never outside the recording.
+            auto t = view.xToTime (e.x - TrackHeader::width);
+            auto a = e.mods.isAltDown() ? partDrag.anchor : session.snap (partDrag.anchor);
+            auto b = e.mods.isAltDown() ? t : session.snap (t);
+            auto part = te::TimeRange (juce::jmin (a, b), juce::jmax (a, b)).getIntersectionWith (c->getPosition().time);
+            selection.selectRange (partDrag.clip, partDrag.track, part);
             repaint();
             return;
         }
@@ -549,6 +577,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override
     {
         draggingPlayhead = false;
+        partDrag = {};
 
         if (drag.clip != te::EditItemID())
             session.endGesture();
@@ -565,6 +594,13 @@ public:
 
     bool keyPressed (const juce::KeyPress& key) override
     {
+        if (key == juce::KeyPress::escapeKey && selection.hasRange())
+        {
+            selection.selectClip (selection.selectedClip(), selection.selectedTrack());
+            repaint();
+            return true;
+        }
+
         if (key == juce::KeyPress::escapeKey && drag.clip != te::EditItemID())
         {
             session.cancelGesture();
@@ -604,6 +640,13 @@ private:
         te::TimePosition startOfClip;
     };
 
+    struct PartDrag
+    {
+        te::EditItemID clip;
+        int track = -1;
+        te::TimePosition anchor;
+    } partDrag;
+
     static constexpr int edgeGrab = 6, handleSize = 9;
 
     juce::Rectangle<int> clipBox (te::Clip& clip, int trackIndex) const
@@ -639,6 +682,10 @@ private:
 
             if (p.x < box.getX() + edgeGrab)     return { c, Hit::trimStart };
             if (p.x > box.getRight() - edgeGrab) return { c, Hit::trimEnd };
+
+            if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr && p.y > box.getY() + nameBarHeight)
+                return { c, Hit::part };
+
             return { c, Hit::body };
         }
 
@@ -756,6 +803,36 @@ private:
             g.setColour (juce::Colours::white.withAlpha (0.7f));
             if (fin > 1.0f)  g.drawLine (body.getX(), body.getBottom(), body.getX() + fin, body.getY(), 1.0f);
             if (fout > 1.0f) g.drawLine (body.getRight() - fout, body.getY(), body.getRight(), body.getBottom(), 1.0f);
+        }
+
+        // A part's own effects, named on its bar.
+        if (auto count = session.effectsOn (Session::ChainRef::section (clip.itemID)).size(); count > 0 && box.getWidth() > 60)
+        {
+            auto badge = box.withHeight (nameBarHeight).removeFromRight (40).reduced (4, 2);
+            g.setColour (colours::accent);
+            g.fillRoundedRectangle (badge.toFloat(), 3.0f);
+            g.setColour (juce::Colours::white);
+            g.setFont (fonts::mono (9.5f, fonts::Weight::semibold));
+            g.drawText ("FX " + juce::String (count), badge, juce::Justification::centred);
+        }
+
+        // The part dragged across, waiting for an effect.
+        if (selection.hasRange() && clip.itemID == selection.selectedClip())
+        {
+            auto range = selection.selectedRange();
+            auto px1 = row.getX() + view.timeToX (range.getStart()), px2 = row.getX() + view.timeToX (range.getEnd());
+            auto part = juce::Rectangle<int>::leftTopRightBottom (px1, box.getY() + nameBarHeight, juce::jmax (px1 + 1, px2), box.getBottom());
+            g.setColour (colours::accent.withAlpha (0.28f));
+            g.fillRect (part);
+            g.setColour (colours::accent);
+            g.drawRect (part, 1);
+
+            if (part.getWidth() > 120)
+            {
+                g.setColour (juce::Colours::white);
+                g.setFont (fonts::ui (10.5f, fonts::Weight::semibold));
+                g.drawText ("Add an effect to this part", part.reduced (6, 4), juce::Justification::topLeft, true);
+            }
         }
 
         // Fade handles on hover or selection

@@ -127,6 +127,7 @@ private:
     int bottomPage = mixerPage;
     void showBottomTab (int page);
     void addFromLibrary (const juce::String& key, int trackIndex);
+    te::Plugin* addToTrackOrPart (int trackIndex, const std::function<te::Plugin* (Session::ChainRef)>& add);
     SidePanel sidePanel;
     PluginCatalogue* pluginCatalogue;
     PluginScanJob* pluginScan;

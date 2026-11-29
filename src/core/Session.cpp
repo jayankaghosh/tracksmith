@@ -630,6 +630,39 @@ te::Clip* Session::splitClip (te::Clip& clip, te::TimePosition at)
     return ct->splitClip (clip, at);
 }
 
+te::Clip* Session::addToSection (te::Clip& clip, te::TimeRange range, const std::function<bool (ChainRef)>& add)
+{
+    if (isRecording() || dynamic_cast<te::AudioClipBase*> (&clip) == nullptr)
+        return nullptr;
+
+    auto whole = clip.getPosition().time;
+    auto part = range.getIntersectionWith (whole);
+
+    if (part.getLength() < te::TimeDuration::fromSeconds (minClipSeconds))
+        return nullptr;
+
+    beginGesture ("Effect on part of a recording");
+
+    // A cut closer than 10 ms to an end would leave a sliver nobody could see or grab.
+    constexpr auto sliver = 0.01;
+    auto* section = &clip;
+
+    if ((part.getStart() - whole.getStart()).inSeconds() > sliver)
+        section = splitClip (clip, part.getStart());
+
+    if (section != nullptr && (whole.getEnd() - part.getEnd()).inSeconds() > sliver)
+        splitClip (*section, part.getEnd());   // the section is the left half
+
+    if (section == nullptr || ! add (ChainRef::section (section->itemID)))
+    {
+        cancelGesture();
+        return nullptr;
+    }
+
+    endGesture();
+    return section;
+}
+
 te::Clip* Session::duplicateClip (te::Clip& clip)
 {
     if (! beginEdit ("Duplicate"))
@@ -1078,15 +1111,27 @@ float Session::sendLevel (int trackIndex, int bus) const
     return -100.0f;
 }
 
-te::PluginList* Session::chainFor (int trackIndex) const
+te::PluginList* Session::chainFor (ChainRef ref) const
 {
-    if (trackIndex < 0)
+    if (ref.isSection())
+    {
+        auto* clip = dynamic_cast<te::AudioClipBase*> (te::findClipForID (*editPtr, ref.clip));
+        return clip != nullptr && clip->canHaveEffects() ? clip->getPluginList() : nullptr;
+    }
+
+    if (ref.track < 0)
         return &editPtr->getMasterPluginList();
 
-    if (auto* t = track (trackIndex))
+    if (auto* t = track (ref.track))
         return &t->pluginList;
 
     return nullptr;
+}
+
+int Session::chainLimit (ChainRef ref) const
+{
+    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
+    return ref.isSection() ? limits.maxPluginsOnClip : ref.track < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack;
 }
 
 bool Session::isUserEffect (te::Plugin* p)
@@ -1101,11 +1146,11 @@ bool Session::isUserEffect (te::Plugin* p)
         && dynamic_cast<DrumKitPlugin*> (p) == nullptr;
 }
 
-juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
+juce::Array<te::Plugin*> Session::effectsOn (ChainRef ref) const
 {
     juce::Array<te::Plugin*> out;
 
-    if (auto* list = chainFor (trackIndex))
+    if (auto* list = chainFor (ref))
         for (auto* p : *list)
             if (isUserEffect (p))
                 out.add (p);
@@ -1113,14 +1158,13 @@ juce::Array<te::Plugin*> Session::effectsOn (int trackIndex) const
     return out;
 }
 
-bool Session::isChainFull (int trackIndex) const
+bool Session::isChainFull (ChainRef ref) const
 {
-    auto* list = chainFor (trackIndex);
-    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
-    return list != nullptr && list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack);
+    auto* list = chainFor (ref);
+    return list != nullptr && list->size() >= chainLimit (ref);
 }
 
-juce::String Session::whyCantAddEffect (int trackIndex) const
+juce::String Session::whyCantAddEffect (ChainRef trackIndex) const
 {
     if (isRecording())                return "Effects can't be added while recording.";
     if (chainFor (trackIndex) == nullptr) return "Select a track first.";
@@ -1128,7 +1172,7 @@ juce::String Session::whyCantAddEffect (int trackIndex) const
     return "That effect couldn't be added.";
 }
 
-te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, int position)
+te::Plugin* Session::addEffect (ChainRef trackIndex, const juce::String& effectId, int position)
 {
     if (effects::find (effectId) == nullptr)
         return nullptr;
@@ -1137,7 +1181,7 @@ te::Plugin* Session::addEffect (int trackIndex, const juce::String& effectId, in
                              [this, effectId] { return editPtr->getPluginCache().createNewPlugin (effects::pluginTypeFor (effectId), {}); });
 }
 
-te::Plugin* Session::addPlugin (int trackIndex, const juce::PluginDescription& desc, int position)
+te::Plugin* Session::addPlugin (ChainRef trackIndex, const juce::PluginDescription& desc, int position)
 {
     return insertUserPlugin (trackIndex, position, "Add plugin",
                              [this, desc] { return editPtr->getPluginCache().createNewPlugin (te::ExternalPlugin::xmlTypeName, desc); });
@@ -1168,16 +1212,14 @@ juce::String Session::pluginProblem (te::Plugin& p)
     return p.getName() + " couldn't be loaded" + (error.isNotEmpty() ? ": " + error : juce::String (".")) + " It passes the sound through.";
 }
 
-te::Plugin* Session::insertUserPlugin (int trackIndex, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create)
+te::Plugin* Session::insertUserPlugin (ChainRef trackIndex, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create)
 {
     auto* list = chainFor (trackIndex);
 
     if (list == nullptr)
         return nullptr;
 
-    auto limits = editPtr->engine.getEngineBehaviour().getEditLimits();
-
-    if (list->size() >= (trackIndex < 0 ? limits.maxNumMasterPlugins : limits.maxPluginsOnTrack))
+    if (list->size() >= chainLimit (trackIndex))
         return nullptr;   // the chain is full
 
     if (! beginEdit (undoName))
@@ -1311,7 +1353,7 @@ bool Session::applyPreset (te::Plugin& plugin, const juce::String& presetName)
     return false;
 }
 
-bool Session::applyChain (int trackIndex, const juce::String& chainName)
+bool Session::applyChain (ChainRef trackIndex, const juce::String& chainName)
 {
     for (auto& chain : effects::chains())
     {

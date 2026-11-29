@@ -192,19 +192,36 @@ public:
     bool moveClipBy (te::Clip&, te::TimeDuration delta);
 
     //==============================================================================
+    /** Where an effect chain lives: a track (its index), the master (-1), or one section of a
+        recording (a clip, which then carries its own effects). */
+    struct ChainRef
+    {
+        ChainRef (int trackIndex) : track (trackIndex) {}
+        static ChainRef section (te::EditItemID clip) { ChainRef r (-1); r.clip = clip; return r; }
+        bool isSection() const { return clip.isValid(); }
+
+        int track;
+        te::EditItemID clip;
+    };
+
+    /** Splits `range` of a recording out into its own clip (no sliver is left at an end) and runs
+        `add` on that clip's effect chain, all as one undo step. If `add` fails nothing changes.
+        Returns the section, or nullptr. */
+    te::Clip* addToSection (te::Clip&, te::TimeRange, const std::function<bool (ChainRef)>& add);
+
     // Effect chains. trackIndex -1 means the master. Each change is one undo step and is
     // refused while recording (changing the audio graph mid-take must not end it).
 
     /** Adds an effect (at position, or at the end of the chain); returns nullptr if it can't. */
-    te::Plugin* addEffect (int trackIndex, const juce::String& effectId, int position = -1);
+    te::Plugin* addEffect (ChainRef, const juce::String& effectId, int position = -1);
     bool removeEffect (te::Plugin&);
     /** True when a chain has no room for another effect. */
-    bool isChainFull (int trackIndex) const;
+    bool isChainFull (ChainRef) const;
     /** Why an effect could not be added, in words for the user. */
-    juce::String whyCantAddEffect (int trackIndex) const;
+    juce::String whyCantAddEffect (ChainRef) const;
 
     /** Adds a third-party plugin (VST3 or AU) where an effect would go. Undoable. */
-    te::Plugin* addPlugin (int trackIndex, const juce::PluginDescription&, int position = -1);
+    te::Plugin* addPlugin (ChainRef, const juce::PluginDescription&, int position = -1);
     /** A third-party plugin in the song that isn't installed (it passes audio through and keeps its settings). */
     static bool isPluginMissing (te::Plugin&);
     /** Why a third-party plugin isn't running, in words for the user; empty when it is. */
@@ -214,7 +231,7 @@ public:
     bool isEffectBypassed (te::Plugin&) const;
     bool applyPreset (te::Plugin&, const juce::String& presetName);
     /** Appends a ready-made chain (e.g. "Vocal") as one undo step. */
-    bool applyChain (int trackIndex, const juce::String& chainName);
+    bool applyChain (ChainRef, const juce::String& chainName);
 
     /** Karaoke: puts a separated song into this one (the backing, the original vocal muted as a
         guide, and a "Your vocal" track listening to an input, armed, with the Vocal chain), turns
@@ -225,7 +242,7 @@ public:
     /** The sound goes to the computer's own speakers (no headphones). */
     bool outputIsBuiltInSpeaker() const;
     /** The user's effects on a track (or the master), in order. */
-    juce::Array<te::Plugin*> effectsOn (int trackIndex) const;
+    juce::Array<te::Plugin*> effectsOn (ChainRef) const;
 
     /** The level meter on the song's master output (added once, then saved with the song). */
     te::LevelMeterPlugin* masterMeter();
@@ -335,7 +352,7 @@ private:
     te::InputDeviceInstance* inputNamed (const juce::String&) const;
     bool anyTrackArmed() const;
     bool beginEdit (const juce::String& name);
-    te::Plugin* insertUserPlugin (int trackIndex, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create);
+    te::Plugin* insertUserPlugin (ChainRef, int position, const juce::String& undoName, std::function<te::Plugin::Ptr()> create);
     void setBypassedPluginsOutOfGraph (bool);
     void writeDrumNotes (te::Clip&);
     juce::Array<te::EditItemID> drumsToRewrite;   // pattern clips trimmed during an open gesture
@@ -343,7 +360,8 @@ private:
     juce::ReferenceCountedArray<te::MarkerClip> sortedMarkers() const;
     juce::Array<te::AudioTrack*> userTracks() const;
     static const juce::Identifier returnBusId;
-    te::PluginList* chainFor (int trackIndex) const;
+    te::PluginList* chainFor (ChainRef) const;
+    int chainLimit (ChainRef) const;
     static bool isUserEffect (te::Plugin*);
     void updateEffectTempo();
     void stopTransport();
