@@ -77,6 +77,11 @@ bool VocalSeparator::separate (const juce::AudioBuffer<float>& mix, juce::AudioB
 juce::File VocalSeparator::modelFile()
 {
     auto name = juce::File (TS_KARAOKE_MODEL_PATH).getFileName();
+
+   #if JUCE_ANDROID
+    // Too big for the APK: the phone app downloads it into its own storage the first time.
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Models").getChildFile (name);
+   #else
    #if JUCE_LINUX
     // An AppImage keeps it in usr/share/tracksmith/Models, beside usr/bin where the app is.
     auto inApp = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory()
@@ -99,6 +104,7 @@ juce::File VocalSeparator::modelFile()
         return installed;
 
     return juce::File (TS_KARAOKE_MODEL_PATH);
+   #endif
 }
 
 bool VocalSeparator::isAvailable()
