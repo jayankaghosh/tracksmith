@@ -260,7 +260,7 @@ SetupPanel::SetupPanel()
     };
 
     // 3. yt-dlp, for YouTube links: through Homebrew when it's there, else yt-dlp's own Mac build.
-    auto* ytdlp = items.add (new Item ("YouTube links (yt-dlp)", "Lets you paste a YouTube link in Karaoke mode. For personal use only.", "Install", "link"));
+    auto* ytdlp = items.add (new Item ("YouTube links (yt-dlp)", "Lets you sing songs from a link (YouTube) in Karaoke mode. For personal use only.", "Install", "link"));
     ytdlp->ready = [] { return findDownloader().has_value(); };
     ytdlp->install = [] (std::shared_ptr<Progress> p)
     {

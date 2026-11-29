@@ -121,6 +121,27 @@ juce::Path icon (const juce::String& name)
         c.startNewSubPath (3.0f, 8.5f); c.lineTo (6.6f, 12.0f); c.lineTo (13.0f, 4.5f);
         juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (p, c);
     }
+    else if (name == "external")
+    {
+        // A box with an arrow leaving it: opens somewhere else.
+        juce::Path box;
+        box.startNewSubPath (7.0f, 3.0f);
+        box.lineTo (3.0f, 3.0f);
+        box.lineTo (3.0f, 13.0f);
+        box.lineTo (13.0f, 13.0f);
+        box.lineTo (13.0f, 9.0f);
+        box.startNewSubPath (9.0f, 2.5f);
+        box.lineTo (13.5f, 2.5f);
+        box.lineTo (13.5f, 7.0f);
+        box.startNewSubPath (13.3f, 2.7f);
+        box.lineTo (7.5f, 8.5f);
+        juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (p, box);
+    }
+    else if (name == "plus")
+    {
+        p.addRoundedRectangle (7.2f, 2.5f, 1.6f, 11.0f, 0.8f);
+        p.addRoundedRectangle (2.5f, 7.2f, 11.0f, 1.6f, 0.8f);
+    }
     else if (name == "studio")
     {
         p.addRoundedRectangle (2.0f, 3.0f, 2.0f, 10.0f, 1.0f);

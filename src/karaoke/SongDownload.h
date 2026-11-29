@@ -5,7 +5,17 @@
 
 namespace ts
 {
-/** A link to a YouTube video (youtube.com, youtu.be, music.youtube.com), with or without https. */
+/** A pasted link to a song: where it's from ("YouTube") and the one clean link to fetch it from. */
+struct SongLink
+{
+    juce::String source, url;
+};
+
+/** Recognises a link by what it links to (today YouTube, in all its forms: youtu.be, watch, shorts,
+    embed, music and mobile), keeping only the song itself. Nothing when it isn't a song link. */
+std::optional<SongLink> recogniseLink (const juce::String& pasted);
+
+/** True when recogniseLink knows the link. */
 bool isVideoLink (const juce::String&);
 
 /** What yt-dlp is given: the audio-only stream in a format macOS reads without converting (so no

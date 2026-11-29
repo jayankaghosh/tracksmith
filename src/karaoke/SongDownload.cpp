@@ -11,25 +11,66 @@ namespace
     }
 }
 
-bool isVideoLink (const juce::String& raw)
+namespace
 {
-    auto link = withScheme (raw);
+    bool isYouTubeId (const juce::String& id)
+    {
+        return id.length() == 11 && id.containsOnly ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") && ! id.startsWith ("-");
+    }
 
-    // One plain link: nothing that a shell, or the downloader, could read as something else.
-    if (link.containsAnyOf (" \t\n;|&`$<>\\\"'") || link.startsWith ("-"))
-        return false;
+    // youtu.be/<id>, youtube.com/watch?v=<id>, /shorts/<id>, /embed/<id>, /live/<id>, on any of YouTube's hosts.
+    juce::String youTubeSong (const juce::URL& url)
+    {
+        auto host = url.getDomain().toLowerCase();
+        auto path = url.getSubPath();   // without the query
+        juce::String id;
+
+        if (host == "youtu.be")
+        {
+            id = path.upToFirstOccurrenceOf ("/", false, false);
+        }
+        else if (host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com" || host == "music.youtube.com")
+        {
+            if (path == "watch")
+                id = url.getParameterValues()[url.getParameterNames().indexOf ("v")];
+            else
+                for (auto kind : { "shorts/", "embed/", "live/", "v/" })
+                    if (path.startsWith (kind))
+                        id = path.fromFirstOccurrenceOf (kind, false, false).upToFirstOccurrenceOf ("/", false, false);
+        }
+
+        return isYouTubeId (id) ? "https://www.youtube.com/watch?v=" + id : juce::String();
+    }
+
+    // Where songs can come from by link. Each turns a pasted link into one clean link, or nothing.
+    struct LinkSource
+    {
+        const char* name;
+        juce::String (*song) (const juce::URL&);
+    };
+
+    const LinkSource linkSources[] { { "YouTube", youTubeSong } };
+}
+
+std::optional<SongLink> recogniseLink (const juce::String& pasted)
+{
+    auto link = withScheme (pasted);
+
+    if (link.containsAnyOf (" \t\n") || ! (link.startsWithIgnoreCase ("https://") || link.startsWithIgnoreCase ("http://")))
+        return {};
 
     juce::URL url (link);
-    auto host = url.getDomain().toLowerCase();
 
-    if (! (link.startsWithIgnoreCase ("https://") || link.startsWithIgnoreCase ("http://")))
-        return false;
+    for (auto& source : linkSources)
+        if (auto clean = source.song (url); clean.isNotEmpty())
+            return SongLink { source.name, clean };
 
-    for (auto allowed : { "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be" })
-        if (host == allowed)
-            return true;
+    return {};
+}
 
-    return false;
+bool isVideoLink (const juce::String& raw)
+{
+    return recogniseLink (raw).has_value();
 }
 
 juce::StringArray downloadArguments (const juce::String& link, const juce::File& folder)
@@ -104,12 +145,15 @@ DownloadResult downloadSong (const juce::String& link, const juce::File& folder,
     if (! tool)
         return { {}, "yt-dlp isn't installed. Open Tracksmith > Setup to install it." };
 
-    if (! isVideoLink (link))
-        return { {}, "That isn't a YouTube link." };
+    // Only the clean link reaches yt-dlp, never what was pasted.
+    auto song = recogniseLink (link);
+
+    if (! song)
+        return { {}, "That isn't a link Tracksmith can get a song from." };
 
     folder.createDirectory();
     juce::StringArray command { tool->getFullPathName() };
-    command.addArray (downloadArguments (link, folder));
+    command.addArray (downloadArguments (song->url, folder));
 
     juce::ChildProcess process;
 

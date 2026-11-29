@@ -9,16 +9,28 @@ struct SongDownloadTests : juce::UnitTest
 
     void runTest() override
     {
-        beginTest ("links to a video are recognised, anything else isn't");
+        beginTest ("song links are recognised by what they link to, and made into one clean link");
         {
-            expect (isVideoLink ("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
-            expect (isVideoLink ("https://youtu.be/dQw4w9WgXcQ?si=abc"));
-            expect (isVideoLink ("  https://music.youtube.com/watch?v=abc123  "));
-            expect (isVideoLink ("youtube.com/watch?v=abc123"), "without the https");
-            expect (! isVideoLink ("Don't Cry"));
-            expect (! isVideoLink ("file:///Users/me/song.mp3"));
-            expect (! isVideoLink ("https://youtube.com.evil.example/watch?v=1"), "only YouTube itself");
-            expect (! isVideoLink ("https://www.youtube.com/watch?v=abc; rm -rf ~"), "nothing that could be read as a command");
+            auto song = [&] (const juce::String& pasted) { auto l = recogniseLink (pasted); return l ? l->source + " " + l->url : juce::String ("none"); };
+            const juce::String stairway = "YouTube https://www.youtube.com/watch?v=QkF3oxziUI4";
+
+            // Both kinds YouTube shares, and the other places its videos live.
+            expectEquals (song ("https://youtu.be/QkF3oxziUI4?si=3mZXiGU-hVcjQIBH"), stairway);
+            expectEquals (song ("https://www.youtube.com/watch?v=QkF3oxziUI4&list=RDQkF3oxziUI4&start_radio=1"), stairway, "one song, not its mix");
+            expectEquals (song ("  https://music.youtube.com/watch?v=QkF3oxziUI4&feature=share  "), stairway);
+            expectEquals (song ("https://m.youtube.com/watch?app=desktop&v=QkF3oxziUI4"), stairway);
+            expectEquals (song ("https://www.youtube.com/shorts/QkF3oxziUI4"), stairway);
+            expectEquals (song ("https://www.youtube.com/embed/QkF3oxziUI4?start=30"), stairway);
+            expectEquals (song ("youtube.com/watch?v=QkF3oxziUI4"), stairway, "without the https");
+            expect (isVideoLink ("https://youtu.be/QkF3oxziUI4"));
+
+            // Anything else isn't a song link.
+            expectEquals (song ("Don't Cry"), juce::String ("none"));
+            expectEquals (song ("file:///Users/me/song.mp3"), juce::String ("none"));
+            expectEquals (song ("https://www.youtube.com/playlist?list=RDQkF3oxziUI4"), juce::String ("none"), "a playlist names no one song");
+            expectEquals (song ("https://youtube.com.evil.example/watch?v=QkF3oxziUI4"), juce::String ("none"), "only YouTube itself");
+            expectEquals (song ("https://www.youtube.com/watch?v=abc; rm -rf ~"), juce::String ("none"), "nothing that could be read as a command");
+            expectEquals (song ("https://www.youtube.com/watch?v=-oQkF3oxzi"), juce::String ("none"), "not a video id");
         }
 
         beginTest ("the downloader is asked for audio only, one song, into the folder given");
