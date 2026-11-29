@@ -60,6 +60,25 @@ struct SelectionTests : juce::UnitTest
             expectEquals (s.selectedTrack(), 1);
         }
 
+        beginTest ("dragging across a recording selects part of it, until something else is selected");
+        {
+            Selection s;
+            te::TimeRange part { te::TimePosition::fromSeconds (1.0), te::TimePosition::fromSeconds (2.0) };
+            s.selectRange (clipId, 2, part);
+            expect (s.hasRange() && s.selectedRange() == part);
+            expect (s.selectedClip() == clipId && s.selectedTrack() == 2);
+
+            s.selectClip (clipId, 2);
+            expect (! s.hasRange(), "a plain click on the recording drops the part");
+
+            s.selectRange (clipId, 2, part);
+            s.selectTrack (1);
+            expect (! s.hasRange());
+
+            s.selectRange (clipId, 2, {});
+            expect (! s.hasRange(), "an empty drag selects no part");
+        }
+
         beginTest ("change messages are sent only for real changes");
         {
             Selection s;

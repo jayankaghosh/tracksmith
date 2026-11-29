@@ -9,6 +9,11 @@ namespace ts
     order, an "Add effect" card, and the controls of the chosen effect underneath.
     Effects and chains can be dragged in from the library to an exact spot, and a card dragged off
     the rack is removed (undoable). */
+/** Runs `add` on the chain the user means: when part of a recording is dragged across, that part is
+    split out into its own clip (which becomes the selection) and gets it; otherwise `fallback`. */
+te::Plugin* addToChosenChain (Session&, Selection&, Session::ChainRef fallback,
+                              const std::function<te::Plugin* (Session::ChainRef)>& add);
+
 class EffectsRack : public juce::Component,
                     public juce::DragAndDropTarget,
                     private juce::ChangeListener,
@@ -18,8 +23,8 @@ public:
     EffectsRack (Session&, Selection&);
     ~EffectsRack() override;
 
-    /** -1 = master. */
-    int target() const;
+    /** The chain shown: the master (-1), the selected track's, or a recording part's own. */
+    Session::ChainRef target() const;
 
     std::function<void (const juce::String&)> onMessage;
     /** Finds an installed plugin by identifier (for drops from the Plugins tab). */

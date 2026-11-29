@@ -58,6 +58,7 @@ struct TracksmithBehaviour : te::EngineBehaviour
         te::EditLimits limits;
         limits.maxPluginsOnTrack = 32;
         limits.maxNumMasterPlugins = 24;
+        limits.maxPluginsOnClip = 12;   // a section of a recording can carry a whole chain
         return limits;
     }
 

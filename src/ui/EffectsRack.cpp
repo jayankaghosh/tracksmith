@@ -31,9 +31,37 @@ EffectsRack::~EffectsRack()
     selection.removeChangeListener (this);
 }
 
-int EffectsRack::target() const
+te::Plugin* addToChosenChain (Session& session, Selection& selection, Session::ChainRef fallback,
+                              const std::function<te::Plugin* (Session::ChainRef)>& add)
 {
-    return showMaster || ! selection.hasTrack() ? -1 : selection.selectedTrack();
+    if (selection.hasRange())
+    {
+        if (auto* clip = te::findClipForID (session.edit(), selection.selectedClip()))
+        {
+            te::Plugin* added = nullptr;
+
+            if (auto* section = session.addToSection (*clip, selection.selectedRange(),
+                                                      [&] (Session::ChainRef c) { added = add (c); return added != nullptr; }))
+                selection.selectClip (section->itemID, selection.selectedTrack());
+
+            return added;
+        }
+    }
+
+    return add (fallback);
+}
+
+Session::ChainRef EffectsRack::target() const
+{
+    if (showMaster || ! selection.hasTrack())
+        return -1;
+
+    // A part being chosen, or a recording with effects of its own, shows that recording's chain.
+    if (selection.hasClip())
+        if (auto part = Session::ChainRef::section (selection.selectedClip()); selection.hasRange() || ! session.effectsOn (part).isEmpty())
+            return part;
+
+    return selection.selectedTrack();
 }
 
 void EffectsRack::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -50,9 +78,10 @@ void EffectsRack::changeListenerCallback (juce::ChangeBroadcaster*)
 void EffectsRack::timerCallback()
 {
     // Pick up changes made elsewhere (undo, the browser, presets).
-    juce::String signature (target());
+    auto ref = target();
+    juce::String signature = juce::String (ref.track) + ref.clip.toString() + (selection.hasRange() ? "r" : "");
 
-    for (auto* p : session.effectsOn (target()))
+    for (auto* p : session.effectsOn (ref))
         signature << "|" << p->itemID.toString() << (session.isEffectBypassed (*p) ? "0" : "1")
                   << (dynamic_cast<Effect*> (p) != nullptr ? dynamic_cast<Effect*> (p)->presetName() : juce::String());
 
@@ -68,7 +97,8 @@ void EffectsRack::rebuild()
     for (auto* p : chain)
         held.add (p);
 
-    juce::String signature (target());
+    auto ref = target();
+    juce::String signature = juce::String (ref.track) + ref.clip.toString() + (selection.hasRange() ? "r" : "");
 
     for (auto* p : chain)
         signature << "|" << p->itemID.toString() << (session.isEffectBypassed (*p) ? "0" : "1")
@@ -152,13 +182,18 @@ void EffectsRack::paint (juce::Graphics& g)
 
     // Title: whose chain this is
     auto title = getLocalBounds().reduced (12, 0).removeFromTop (28);
-    auto* t = session.track (target());
-    g.setColour (colours::faint);
+    auto ref = target();
+    auto* t = session.track (ref.track);
+    auto* part = ref.isSection() ? te::findClipForID (session.edit(), ref.clip) : nullptr;
+    g.setColour (selection.hasRange() || part != nullptr ? colours::accent : colours::faint);
     g.setFont (fonts::caps());
-    g.drawText ((target() < 0 ? juce::String ("MASTER") : (t != nullptr ? t->getName().toUpperCase() : juce::String())) + "  EFFECTS",
+    g.drawText (selection.hasRange() ? juce::String ("SELECTED PART: EFFECTS YOU ADD GO ON IT ONLY")
+                : part != nullptr     ? "EFFECTS ON THIS PART OF " + part->getName().toUpperCase()
+                : ref.track < 0       ? juce::String ("MASTER  EFFECTS")
+                                      : (t != nullptr ? t->getName().toUpperCase() : juce::String()) + "  EFFECTS",
                 title, juce::Justification::centredLeft);
 
-    if (! chain.isEmpty())
+    if (! chain.isEmpty() && ! selection.hasRange())
     {
         g.setColour (colours::faint);
         g.setFont (fonts::ui (10.5f));
@@ -247,7 +282,10 @@ void EffectsRack::paint (juce::Graphics& g)
     {
         g.setColour (colours::faint);
         g.setFont (fonts::ui (12.0f));
-        g.drawText (target() < 0 ? "No effects on the master yet." : "No effects on this track yet. Drag one here from the Effects library on the right, or click Add effect.",
+        auto ref = target();
+        g.drawText (selection.hasRange() ? "Drag an effect here, or double-click one in the library, to put it on just the selected part."
+                    : ref.track < 0 && ! ref.isSection() ? "No effects on the master yet."
+                    : "No effects on this track yet. Drag one here from the Effects library on the right, or click Add effect.",
                     getLocalBounds().withTrimmedTop (cardsArea.getBottom() + 10).withHeight (30), juce::Justification::centred);
     }
 }
@@ -410,9 +448,12 @@ void EffectsRack::itemDropped (const SourceDetails& d)
         return;
     }
 
+    auto ref = target();
+
     if (key.startsWith ("chain:"))
     {
-        session.applyChain (target(), key.fromFirstOccurrenceOf ("chain:", false, false));
+        addToChosenChain (session, selection, ref, [this, name = key.fromFirstOccurrenceOf ("chain:", false, false)] (Session::ChainRef c)
+                          { return session.applyChain (c, name) ? session.effectsOn (c).getLast() : nullptr; });
         rebuild();
         return;
     }
@@ -420,7 +461,8 @@ void EffectsRack::itemDropped (const SourceDetails& d)
     if (key.startsWith ("plugin:"))
     {
         auto desc = findPlugin ? findPlugin (key.fromFirstOccurrenceOf ("plugin:", false, false)) : nullptr;
-        auto* p = desc != nullptr ? session.addPlugin (target(), *desc, gap) : nullptr;
+        auto* p = desc != nullptr ? addToChosenChain (session, selection, ref, [&] (Session::ChainRef c) { return session.addPlugin (c, *desc, gap); })
+                                  : nullptr;
 
         if (p != nullptr)
         {
@@ -437,14 +479,14 @@ void EffectsRack::itemDropped (const SourceDetails& d)
         return;
     }
 
-    if (auto* p = session.addEffect (target(), key, gap))
+    if (auto* p = addToChosenChain (session, selection, ref, [&] (Session::ChainRef c) { return session.addEffect (c, key, gap); }))
     {
         rebuild();
         openPanel (p);
     }
     else if (onMessage)
     {
-        onMessage (session.whyCantAddEffect (target()));
+        onMessage (session.whyCantAddEffect (ref));
     }
 
     repaint();
@@ -463,7 +505,12 @@ void EffectsRack::showAddMenu()
         juce::PopupMenu chains;
 
         for (auto& c : effects::chains())
-            chains.addItem (c.name, [this, chainTarget, name = c.name] { session.applyChain (chainTarget, name); rebuild(); });
+            chains.addItem (c.name, [this, chainTarget, name = c.name]
+            {
+                addToChosenChain (session, selection, chainTarget, [this, name] (Session::ChainRef t)
+                                  { return session.applyChain (t, name) ? session.effectsOn (t).getLast() : nullptr; });
+                rebuild();
+            });
 
         menu.addSubMenu ("Chains", chains);
         menu.addSeparator();
@@ -482,7 +529,8 @@ void EffectsRack::showAddMenu()
             auto id = info.id;
             presets.addItem ("Default", [this, chainTarget, id]
             {
-                if (auto* p = session.addEffect (chainTarget, id)) { rebuild(); openPanel (p); }
+                if (auto* p = addToChosenChain (session, selection, chainTarget, [&] (Session::ChainRef t) { return session.addEffect (t, id); }))
+                    { rebuild(); openPanel (p); }
                 else if (onMessage) onMessage (session.whyCantAddEffect (chainTarget));
             });
             presets.addSeparator();
@@ -490,7 +538,8 @@ void EffectsRack::showAddMenu()
             for (auto& preset : info.presets)
                 presets.addItem (preset.name, [this, chainTarget, id, name = preset.name]
                 {
-                    if (auto* p = session.addEffect (chainTarget, id)) { session.applyPreset (*p, name); rebuild(); openPanel (p); }
+                    if (auto* p = addToChosenChain (session, selection, chainTarget, [&] (Session::ChainRef t) { return session.addEffect (t, id); }))
+                        { session.applyPreset (*p, name); rebuild(); openPanel (p); }
                     else if (onMessage) onMessage (session.whyCantAddEffect (chainTarget));
                 });
 

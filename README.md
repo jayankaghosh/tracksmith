@@ -37,19 +37,20 @@ Milestones 1 to 6 and karaoke mode are in place.
 - Never lose a take: autosave, crash recovery, and recording stops safely with a reason if the interface, an input or the disk fails.
 
 **Editing**
-- Drag recordings left/right or onto other tracks (free by default, Shift for fine moves, snap selector for the grid), trim edges, drag fade handles; Move By... for an exact number of milliseconds.
+- Drag a recording by its name bar left/right or onto other tracks (free by default, Shift for fine moves, snap selector for the grid), trim edges, drag fade handles; Move By... for an exact number of milliseconds.
 - Split, duplicate, nudge, clip gain, fades, takes, all undoable.
+- Effects on part of a recording: drag across its waveform to select a part, then drag in or double-click any effect, chain or plugin. That part is split off into its own recording carrying the effect (one undo step); reverb and echo tails ring on after it. Click the part to see and change its effects; Escape drops the selection.
 - Tempo (drag, type or tap), time signature, markers, drag-and-drop import, a tuner on every track.
 
 **Mixing and effects**
 - Mixer with a strip per track, Reverb and Delay send buses and their return strips, and the master. New songs get a master limiter.
-- 30 built-in effects with 68 ready-made presets, in six groups:
+- 31 built-in effects with 72 ready-made presets, in six groups:
   - Space: Reverb, Convolution Reverb (room, hall, plate, spring), Delay, Ping-Pong Delay, Tape Echo
   - Tone: EQ, Tilt EQ, Filter with sweep, Auto-Wah
   - Dynamics: Compressor, Limiter, Noise Gate, Noise Reduction, De-esser, Transient Shaper, Multiband Compressor
   - Modulation: Chorus, Flanger, Phaser, Tremolo, Vibrato, Rotary Speaker, Stereo Widener
   - Drive & Amp: Overdrive, Amp + Cab, Tape, Distortion / Fuzz, Bitcrusher
-  - Pitch & Utility: Pitch Shifter, Utility
+  - Pitch & Utility: Auto-Tune (key, scale, retune speed from natural to hard tune, keeps the voice's own tone), Pitch Shifter, Utility
 - Ready-made chains: Vocal, Acoustic Guitar, Electric Clean, Electric Crunch, Bass DI and Master Bus.
 - The Effects tab shows the selected track's chain (or the master's) as cards: drag to reorder, click the power icon to bypass, drag effects in from the library on the right.
 - Low-latency mode: while recording, effects that would delay what you hear are paused and come back when you stop.

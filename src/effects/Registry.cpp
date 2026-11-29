@@ -56,7 +56,8 @@ namespace
         "tracksmith.tape", "tracksmith.utility", "tracksmith.convolution", "tracksmith.pingpong", "tracksmith.tapeecho",
         "tracksmith.tilt", "tracksmith.filter", "tracksmith.autowah", "tracksmith.transient", "tracksmith.multiband",
         "tracksmith.flanger", "tracksmith.phaser", "tracksmith.tremolo", "tracksmith.vibrato", "tracksmith.rotary",
-        "tracksmith.widener", "tracksmith.distortion", "tracksmith.bitcrusher", "tracksmith.pitch", "tracksmith.denoise"
+        "tracksmith.widener", "tracksmith.distortion", "tracksmith.bitcrusher", "tracksmith.pitch", "tracksmith.denoise",
+        "tracksmith.autotune"
     };
 
     template <size_t Index>

@@ -624,12 +624,12 @@ void MainComponent::addPlugin (const juce::String& identifier, int trackIndex, i
         return;
     }
 
-    auto* p = session->addPlugin (trackIndex, *desc, position);
+    auto* p = addToTrackOrPart (trackIndex, [&] (Session::ChainRef c) { return session->addPlugin (c, *desc, position); });
     pluginCatalogue->loadingFinished();
 
     if (p != nullptr)
     {
-        if (trackIndex >= 0)
+        if (trackIndex >= 0 && p->getOwnerClip() == nullptr)
             selection.selectTrack (trackIndex);
 
         showBottomTab (effectsPage);
@@ -639,6 +639,15 @@ void MainComponent::addPlugin (const juce::String& identifier, int trackIndex, i
     {
         banner.show (session->whyCantAddEffect (trackIndex));
     }
+}
+
+te::Plugin* MainComponent::addToTrackOrPart (int trackIndex, const std::function<te::Plugin* (Session::ChainRef)>& add)
+{
+    // With part of a recording dragged across on this track, the effect goes on just that part.
+    if (selection.hasRange() && trackIndex == selection.selectedTrack())
+        return addToChosenChain (*session, selection, trackIndex, add);
+
+    return add (trackIndex);
 }
 
 void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
@@ -658,12 +667,17 @@ void MainComponent::addFromLibrary (const juce::String& key, int trackIndex)
         return;
     }
 
-    auto ok = key.startsWith ("chain:") ? session->applyChain (trackIndex, key.fromFirstOccurrenceOf ("chain:", false, false))
-                                        : session->addEffect (trackIndex, key) != nullptr;
-
-    if (ok)
+    auto* added = addToTrackOrPart (trackIndex, [&] (Session::ChainRef c)
     {
-        if (trackIndex >= 0)
+        if (key.startsWith ("chain:"))
+            return session->applyChain (c, key.fromFirstOccurrenceOf ("chain:", false, false)) ? session->effectsOn (c).getLast() : nullptr;
+
+        return session->addEffect (c, key);
+    });
+
+    if (added != nullptr)
+    {
+        if (trackIndex >= 0 && added->getOwnerClip() == nullptr)
             selection.selectTrack (trackIndex);
 
         showBottomTab (effectsPage);

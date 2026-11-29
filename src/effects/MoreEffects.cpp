@@ -152,6 +152,18 @@ std::vector<EffectInfo> moreEffects()
           { "Fifth Up",    { { "semitones", 7 }, { "mix", 50 } } } },
         makeProcessor ("pitch") });
 
+    // Standard Auto-Tune controls: key and scale pick the notes, retune speed how fast the voice is pulled there.
+    list.push_back ({ "autotune", "Auto-Tune", "Pitch & Utility", "Pulls the voice onto the notes of a key, from natural to robotic",
+        { choice ("key", "Key", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0),
+          choice ("scale", "Scale", { "Chromatic", "Major", "Minor" }, 0),
+          p ("retune", "Retune speed", 0, 400, 40, "ms", 60), p ("amount", "Amount", 0, 100, 100, "%"),
+          p ("mix", "Mix", 0, 100, 100, "%") },
+        { { "Natural",   { { "retune", 60 }, { "amount", 90 } } },
+          { "Pop",       { { "retune", 20 }, { "amount", 100 } } },
+          { "Hard Tune", { { "retune", 0 }, { "amount", 100 } } },
+          { "Gentle",    { { "retune", 150 }, { "amount", 70 } } } },
+        makeProcessor ("autotune") });
+
     return list;
 }
 
