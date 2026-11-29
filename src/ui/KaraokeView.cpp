@@ -952,7 +952,8 @@ void KaraokeView::record()
 
     // Every recording is a take of its own: nothing is recorded over.
     auto input = session->trackInput (vocalTrack);
-    auto take = startNewTake (*session);
+    auto voice = vocalSettingsFrom (juce::JSON::parse (folder.root.getChildFile ("Voice.json")));
+    auto take = startNewTake (*session, voice ? &*voice : nullptr);
 
     if (take < 0)
     {
@@ -1106,15 +1107,20 @@ void KaraokeView::matchToRecord()
 
                 job.match = matchVocal (take, reference, music, analysisRate, [&job] (float p) { job.progress = p; return ! job.cancelled.load(); });
             },
-            [this] (Job& job)
+            [this, track = vocalTrack] (Job& job)
             {
                 matchButton.setEnabled (true);
 
-                if (session == nullptr || session->isRecording())
+                // The take it was started on, wherever that is now (another may have been deleted).
+                auto takes = session != nullptr ? karaokeTakes (*session) : std::vector<Take>();
+                if (session == nullptr || session->isRecording()
+                    || std::none_of (takes.begin(), takes.end(), [track] (auto& t) { return t.track == track; }))
                     return;
 
-                if (job.match && session->applyVocalSettings (vocalTrack, *job.match))
+                if (job.match && session->applyVocalSettings (track, *job.match))
                 {
+                    // Kept with the song: the next take starts from this sound, heard live as it's sung.
+                    folder.root.getChildFile ("Voice.json").replaceWithText (juce::JSON::toString (toVar (*job.match)));
                     session->save();
                     setStatus ("Your voice now sounds like the record: level, EQ, compression, reverb"
                                + juce::String (job.match->effects.size() > 3 ? " and echo" : "") + " matched. Press Play to hear it.");

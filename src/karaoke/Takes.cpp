@@ -40,7 +40,7 @@ std::vector<Take> karaokeTakes (Session& s)
     return takes;
 }
 
-int startNewTake (Session& s)
+int startNewTake (Session& s, const VocalSettings* voice)
 {
     if (s.isRecording())
         return -1;
@@ -58,8 +58,12 @@ int startNewTake (Session& s)
             return -1;
 
         index = s.numTracks() - 1;
-        s.applyChain (index, "Vocal");
+        s.applyChain (index, "Karaoke Voice");
     }
+
+    // The sound the last take was matched to, heard live while singing this one.
+    if (voice != nullptr)
+        s.applyVocalSettings (index, *voice);
 
     // Only the new take records: the others are never recorded over.
     for (auto& take : takes)

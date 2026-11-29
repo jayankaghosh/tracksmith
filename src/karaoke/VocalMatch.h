@@ -29,6 +29,10 @@ struct VocalSettings
     float volumeDb = 0.0f;
 };
 
+/** Matched settings as JSON-ready data, and back (nothing when it isn't valid). */
+juce::var toVar (const VocalSettings&);
+std::optional<VocalSettings> vocalSettingsFrom (const juce::var&);
+
 /** Runs a mono take through the built-in effects with these settings (offline). */
 juce::AudioBuffer<float> processWith (const VocalSettings&, const juce::AudioBuffer<float>& take, double rate);
 

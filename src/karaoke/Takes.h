@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Session.h"
+#include "VocalMatch.h"
 
 namespace ts
 {
@@ -20,8 +21,9 @@ struct Take
 std::vector<Take> karaokeTakes (Session&);
 
 /** A take ready to record: the last take if it has nothing on it yet, otherwise a new one on the
-    same mic with the Vocal chain. Only it is armed. Returns its track, or -1. */
-int startNewTake (Session&);
+    same mic with the Karaoke Voice chain. Only it is armed. With a voice (the settings a take was last
+    matched with), the take starts from that sound, so you hear it as you sing. Returns its track, or -1. */
+int startNewTake (Session&, const VocalSettings* voice = nullptr);
 
 /** Names a take (for its singer). Refuses an empty name. */
 bool renameTake (Session&, int track, const juce::String& name);
