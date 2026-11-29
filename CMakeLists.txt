@@ -174,6 +174,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # VST3 and LV2 plugins. libcurl for Setup's downloads over HTTPS. SHA-256 inside the app.
     list(REMOVE_ITEM TS_DEFINITIONS JUCE_PLUGINHOST_AU=1 JUCE_USE_CURL=0)
     list(APPEND TS_DEFINITIONS JUCE_JACK=1 JUCE_ALSA=1 JUCE_PLUGINHOST_LV2=1)
+    # Tracktion's atomics wider than 16 bytes go through GCC's libatomic.
+    list(APPEND TS_LIBS atomic)
     set(TS_NEEDS_CURL TRUE)
 endif()
 
