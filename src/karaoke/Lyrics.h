@@ -58,6 +58,14 @@ std::optional<ChosenLyrics> chooseLyrics (const std::vector<LyricsResult>&, doub
     it (transcribed lines start early, often from the silence before the phrase). */
 void snapToSinging (std::vector<LyricLine>&, const juce::AudioBuffer<float>& vocal, double rate, double within = 4.0);
 
+/** After the lyrics as a whole are lined up, each line is pulled onto the sung phrase nearest to it
+    (within `window` seconds), so a recording that differs here and there from the release stays in time. */
+void refineToSinging (std::vector<LyricLine>&, const juce::AudioBuffer<float>& vocal, double rate, double window = 1.5);
+
+/** Lines heard by listening, without the ones nobody sings (the vocal is silent there), Whisper's
+    usual inventions ("Thank you.", "Thanks for watching") and a line repeated more than twice in a row. */
+std::vector<LyricLine> keepSungLines (const std::vector<LyricLine>&, const juce::AudioBuffer<float>& vocal, double rate);
+
 /** Lines without times (pasted from a lyrics site), each given the start of a sung phrase in turn. */
 std::vector<LyricLine> timeToPhrases (const juce::StringArray& lines, const juce::AudioBuffer<float>& vocal, double rate);
 }

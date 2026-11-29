@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Theme.h"
+#include "Stage.h"
 
 namespace ts
 {
@@ -27,6 +27,7 @@ private:
     void timerCallback() override;
     void refresh();
 
+    stage::StageLook look;
     juce::OwnedArray<Item> items;
     juce::TextButton doneButton { "Done" };
 };

@@ -12,7 +12,7 @@ struct Transcriber
     /** Whisper is part of this build (Apple Silicon). */
     static bool isBuiltIn();
 
-    /** The model to use: the multilingual one Setup installs, else the small one used for development. */
+    /** The model to use: the multilingual one Setup installs (the small test model invents lines over music). */
     static juce::File modelFile();
     /** Where Setup puts the multilingual model (large-v3-turbo, about 1.6 GB). */
     static juce::File installedModel();

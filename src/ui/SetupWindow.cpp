@@ -1,4 +1,5 @@
 #include "SetupWindow.h"
+#include "Stage.h"
 #include "core/Permissions.h"
 #include "karaoke/SongDownload.h"
 #include "karaoke/VocalSeparator.h"
@@ -95,7 +96,7 @@ namespace
 //==============================================================================
 struct SetupPanel::Item : juce::Component
 {
-    juce::String title, why, actionName;
+    juce::String title, why, actionName, iconName;
     std::function<bool()> ready;
     std::function<juce::String()> blocked;          // why it can't be installed here (empty if it can)
     std::function<void (std::shared_ptr<Progress>)> install;
@@ -103,9 +104,10 @@ struct SetupPanel::Item : juce::Component
     juce::TextButton button;
     juce::String note;
 
-    Item (juce::String t, juce::String w, juce::String action) : title (t), why (w), actionName (action)
+    Item (juce::String t, juce::String w, juce::String action, juce::String icon) : title (t), why (w), actionName (action), iconName (icon)
     {
         button.setButtonText (action);
+        stage::style (button, "primary", "download");
         button.onClick = [this]
         {
             if (running != nullptr || install == nullptr) return;
@@ -138,7 +140,7 @@ struct SetupPanel::Item : juce::Component
         }
         else if (isReady)
         {
-            note = "Ready";
+            note = {};
         }
         else if (why.isNotEmpty())
         {
@@ -150,31 +152,63 @@ struct SetupPanel::Item : juce::Component
 
     void paint (juce::Graphics& g) override
     {
-        auto r = getLocalBounds().reduced (4);
-        g.setColour (colours::raised);
-        g.fillRoundedRectangle (r.toFloat(), 10.0f);
-        r = r.reduced (16, 10);
+        auto card = getLocalBounds().reduced (0, 6).toFloat();
+        stage::paintGlass (g, card, 16.0f);
+        auto r = card.reduced (18.0f, 14.0f).toNearestInt();
         auto isReady = ready();
 
-        auto mark = r.removeFromLeft (24).withSizeKeepingCentre (16, 16).toFloat();
-        g.setColour (isReady ? colours::ok : colours::amber);
-        g.fillEllipse (mark);
-        r.removeFromLeft (10);
-        r.removeFromRight (button.isVisible() ? 150 : 0);
+        // A gradient badge with the item's icon.
+        auto badge = r.removeFromLeft (52).withSizeKeepingCentre (52, 52).toFloat();
+        if (isReady) g.setGradientFill (stage::brandGradient (badge));
+        else         g.setColour (juce::Colours::white.withAlpha (0.10f));
+        g.fillRoundedRectangle (badge, 14.0f);
+        stage::drawIcon (g, iconName, badge.reduced (15.0f), juce::Colours::white);
+        r.removeFromLeft (16);
+        r.removeFromRight (button.isVisible() ? 150 : 110);
 
         g.setColour (colours::text);
-        g.setFont (fonts::ui (15.0f, fonts::Weight::semibold));
-        g.drawText (title, r.removeFromTop (22), juce::Justification::centredLeft, true);
+        g.setFont (fonts::ui (16.0f, fonts::Weight::semibold));
+        g.drawText (title, r.removeFromTop (24), juce::Justification::centredLeft, true);
         g.setColour (colours::dim);
-        g.setFont (fonts::ui (12.5f));
-        g.drawFittedText (why, r.removeFromTop (34), juce::Justification::topLeft, 2);
-        g.setColour (isReady ? colours::ok : note.startsWith ("Installing") || running != nullptr ? colours::text : colours::amber);
-        g.drawText (note, r, juce::Justification::centredLeft, true);
+        g.setFont (fonts::ui (13.0f));
+        g.drawFittedText (why, r.removeFromTop (36), juce::Justification::topLeft, 2);
+
+        // Installing: a thin bar and what's happening. Otherwise any note (why it can't, what went wrong).
+        if (running != nullptr)
+        {
+            auto f = running->fraction.load();
+            auto bar = r.removeFromTop (6).toFloat();
+            g.setColour (juce::Colours::white.withAlpha (0.10f));
+            g.fillRoundedRectangle (bar, 3.0f);
+            g.setGradientFill (stage::brandGradient (bar));
+            g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.04f, 1.0f, f < 0.0f ? 0.3f : f)), 3.0f);
+            r.removeFromTop (4);
+        }
+
+        if (! isReady && note.isNotEmpty())
+        {
+            g.setColour (running != nullptr ? colours::text : colours::amber);
+            g.setFont (fonts::ui (12.5f));
+            g.drawText (note, r, juce::Justification::topLeft, true);
+        }
+
+        // The state, on the right.
+        auto pill = card.reduced (18.0f, 0.0f).removeFromRight (96.0f).withSizeKeepingCentre (96.0f, 28.0f);
+
+        if (isReady)
+        {
+            g.setColour (colours::ok.withAlpha (0.16f));
+            g.fillRoundedRectangle (pill, 14.0f);
+            stage::drawIcon (g, "check", pill.removeFromLeft (34.0f).reduced (9.0f, 7.0f), colours::ok);
+            g.setColour (colours::ok);
+            g.setFont (fonts::ui (13.0f, fonts::Weight::semibold));
+            g.drawText ("Ready", pill.withTrimmedRight (12.0f), juce::Justification::centredLeft);
+        }
     }
 
     void resized() override
     {
-        button.setBounds (getLocalBounds().reduced (20).removeFromRight (130).withSizeKeepingCentre (130, 32));
+        button.setBounds (getLocalBounds().reduced (18, 0).removeFromRight (130).withSizeKeepingCentre (130, 40));
     }
 };
 
@@ -182,7 +216,7 @@ struct SetupPanel::Item : juce::Component
 SetupPanel::SetupPanel()
 {
     // 1. The microphone: macOS asks once; after a "no" it can only be changed in System Settings.
-    auto* mic = items.add (new Item ("Microphone access", "So Tracksmith can hear your microphone or audio interface.", "Allow"));
+    auto* mic = items.add (new Item ("Microphone access", "So Tracksmith can hear your microphone or audio interface.", "Allow", "mic"));
     mic->ready = [] { return hasMicrophonePermission(); };
     mic->install = [] (std::shared_ptr<Progress> p)
     {
@@ -198,7 +232,7 @@ SetupPanel::SetupPanel()
     };
 
     // 2. The vocal remover for karaoke (inside the app; fetched only if this copy lacks it).
-    auto* model = items.add (new Item ("Vocal remover (for karaoke)", "Takes the singing out of a song, on this Mac. About 170 MB.", "Install"));
+    auto* model = items.add (new Item ("Vocal remover (for karaoke)", "Takes the singing out of a song, on this Mac. About 170 MB.", "Install", "wave"));
     model->ready = [] { return VocalSeparator::isAvailable(); };
     model->blocked = [] { return isAppleSilicon() ? juce::String() : juce::String ("Needs a Mac with Apple Silicon (M1 or later)."); };
     model->install = [] (std::shared_ptr<Progress> p)
@@ -226,7 +260,7 @@ SetupPanel::SetupPanel()
     };
 
     // 3. yt-dlp, for YouTube links: through Homebrew when it's there, else yt-dlp's own Mac build.
-    auto* ytdlp = items.add (new Item ("YouTube links (yt-dlp)", "Lets you paste a YouTube link in Karaoke mode. For personal use only.", "Install"));
+    auto* ytdlp = items.add (new Item ("YouTube links (yt-dlp)", "Lets you paste a YouTube link in Karaoke mode. For personal use only.", "Install", "link"));
     ytdlp->ready = [] { return findDownloader().has_value(); };
     ytdlp->install = [] (std::shared_ptr<Progress> p)
     {
@@ -279,7 +313,7 @@ SetupPanel::SetupPanel()
 
     // 4. Lyrics by listening: Whisper's multilingual model, for songs whose lyrics aren't online.
     auto* whisper = items.add (new Item ("Lyrics by listening (Whisper)",
-                                         "Writes down the words for songs whose lyrics aren't online, such as Bengali songs. About 1.6 GB.", "Install"));
+                                         "Writes down the words for songs whose lyrics aren't online, such as Bengali songs. About 1.6 GB.", "Install", "lyrics"));
     whisper->ready = [] { return Transcriber::installedModel().existsAsFile(); };
     whisper->blocked = [] { return Transcriber::isBuiltIn() ? juce::String() : juce::String ("Needs a Mac with Apple Silicon (M1 or later)."); };
     whisper->install = [] (std::shared_ptr<Progress> p)
@@ -310,14 +344,16 @@ SetupPanel::SetupPanel()
     for (auto* i : items)
         addAndMakeVisible (i);
 
+    setLookAndFeel (&look);
+    stage::style (doneButton, "primary", "check");
     addAndMakeVisible (doneButton);
     doneButton.onClick = [this] { if (onDone) onDone(); };
-    setSize (620, 120 + items.size() * 96);
+    setSize (680, 236 + items.size() * 104);
     refresh();
     startTimerHz (5);
 }
 
-SetupPanel::~SetupPanel() = default;
+SetupPanel::~SetupPanel() { setLookAndFeel (nullptr); }
 
 bool SetupPanel::everythingReady()
 {
@@ -334,26 +370,48 @@ void SetupPanel::refresh()
 
 void SetupPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::base);
-    auto top = getLocalBounds().reduced (24, 18).removeFromTop (56);
+    stage::paintBackdrop (g, getLocalBounds());
+    auto r = getLocalBounds().reduced (32, 26);
+    auto top = r.removeFromTop (96);
+
+    auto logo = top.removeFromLeft (52).withSizeKeepingCentre (52, 52).toFloat();
+    juce::DropShadow (colours::accent.withAlpha (0.6f), 20, {}).drawForRectangle (g, logo.toNearestInt());
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (logo, 13.0f);
+        g.reduceClipRegion (clip);
+        g.drawImage (logoImage(), logo, juce::RectanglePlacement::fillDestination);
+    }
+    top.removeFromLeft (18);
+
+    int ready = 0;
+    for (auto* i : items) ready += i->ready() ? 1 : 0;
+
     g.setColour (colours::text);
-    g.setFont (fonts::ui (20.0f, fonts::Weight::bold));
-    g.drawText ("Setup", top.removeFromTop (28), juce::Justification::centredLeft);
+    g.setFont (fonts::ui (24.0f, fonts::Weight::bold));
+    g.drawText (ready == items.size() ? "Tracksmith is ready" : "Get Tracksmith ready", top.removeFromTop (34), juce::Justification::bottomLeft);
     g.setColour (colours::dim);
-    g.setFont (fonts::ui (13.0f));
-    g.drawText ("What Tracksmith needs on this Mac. Install what's missing; you can come back here from the menu.",
-                top, juce::Justification::centredLeft, true);
+    g.setFont (fonts::ui (13.5f));
+    g.drawText (juce::String (ready) + " of " + juce::String (items.size()) + " ready on this Mac. Install what's missing; it's all in the menu later.",
+                top.removeFromTop (24), juce::Justification::centredLeft, true);
+
+    auto bar = top.removeFromTop (16).withTrimmedTop (8).toFloat().withWidth (juce::jmin (360.0f, (float) top.getWidth()));
+    g.setColour (juce::Colours::white.withAlpha (0.10f));
+    g.fillRoundedRectangle (bar, 4.0f);
+    g.setGradientFill (stage::brandGradient (bar));
+    g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) ready / (float) juce::jmax (1, items.size())), 4.0f);
 }
 
 void SetupPanel::resized()
 {
-    auto r = getLocalBounds().reduced (20, 18);
-    r.removeFromTop (64);
-    doneButton.setBounds (r.removeFromBottom (32).removeFromRight (100));
-    r.removeFromBottom (8);
+    auto r = getLocalBounds().reduced (32, 26);
+    r.removeFromTop (110);
+    doneButton.setBounds (r.removeFromBottom (44).removeFromRight (130));
+    r.removeFromBottom (12);
 
     for (auto* i : items)
-        i->setBounds (r.removeFromTop (96));
+        i->setBounds (r.removeFromTop (104));
 }
 
 //==============================================================================
