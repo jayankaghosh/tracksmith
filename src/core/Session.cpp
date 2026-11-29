@@ -1331,6 +1331,35 @@ bool Session::removeEffect (te::Plugin& plugin)
     return true;
 }
 
+bool Session::copyEffects (int from, int to)
+{
+    auto* source = track (from);
+    auto* dest = track (to);
+
+    if (source == nullptr || dest == nullptr || from == to || isRecording())
+        return false;
+
+    beginGesture ("Copy effects");
+
+    for (auto* p : effectsOn (to))
+        removeEffect (*p);
+
+    for (auto* p : effectsOn (from))
+    {
+        // A copy with its own identity, so the two takes can be changed apart.
+        auto state = p->state.createCopy();
+        te::EditItemID::remapIDs (state, nullptr, [this] { return editPtr->createNewItemID(); });
+        insertUserPlugin (to, -1, "Copy effects", [this, state] { return editPtr->getPluginCache().createNewPlugin (state); });
+    }
+
+    if (auto* a = source->getVolumePlugin())
+        if (auto* b = dest->getVolumePlugin())
+            b->setVolumeDb (a->getVolumeDb());
+
+    endGesture();
+    return true;
+}
+
 bool Session::moveEffect (te::Plugin& plugin, int newPosition)
 {
     auto* list = plugin.getOwnerList();

@@ -337,29 +337,40 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
 
     for (auto* c : std::initializer_list<juce::Component*> { &chooseCard, &linkCard, &cancelButton, &librarySearch, &libraryView,
                                                              &playButton, &recordButton, &exportButton, &position, &timeLabel, &lengthLabel,
-                                                             &inputDevice, &micBox, &outputDevice, &hearYourself, &guide, &guideLabel,
+                                                             &inputDevice, &micBox, &outputDevice, &guide, &guideLabel, &music, &musicLabel,
                                                              &searchLyricsButton, &pasteLyricsButton, &earlierButton, &laterButton, &matchButton,
                                                              &takesPanel })
         addChildComponent (c);
 
-    takesPanel.onSelect = [this] (int t) { selectTake (t); };
+    takesPanel.onEffects = [this] (int t) { openEffects (t); };
     takesPanel.onRename = [this] (int t) { renameTakeAsk (t); };
     takesPanel.onDelete = [this] (int t) { deleteTakeAsk (t); };
-    takesPanel.onMatch = [this] (int t) { selectTake (t); matchToRecord(); };
+    takesPanel.onMatch = [this] (int t) { matchToRecord (t); };
     takesPanel.onSwitch = [this] (int t, bool on)
     {
-        if (session == nullptr || session->isRecording()) return;
+        if (session == nullptr) return;
+        if (t == vocalTrack) { setHearYourself (on); refreshTakes(); return; }
+        if (session->isRecording()) return;
         setTakeOn (*session, t, on);
         session->save();
         refreshTakes();
     };
+    takesPanel.onVolume = [this] (int t, float db) { if (session != nullptr) { setTakeVolume (*session, t, db); refreshTakes(); } };
+    takesPanel.onVolumeDone = [this] { if (session != nullptr && ! session->isRecording()) session->save(); };
 
     playButton.onClick = [this] { togglePlay(); };
     recordButton.onClick = [this] { record(); };
     exportButton.onClick = [this] { exportSong(); };
     searchLyricsButton.onClick = [this] { searchLyricsDialog(); };
     pasteLyricsButton.onClick = [this] { pasteLyrics(); };
-    matchButton.onClick = [this] { matchToRecord(); };
+    matchButton.onClick = [this]
+    {
+        // The newest recorded take.
+        auto takes = session != nullptr ? karaokeTakes (*session) : std::vector<Take>();
+        for (auto it = takes.rbegin(); it != takes.rend(); ++it)
+            if (it->recorded()) { matchToRecord (it->track); return; }
+        setStatus ("Record a take first, then it can be made to sound like the record.");
+    };
     playButton.setTooltip ("Play or pause (Space)");
     recordButton.setTooltip ("Record your voice (R)");
     matchButton.setTooltip ("Sets your voice's level, EQ, compression, reverb and echo to match the original singer");
@@ -414,17 +425,22 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
     };
 
     hearYourself.setTooltip ("Hear your voice through the effects while you sing. Use headphones, or the speakers will howl.");
-    hearYourself.onClick = [this]
+    hearYourself.onClick = [this] { setHearYourself (hearYourself.getToggleState()); };
+
+    // The song without its singer: its level.
+    music.setRange (TakesPanel::minDb, 6.0, 0.5);
+    music.setDoubleClickReturnValue (true, 0.0);
+    music.onValueChange = [this]
     {
-        if (session == nullptr) return;
-        auto on = hearYourself.getToggleState();
-
-        if (on && session->outputIsBuiltInSpeaker())
-            setStatus ("You're on the Mac's speakers: plug in headphones first, or your voice will feed back.");
-
-        session->setLiveMonitoring (on);
-        app.properties.getUserSettings()->setValue ("hearYourself", on);
+        if (session != nullptr && backingTrack >= 0)
+            if (auto* v = session->track (backingTrack)->getVolumePlugin())
+                v->setVolumeDb ((float) music.getValue());
     };
+    music.onDragEnd = [this] { if (session != nullptr && ! session->isRecording()) session->save(); };
+    music.setTooltip ("How loud the music is (double-click for 0 dB)");
+    musicLabel.setText ("Music", juce::dontSendNotification);
+    musicLabel.setFont (fonts::ui (13.5f, fonts::Weight::medium));
+    musicLabel.setColour (juce::Label::textColourId, colours::text);
 
     app.notify = [this] (const juce::String& message) { setStatus (message); };
     refreshHome();
@@ -640,13 +656,15 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
 
     // The karaoke tracks, by name: the original singer's, and the takes (the latest one chosen).
     for (int i = 0; i < session->numTracks(); ++i)
-        if (session->track (i)->getName().startsWith ("Original vocal"))
-            guideTrack = i;
+    {
+        auto name = session->track (i)->getName();
+        if (name.startsWith ("Original vocal")) guideTrack = i;
+        else if (name.startsWith ("Backing - ")) backingTrack = i;
+    }
 
-    if (auto takes = karaokeTakes (*session); ! takes.empty())
-        vocalTrack = takes.back().track;
-    else if (guideTrack >= 0)
-        vocalTrack = startNewTake (*session);   // every take was deleted: a fresh one to sing on
+    // The live take: an empty one to sing into, sounding like the last take (made if needed).
+    if (auto takes = karaokeTakes (*session); ! takes.empty() || guideTrack >= 0)
+        vocalTrack = startNewTake (*session, takes.empty() ? -1 : takes.back().track);
 
     if (vocalTrack < 0)
     {
@@ -668,11 +686,20 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
     auto hear = app.properties.getUserSettings()->getBoolValue ("hearYourself", false) && ! session->outputIsBuiltInSpeaker();
     session->setLiveMonitoring (hear);
     hearYourself.setToggleState (hear, juce::dontSendNotification);
-    session->onRecordingStopped = [this] { if (session != nullptr) { session->save(); matchToRecord(); } };
+    session->onRecordingStopped = [this]
+    {
+        if (session == nullptr) return;
+        auto name = karaokeTakes (*session).back().name;
+        makeLiveTake();
+        setStatus (name + " kept. Sing again for another take; Sound like the record is in its menu.");
+    };
     session->onTakeClipped = [this] (const juce::String& advice) { setStatus (advice); };
     session->onRecordingInterrupted = [this] (const juce::String& reason) { setStatus (reason); };
 
     guide.setValue (guideTrack >= 0 && ! session->track (guideTrack)->isMuted (false) ? 30.0 : 0.0, juce::dontSendNotification);
+
+    if (auto* v = backingTrack >= 0 ? session->track (backingTrack)->getVolumePlugin() : nullptr)
+        music.setValue (v->getVolumeDb(), juce::dontSendNotification);
     position.setRange (0.0, juce::jmax (1.0, session->edit().getLength().inSeconds()));
     refreshInputs();
     stage = Stage::ready;
@@ -691,6 +718,8 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
 
 void KaraokeView::closeSong()
 {
+    effectsSheet = nullptr;   // it shows this song's effects
+
     if (session != nullptr)
     {
         session->stop();
@@ -699,7 +728,7 @@ void KaraokeView::closeSong()
     }
 
     session = nullptr;
-    vocalTrack = guideTrack = -1;
+    vocalTrack = guideTrack = backingTrack = -1;
     lyrics.clear();
     stage = Stage::empty;
 }
@@ -950,21 +979,12 @@ void KaraokeView::record()
         return;
     }
 
-    // Every recording is a take of its own: nothing is recorded over.
-    auto input = session->trackInput (vocalTrack);
-    auto voice = vocalSettingsFrom (juce::JSON::parse (folder.root.getChildFile ("Voice.json")));
-    auto take = startNewTake (*session, voice ? &*voice : nullptr);
+    // The live take is recorded; when it stops, a fresh live take takes its place.
+    if (karaokeTakes (*session).back().recorded())
+        makeLiveTake();
 
-    if (take < 0)
-    {
-        setStatus ("Couldn't start a new take.");
-        return;
-    }
-
-    vocalTrack = take;
-    session->setTrackInput (take, input);
-    session->setArmed (take, true);
-    setTakeOn (*session, take, true);
+    session->setArmed (vocalTrack, true);
+    setTakeOn (*session, vocalTrack, true);
     recordStartedAt = session->position().inSeconds();
     session->toggleRecord();
 
@@ -973,25 +993,67 @@ void KaraokeView::record()
     refreshTakes();
 }
 
-void KaraokeView::selectTake (int track)
+void KaraokeView::makeLiveTake()
 {
-    if (session == nullptr || session->isRecording() || track == vocalTrack)
+    if (session == nullptr || session->isRecording())
         return;
 
-    // The chosen take listens to the mic (for Hear yourself); the rest are left alone.
     auto input = session->trackInput (vocalTrack);
+    auto live = startNewTake (*session, vocalTrack);
 
-    for (auto& t : karaokeTakes (*session))
-        session->setArmed (t.track, false);
+    if (live < 0)
+        return;
 
-    vocalTrack = track;
-
-    if (input.isNotEmpty())
-        session->setTrackInput (track, input);
-
-    session->setArmed (track, true);
+    vocalTrack = live;
+    if (input.isNotEmpty()) session->setTrackInput (live, input);
+    session->setArmed (live, true);
+    session->save();
     refreshInputs();
     refreshTakes();
+}
+
+void KaraokeView::setHearYourself (bool on)
+{
+    if (session == nullptr)
+        return;
+
+    if (on && session->outputIsBuiltInSpeaker())
+        setStatus ("You're on the Mac's speakers: plug in headphones first, or your voice will feed back.");
+
+    if (session->isRecording())
+        return;   // changing it now would end the take
+
+    session->setLiveMonitoring (on);
+    hearYourself.setToggleState (on, juce::dontSendNotification);
+    app.properties.getUserSettings()->setValue ("hearYourself", on);
+}
+
+void KaraokeView::openEffects (int track)
+{
+    if (session == nullptr)
+        return;
+
+    juce::String name;
+    for (auto& t : karaokeTakes (*session))
+        if (t.track == track) name = t.name;
+
+    auto live = track == vocalTrack;
+    effectsSheet = std::make_unique<EffectsSheet> (*session, track, live ? juce::String ("Effects on your voice") : "Effects on " + name,
+                                                   live ? juce::String ("Heard live as you sing (with Hear yourself on). Recording keeps them on the take.")
+                                                        : juce::String ("On this take when it plays, and in the export. Add, reorder, switch off or drag one away."));
+    effectsSheet->getRack().onMessage = [this] (const juce::String& m) { setStatus (m); };
+    effectsSheet->onClose = [safe = juce::Component::SafePointer<KaraokeView> (this)]
+    {
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe == nullptr) return;
+            safe->effectsSheet = nullptr;
+            if (safe->session != nullptr && ! safe->session->isRecording()) safe->session->save();
+            safe->grabKeyboardFocus();
+        });
+    };
+    effectsSheet->setAlwaysOnTop (true);
+    addAndMakeVisible (*effectsSheet);
 }
 
 void KaraokeView::refreshTakes()
@@ -999,9 +1061,15 @@ void KaraokeView::refreshTakes()
     if (session == nullptr)
         return;
 
-    auto recordingNow = session->isRecording();
-    if (takesPanel.set (karaokeTakes (*session), vocalTrack, recordingNow ? vocalTrack : -1,
-                        recordingNow ? session->position().inSeconds() - recordStartedAt : 0.0, position.getMaximum()))
+    TakesPanel::State st;
+    st.takes = karaokeTakes (*session);
+    st.liveTrack = vocalTrack;
+    st.recording = session->isRecording();
+    st.hearing = session->liveMonitoring();
+    st.recordedSeconds = st.recording ? session->position().inSeconds() - recordStartedAt : 0.0;
+    st.songSeconds = position.getMaximum();
+
+    if (takesPanel.set (std::move (st)))
         repaint (dockArea());   // the takes' lanes under the timeline
 }
 
@@ -1042,26 +1110,15 @@ void KaraokeView::deleteTakeAsk (int track)
                                                "It's taken out of this song. The recording itself stays in the song's Audio folder.", "Delete", "check");
     ask->onResult = [safe = juce::Component::SafePointer<KaraokeView> (this), track] (bool ok, const juce::String&)
     {
-        if (safe == nullptr || ! ok || safe->session == nullptr || safe->session->isRecording())
+        if (safe == nullptr || ! ok || safe->session == nullptr || safe->session->isRecording() || track == safe->vocalTrack)
             return;
 
         auto& s = *safe->session;
-        auto wasChosen = track == safe->vocalTrack;
-        auto input = s.trackInput (safe->vocalTrack);
         s.deleteTrack (track);
 
-        // Track numbers after it move down by one; a song always keeps a take to sing on.
-        auto takes = karaokeTakes (s);
-        if (wasChosen || takes.empty())
-            safe->vocalTrack = takes.empty() ? startNewTake (s) : takes.back().track;
-        else if (safe->vocalTrack > track)
-            --safe->vocalTrack;
-
-        if (safe->vocalTrack >= 0)
-        {
-            if (input.isNotEmpty()) s.setTrackInput (safe->vocalTrack, input);
-            s.setArmed (safe->vocalTrack, true);
-        }
+        for (auto* index : { &safe->vocalTrack, &safe->guideTrack, &safe->backingTrack })
+            if (*index > track)
+                --*index;   // the tracks after it move down by one
 
         s.save();
         safe->refreshInputs();
@@ -1070,13 +1127,13 @@ void KaraokeView::deleteTakeAsk (int track)
     showSheet (std::move (ask));
 }
 
-void KaraokeView::matchToRecord()
+void KaraokeView::matchToRecord (int take)
 {
-    if (session == nullptr || vocalTrack < 0)
+    if (session == nullptr || session->track (take) == nullptr)
         return;
 
     // Your take, placed where it sits in the song, at the stems' rate.
-    auto* clip = dynamic_cast<te::WaveAudioClip*> (session->track (vocalTrack)->getClips().getFirst());
+    auto* clip = dynamic_cast<te::WaveAudioClip*> (session->track (take)->getClips().getFirst());
 
     if (clip == nullptr || ! vocalsFile.existsAsFile())
     {
@@ -1107,7 +1164,7 @@ void KaraokeView::matchToRecord()
 
                 job.match = matchVocal (take, reference, music, analysisRate, [&job] (float p) { job.progress = p; return ! job.cancelled.load(); });
             },
-            [this, track = vocalTrack] (Job& job)
+            [this, track = take] (Job& job)
             {
                 matchButton.setEnabled (true);
 
@@ -1119,8 +1176,6 @@ void KaraokeView::matchToRecord()
 
                 if (job.match && session->applyVocalSettings (track, *job.match))
                 {
-                    // Kept with the song: the next take starts from this sound, heard live as it's sung.
-                    folder.root.getChildFile ("Voice.json").replaceWithText (juce::JSON::toString (toVar (*job.match)));
                     session->save();
                     setStatus ("Your voice now sounds like the record: level, EQ, compression, reverb"
                                + juce::String (job.match->effects.size() > 3 ? " and echo" : "") + " matched. Press Play to hear it.");
@@ -1409,7 +1464,6 @@ void KaraokeView::timerCallback()
         micBox.setEnabled (! wasRecording);
         inputDevice.setEnabled (! wasRecording);
         outputDevice.setEnabled (! wasRecording);
-        hearYourself.setEnabled (! wasRecording);
         exportButton.setEnabled (! wasRecording);
     }
 
@@ -1633,6 +1687,9 @@ void KaraokeView::resized()
     if (sheet != nullptr)
         sheet->setBounds (getLocalBounds());
 
+    if (effectsSheet != nullptr)
+        effectsSheet->setBounds (getLocalBounds());
+
     auto ready = stage == Stage::ready, home = stage == Stage::empty, preparingNow = stage == Stage::preparing;
     auto r = getLocalBounds();
     auto header = r.removeFromTop (76).reduced (24, 20);
@@ -1651,7 +1708,7 @@ void KaraokeView::resized()
     linkButton.setEnabled (! preparingNow);
 
     for (auto* c : std::initializer_list<juce::Component*> { &playButton, &recordButton, &exportButton, &position, &timeLabel, &lengthLabel,
-                                                             &inputDevice, &outputDevice, &hearYourself, &guide, &guideLabel, &matchButton,
+                                                             &inputDevice, &outputDevice, &guide, &guideLabel, &music, &musicLabel, &matchButton,
                                                              &searchLyricsButton, &pasteLyricsButton, lyricsView.get(), &takesPanel })
         c->setVisible (ready);
 
@@ -1735,10 +1792,11 @@ void KaraokeView::resized()
     bottom.removeFromLeft (14);
     outputDevice.setBounds (bottom.removeFromLeft (juce::jmin (230, bottom.getWidth() / 4)));
     bottom.removeFromLeft (20);
-    hearYourself.setBounds (bottom.removeFromLeft (150));
+    musicLabel.setBounds (bottom.removeFromLeft (52));
+    music.setBounds (bottom.removeFromLeft (juce::jmin (150, bottom.getWidth() / 2)));
     bottom.removeFromLeft (16);
     guideLabel.setBounds (bottom.removeFromLeft (104));
-    guide.setBounds (bottom.removeFromLeft (juce::jmin (180, bottom.getWidth())));
+    guide.setBounds (bottom.removeFromLeft (juce::jmin (150, bottom.getWidth())));
 
     // Lyric tools, small, at the top right of the lyrics.
     r.removeFromBottom (getHeight() - dockArea().getY());
@@ -1813,6 +1871,7 @@ juce::PopupMenu KaraokeWindow::getMenuForIndex (int, const juce::String&)
     m.addItem ("Choose Song...", [this] { content->chooseSong(); });
     m.addItem ("YouTube Link...", [this] { content->pasteLink(); });
     m.addItem ("Export", [this] { content->exportSong(); });
+    m.addItem ("Effects on Your Voice...", [this] { content->openVoiceEffects(); });
     m.addSeparator();
     m.addItem ("Restart Audio", [this] { app.restartAudio(); });
     m.addItem ("Setup...", [this] { if (app.openSetup) app.openSetup(); });

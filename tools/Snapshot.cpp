@@ -133,6 +133,9 @@ int main (int argc, char** argv)
             if (argc > 4 && ! early)
                 view.setPosition (juce::String (argv[4]).getDoubleValue());
 
+            if (argc > 5 && juce::String (argv[5]) == "effects")
+                view.openVoiceEffects();
+
             for (int i = 0; i < 50; ++i)   // a second for the screen to catch up with the new position
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
 

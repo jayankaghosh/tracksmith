@@ -215,6 +215,9 @@ public:
     /** Adds an effect (at position, or at the end of the chain); returns nullptr if it can't. */
     te::Plugin* addEffect (ChainRef, const juce::String& effectId, int position = -1);
     bool removeEffect (te::Plugin&);
+    /** Gives track `to` copies of track `from`'s effects (in place of its own) and its volume, as one
+        undo step. Refused while recording. */
+    bool copyEffects (int from, int to);
     /** True when a chain has no room for another effect. */
     bool isChainFull (ChainRef) const;
     /** Why an effect could not be added, in words for the user. */
