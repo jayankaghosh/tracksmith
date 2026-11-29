@@ -43,6 +43,8 @@ struct PluginCatalogueTests : juce::UnitTest
         plugins.createDirectory();
         plugins.getChildFile ("Good.fakeplugin").replaceWithText ("effect Fake Delay 512\neffect Fake Gain 0\n");
         plugins.getChildFile ("Synth.fakeplugin").replaceWithText ("instrument Fake Synth\n");
+        // Like Apple's speech synthesizer: not an instrument, but it takes no audio in, so it can't be an effect.
+        plugins.getChildFile ("Speech.fakeplugin").replaceWithText ("generator Fake Speech\n");
         plugins.getChildFile ("Broken.fakeplugin").replaceWithText ("fail\n");
         writeOtherArchBinary (plugins.getChildFile ("Old.fakeplugin"));
         auto settings = test::tempDir().getChildFile ("Plugins.settings");
@@ -57,6 +59,7 @@ struct PluginCatalogueTests : juce::UnitTest
             expect (! result.cancelled);
             expect (names (cat.usableEffects()) == juce::StringArray ({ "Fake Delay", "Fake Gain" }), names (cat.usableEffects()).joinIntoString (","));
             expect (names (cat.allFound()).contains ("Fake Synth"), "instruments are found");
+            expect (names (cat.allFound()).contains ("Fake Speech"), "generators are found, but not offered as effects");
             expect (cat.skippedFiles().contains (plugins.getChildFile ("Broken.fakeplugin").getFullPathName()));
             expect (cat.intelOnlyFiles().contains (plugins.getChildFile ("Old.fakeplugin").getFullPathName()));
             expectEquals (test::FakePluginFormat::scansOf[plugins.getChildFile ("Old.fakeplugin").getFullPathName()], 0, "never loaded");
