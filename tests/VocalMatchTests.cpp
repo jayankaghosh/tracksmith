@@ -115,6 +115,17 @@ struct VocalMatchTests : juce::UnitTest
             compare (got, want);
         }
 
+        beginTest ("heavy reverb on the record doesn't read as dynamics");
+        {
+            // The same singing, once dry and once in a big hall: their loud-versus-soft spread is the same.
+            VocalSettings hall;
+            hall.effects = { { "reverb", { { "mix", 45 }, { "decay", 3.0f }, { "size", 85 } } } };
+            auto wet = processWith (hall, dry, rate);
+            auto singing = singingFrames (dry, rate);
+            auto a = measureVoice (dry, song, singing, rate), b = measureVoice (wet, song, singing, rate);
+            expectWithinAbsoluteError (b.range, a.range, 2.0f, "dry " + juce::String (a.range) + " vs hall " + juce::String (b.range));
+        }
+
         beginTest ("a take that already sounds like the record is left nearly alone");
         {
             auto settings = matchVocal (dry, dry, song, rate, [] (float) { return true; });

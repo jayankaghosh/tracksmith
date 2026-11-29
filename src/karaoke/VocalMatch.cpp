@@ -101,28 +101,29 @@ VoiceProfile measureVoice (const juce::AudioBuffer<float>& voice, const juce::Au
 
     p.levelVsMusic = (float) (10.0 * std::log10 (juce::jmax (1.0e-12, ve) / juce::jmax (1.0e-12, me)));
 
-    // Range: how much louder the loud phrases are than the soft ones, which is what a compressor
-    // evens out. A phrase is a run of at least 200 ms where this voice is sounding (reverb tails are
-    // far below its phrases and barely move their loudness).
+    // Range: how much louder the loud passages are than the soft ones, which is what a compressor
+    // evens out. Loudness is taken over 400 ms windows where the singer is singing, weighted by
+    // energy, so room noise, breaths and reverb tails between notes barely count.
     auto ownTop = *std::max_element (v.begin(), v.begin() + (long) n);
-    std::vector<float> phrases;
+    std::vector<float> windows;
 
-    for (size_t i = 0; i < n;)
+    for (size_t w = 0; w + 20 <= n; w += 20)
     {
-        if (! (singing[i] && v[i] > ownTop - 25.0f)) { ++i; continue; }
-
-        auto from = i;
+        int sung = 0;
         double e = 0.0;
 
-        for (; i < n && v[i] > ownTop - 25.0f; ++i)
-            e += power (v[i]);
+        for (auto k = w; k < w + 20; ++k)
+        {
+            sung += singing[k] ? 1 : 0;
+            e += power (v[k]);
+        }
 
-        if (i - from >= 10)
-            phrases.push_back ((float) (10.0 * std::log10 (e / (double) (i - from))));
+        if (sung >= 12)
+            windows.push_back ((float) (10.0 * std::log10 (juce::jmax (1.0e-15, e / 20.0))));
     }
 
-    std::sort (phrases.begin(), phrases.end());
-    p.range = phrases.size() < 3 ? 0.0f : phrases[(size_t) ((phrases.size() - 1) * 0.9)] - phrases[(size_t) ((phrases.size() - 1) * 0.1)];
+    std::sort (windows.begin(), windows.end());
+    p.range = windows.size() < 3 ? 0.0f : windows[(size_t) ((windows.size() - 1) * 0.9)] - windows[(size_t) ((windows.size() - 1) * 0.1)];
 
     // Ring-out: where the voice suddenly falls away at the end of a phrase, what is left 100-400 ms
     // later against its last 300 ms. Dry, it drops to nothing; with reverb or echo a tail carries on.
@@ -218,7 +219,7 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
                                          const juce::AudioBuffer<float>& musicIn, double rate,
                                          const std::function<bool (float)>& progress)
 {
-    // Up to a minute of the song, from just before the singing starts, is plenty to judge by (and quick).
+    // Up to a minute and a half of the song, from just before the singing starts, is plenty to judge by.
     auto singingAll = singingFrames (referenceIn, rate);
     auto first = std::find (singingAll.begin(), singingAll.end(), true);
 
@@ -227,7 +228,7 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
 
     auto frame = frameLength (rate);
     auto start = juce::jmax (0, (int) (first - singingAll.begin()) * frame - (int) (rate * 0.5));
-    auto length = juce::jmin ((int) (rate * 60.0), referenceIn.getNumSamples() - start);
+    auto length = juce::jmin ((int) (rate * 90.0), referenceIn.getNumSamples() - start);
     auto take = crop (takeIn, start, length), reference = crop (referenceIn, start, length), music = crop (musicIn, start, length);
     auto singing = singingFrames (reference, rate);
 
@@ -238,10 +239,46 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
         return {};
 
     int step = 0;
-    constexpr int steps = 6 + 4 * 6 + 3 + 21 + 3;
+    constexpr int steps = 2 + 6 * 4 + 1 + 21 + 3;
     auto next = [&] { return progress ((float) ++step / steps); };
 
-    // 1. Compression, for the record's dynamic range.
+    // 1. EQ in four wide bands, nudged towards the record's tone (worked out first: cutting boom or
+    //    hiss changes how even the voice is, which the compressor is then chosen for).
+    struct Band { const char* freq; const char* gain; const char* q; float hz; size_t from, to; };
+    static const Band bands[] = { { "b1freq", "b1gain", "b1q", 150.0f, 0, 1 }, { "b2freq", "b2gain", "b2q", 500.0f, 2, 3 },
+                                  { "b3freq", "b3gain", "b3q", 2500.0f, 4, 5 }, { "b4freq", "b4gain", "b4q", 8000.0f, 6, 7 } };
+    std::array<float, 4> gains {};
+    float highCut = 20000.0f;
+    auto eqValues = [&]
+    {
+        std::vector<std::pair<juce::String, float>> v { { "highcut", highCut } };
+        for (size_t b = 0; b < 4; ++b)
+        {
+            v.push_back ({ bands[b].freq, bands[b].hz });
+            v.push_back ({ bands[b].gain, gains[b] });
+            v.push_back ({ bands[b].q, 0.7f });
+        }
+        return v;
+    };
+    auto nudgeEq = [&] (const juce::AudioBuffer<float>& source)
+    {
+        auto now = measureVoice (runEffect ("eq", eqValues(), source, rate), music, singing, rate);
+
+        for (size_t b = 0; b < 4; ++b)
+        {
+            auto want = 0.5f * (target.tone[bands[b].from] + target.tone[bands[b].to]);
+            auto have = 0.5f * (now.tone[bands[b].from] + now.tone[bands[b].to]);
+            gains[b] = juce::jlimit (-12.0f, 12.0f, gains[b] + 0.8f * (want - have));
+        }
+    };
+
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        nudgeEq (take);
+        if (! next()) return {};
+    }
+
+    // 2. Compression, for the record's dynamic range, judged through that EQ.
     std::vector<float> loud;
     auto takeLevels = frameDb (take, rate);
     for (size_t i = 0; i < juce::jmin (takeLevels.size(), singing.size()); ++i)
@@ -251,7 +288,7 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
 
     std::vector<std::pair<juce::String, float>> bestComp;
     juce::AudioBuffer<float> compressed = take;
-    float bestError = std::abs (dryTake.range - target.range);
+    float bestError = std::abs (measureVoice (runEffect ("eq", eqValues(), take, rate), music, singing, rate).range - target.range);
 
     for (float ratio : { 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f })
         for (float below : { 4.0f, 10.0f, 16.0f, 22.0f })
@@ -259,7 +296,7 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
             std::vector<std::pair<juce::String, float>> comp { { "threshold", p90 - below }, { "ratio", ratio }, { "attack", 5.0f },
                                                                { "release", 120.0f }, { "knee", 6.0f }, { "makeup", 0.0f } };
             auto out = runEffect ("compressor", comp, take, rate);
-            auto error = std::abs (measureVoice (out, music, singing, rate).range - target.range) + ratio * 0.02f;
+            auto error = std::abs (measureVoice (runEffect ("eq", eqValues(), out, rate), music, singing, rate).range - target.range) + ratio * 0.02f;
 
             if (error < bestError)
             {
@@ -271,41 +308,23 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
             if (! next()) return {};
         }
 
-    // 2. EQ in four wide bands, nudged towards the record's tone a few times.
-    struct Band { const char* freq; const char* gain; const char* q; float hz; size_t from, to; };
-    static const Band bands[] = { { "b1freq", "b1gain", "b1q", 150.0f, 0, 1 }, { "b2freq", "b2gain", "b2q", 500.0f, 2, 3 },
-                                  { "b3freq", "b3gain", "b3q", 2500.0f, 4, 5 }, { "b4freq", "b4gain", "b4q", 8000.0f, 6, 7 } };
-    std::array<float, 4> gains {};
-    auto eqValues = [&]
+    // 3. One more EQ nudge, now that the compressor is in; and if the top band can't take off
+    //    enough hiss and air (a bright mic against an old, dark record), the high cut does the rest.
+    nudgeEq (compressed);
+    auto equalised = runEffect ("eq", eqValues(), compressed, rate);
+
+    for (float cut : { 12000.0f, 9000.0f, 7000.0f })
     {
-        std::vector<std::pair<juce::String, float>> v;
-        for (size_t b = 0; b < 4; ++b)
-        {
-            v.push_back ({ bands[b].freq, bands[b].hz });
-            v.push_back ({ bands[b].gain, gains[b] });
-            v.push_back ({ bands[b].q, 0.7f });
-        }
-        return v;
-    };
+        if (measureVoice (equalised, music, singing, rate).tone[7] - target.tone[7] < 6.0f)
+            break;
 
-    juce::AudioBuffer<float> equalised = compressed;
-
-    for (int pass = 0; pass < 3; ++pass)
-    {
-        auto now = measureVoice (equalised, music, singing, rate);
-
-        for (size_t b = 0; b < 4; ++b)
-        {
-            auto want = 0.5f * (target.tone[bands[b].from] + target.tone[bands[b].to]);
-            auto have = 0.5f * (now.tone[bands[b].from] + now.tone[bands[b].to]);
-            gains[b] = juce::jlimit (-12.0f, 12.0f, gains[b] + 0.8f * (want - have));
-        }
-
+        highCut = cut;
         equalised = runEffect ("eq", eqValues(), compressed, rate);
-        if (! next()) return {};
     }
 
-    // 3. Reverb (and echo if reverb alone can't ring out as long), for the record's space.
+    if (! next()) return {};
+
+    // 4. Reverb (and echo if reverb alone can't ring out as long), for the record's space.
     std::vector<std::pair<juce::String, float>> bestReverb;
     juce::AudioBuffer<float> spaced = equalised;
     auto ringNow = measureVoice (equalised, music, singing, rate).ringOut;
@@ -356,7 +375,7 @@ std::optional<VocalSettings> matchVocal (const juce::AudioBuffer<float>& takeIn,
         }
     }
 
-    // 4. Volume last, so the voice sits in the music as the record's does.
+    // 5. Volume last, so the voice sits in the music as the record's does.
     VocalSettings settings;
     if (! bestComp.empty())   settings.effects.push_back ({ "compressor", bestComp });
     settings.effects.push_back ({ "eq", eqValues() });
