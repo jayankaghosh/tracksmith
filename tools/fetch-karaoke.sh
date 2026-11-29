@@ -33,7 +33,9 @@ if [[ -f third_party/onnxruntime/lib/libonnxruntime.1.dylib && ! -d third_party/
     mv third_party/onnxruntime/LICENSE third_party/onnxruntime/ThirdPartyNotices.txt third_party/onnxruntime/arm64/ 2>/dev/null || true
 fi
 
-for chip in ${1:-arm64 x86_64}; do
+if [[ -n "${1:-}" ]]; then chips=("$1"); else chips=(arm64 x86_64); fi
+
+for chip in "${chips[@]}"; do
     read version sha folder <<< "$(runtime "$chip")"
     dest=third_party/onnxruntime/$chip
 

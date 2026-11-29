@@ -60,7 +60,12 @@ The first time you open Tracksmith, it checks what it needs: microphone access, 
 
 ## Install
 
-Tracksmith runs on **macOS** (Apple Silicon recommended; karaoke needs it). Windows and Linux are planned.
+Tracksmith runs on **macOS**, as two apps each built for its own chip:
+
+- **Apple Silicon** (M1 and later), macOS 12 or later
+- **Intel**, macOS 13.4 or later
+
+Windows, Linux, Android and iPhone versions are on the way.
 
 There's no download yet, so for now you build it yourself. It takes about fifteen minutes.
 
@@ -77,14 +82,12 @@ git clone https://github.com/jayankaghosh/tracksmith.git
 cd tracksmith
 git -C libs/tracktion_engine config submodule.modules/juce.url https://github.com/juce-framework/JUCE.git
 git submodule update --init --recursive
-tools/fetch-karaoke.sh
 ```
 
 **3. Build it and put it in Applications:**
 
 ```bash
-cmake -B build-rel -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-rel
+tools/build-release.sh $(uname -m)
 tools/install-app.sh
 ```
 

@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 version=$(sed -n 's/^project(Tracksmith VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 mkdir -p dist
 
-for chip in ${1:-arm64 x86_64}; do
+if [[ -n "${1:-}" ]]; then chips=("$1"); else chips=(arm64 x86_64); fi
+
+for chip in "${chips[@]}"; do
     tools/fetch-karaoke.sh "$chip"
     dir=build-rel-$chip
     cmake -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$chip"
