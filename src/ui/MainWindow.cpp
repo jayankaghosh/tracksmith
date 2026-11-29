@@ -98,7 +98,7 @@ void MainComponent::ensureMicrophoneAccess (std::function<void()> then)
         if (! granted)
         {
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Tracksmith can't hear your audio interface",
-                "Allow it in System Settings > Privacy & Security > Microphone, then try again.");
+                microphoneAccessAdvice() + " Then try again.");
             return;
         }
 

@@ -83,6 +83,11 @@ juce::File VocalSeparator::modelFile()
     if (inApp.existsAsFile())
         return inApp;
 
+    // Windows: in Models next to the exe.
+    if (auto besideExe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("Models").getChildFile (name);
+        besideExe.existsAsFile())
+        return besideExe;
+
     // Installed by Setup when this copy of the app came without it.
     if (auto installed = toolsDir().getSiblingFile ("Models").getChildFile (name); installed.existsAsFile())
         return installed;

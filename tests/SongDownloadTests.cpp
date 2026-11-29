@@ -77,12 +77,18 @@ struct SongDownloadTests : juce::UnitTest
             expectEquals (found[1].getFileName(), juce::String ("Dont-Cry-SnapYT.App.mp3"));
         }
 
-        beginTest ("the downloader is looked for where Homebrew and Tracksmith's setup put it");
+        beginTest ("the downloader is looked for where package managers and Tracksmith's setup put it");
         {
             auto places = downloaderPlaces();
+           #if JUCE_WINDOWS
+            expect (installedDownloader() == toolsDir().getChildFile ("yt-dlp.exe"));
+            expect (places.contains (juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Microsoft/WinGet/Links/yt-dlp.exe")));
+           #else
+            expect (installedDownloader() == toolsDir().getChildFile ("yt-dlp"));
             expect (places.contains (juce::File ("/opt/homebrew/bin/yt-dlp")));
             expect (places.contains (juce::File ("/usr/local/bin/yt-dlp")));
-            expect (places.contains (toolsDir().getChildFile ("yt-dlp")));
+           #endif
+            expect (places.contains (installedDownloader()));
         }
     }
 };

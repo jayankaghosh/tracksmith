@@ -71,6 +71,7 @@ set(TS_CORE_SOURCES
     src/core/InputPeaks.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/InputLevel_mac.cpp>
     src/core/Recovery.cpp
+    src/core/ThreadPriority.cpp
     src/core/Autosaver.cpp
     src/core/Permissions_other.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/core/Permissions_mac.mm>
@@ -105,7 +106,6 @@ set(TS_UI_SOURCES
 )
 
 set(TS_DEFINITIONS
-    JUCE_PLUGINHOST_AU=1
     JUCE_PLUGINHOST_VST3=1
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_STRICT_REFCOUNTEDPOINTER=1
@@ -113,6 +113,24 @@ set(TS_DEFINITIONS
     JUCE_WEB_BROWSER=0
     JUCE_DISPLAY_SPLASH_SCREEN=0
     TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
+
+if(APPLE)
+    list(APPEND TS_DEFINITIONS JUCE_PLUGINHOST_AU=1)
+endif()
+
+# Windows: ASIO for the lowest latency, when Steinberg's SDK is given (it can't be redistributed):
+#   cmake -B build -DASIO_SDK_DIR=C:/path/to/asiosdk
+# Without it the app uses WASAPI (and DirectSound).
+set(ASIO_SDK_DIR "" CACHE PATH "Steinberg ASIO SDK folder (Windows only)")
+set(TS_ASIO_INCLUDE "")
+if(WIN32 AND ASIO_SDK_DIR)
+    if(NOT EXISTS ${ASIO_SDK_DIR}/common/iasiodrv.h)
+        message(FATAL_ERROR "ASIO_SDK_DIR has no common/iasiodrv.h: ${ASIO_SDK_DIR}")
+    endif()
+    list(APPEND TS_DEFINITIONS JUCE_ASIO=1)
+    set(TS_ASIO_INCLUDE ${ASIO_SDK_DIR}/common)
+    message(STATUS "Audio: ASIO enabled")
+endif()
 
 # Loudness measurement (EBU R128 / ITU-R BS.1770), MIT licence
 add_library(ts_ebur128 STATIC libs/libebur128/ebur128/ebur128.c)
@@ -143,12 +161,17 @@ set(TS_LIBS
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
 # ---- Karaoke: ONNX Runtime and the vocals model (tools/fetch-karaoke.sh puts them in third_party) ----
-set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/${TS_MAC_CHIP})
+if(WIN32)
+    set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/win-x64)
+else()
+    set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/${TS_MAC_CHIP})
+endif()
 set(TS_KARAOKE_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/models/htdemucs_ft_vocals_fp16weights.onnx)
 
 if(APPLE AND EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib AND EXISTS ${TS_KARAOKE_MODEL})
@@ -159,32 +182,60 @@ if(APPLE AND EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib AND EXISTS ${TS_KAR
         INTERFACE_INCLUDE_DIRECTORIES ${TS_ORT_DIR}/include)
     set(TS_HAVE_ONNXRUNTIME 1)
     message(STATUS "Karaoke: ONNX Runtime and vocals model found")
+elseif(WIN32 AND EXISTS ${TS_ORT_DIR}/lib/onnxruntime.dll AND EXISTS ${TS_KARAOKE_MODEL})
+    # tools/fetch-karaoke.ps1 puts the x64 runtime here; the .dll is copied next to each exe.
+    add_library(ts_onnxruntime SHARED IMPORTED)
+    set_target_properties(ts_onnxruntime PROPERTIES
+        IMPORTED_LOCATION ${TS_ORT_DIR}/lib/onnxruntime.dll
+        IMPORTED_IMPLIB ${TS_ORT_DIR}/lib/onnxruntime.lib
+        INTERFACE_INCLUDE_DIRECTORIES ${TS_ORT_DIR}/include)
+    set(TS_HAVE_ONNXRUNTIME 1)
+    message(STATUS "Karaoke: ONNX Runtime and vocals model found")
 else()
     set(TS_HAVE_ONNXRUNTIME 0)
-    message(STATUS "Karaoke: run tools/fetch-karaoke.sh to enable vocal removal")
+    if(WIN32)
+        message(STATUS "Karaoke: run tools/fetch-karaoke.ps1 to enable vocal removal")
+    else()
+        message(STATUS "Karaoke: run tools/fetch-karaoke.sh to enable vocal removal")
+    endif()
 endif()
 
 # ---- Lyrics by listening: whisper.cpp (libs/whisper.cpp): on the GPU on Apple Silicon, on the CPU on
-#      Intel. The model is installed by Setup (or third_party/whisper for development). ----
+#      Intel Macs. On Windows, Vulkan when its SDK is installed, else the CPU (AVX2).
+#      The model is installed by Setup (or third_party/whisper for development). ----
 set(TS_WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libs/whisper.cpp)
 
-if(APPLE AND EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
+if((APPLE OR WIN32) AND EXISTS ${TS_WHISPER_DIR}/CMakeLists.txt)
     set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    # Not tuned to the build machine; on x64 AVX2 is set below (every Windows 11 PC has it).
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-    set(GGML_BLAS ON CACHE BOOL "" FORCE)
+    if(APPLE)
+        set(GGML_BLAS ON CACHE BOOL "" FORCE)
 
-    if(TS_MAC_CHIP STREQUAL "x86_64")
-        # Intel: the CPU, with AVX2 (every Intel Mac on macOS 13.4 has it) and Accelerate.
-        set(GGML_METAL OFF CACHE BOOL "" FORCE)
-        foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
+        if(TS_MAC_CHIP STREQUAL "x86_64")
+            # Intel: the CPU, with AVX2 (every Intel Mac on macOS 13.4 has it) and Accelerate.
+            set(GGML_METAL OFF CACHE BOOL "" FORCE)
+            foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
+                set(${option} ON CACHE BOOL "" FORCE)
+            endforeach()
+        else()
+            # Apple Silicon: the GPU.
+            set(GGML_METAL ON CACHE BOOL "" FORCE)
+            set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+        endif()
+    else()
+        foreach(option GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C)
             set(${option} ON CACHE BOOL "" FORCE)
         endforeach()
-    else()
-        # Apple Silicon: the GPU.
-        set(GGML_METAL ON CACHE BOOL "" FORCE)
-        set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+        find_package(Vulkan QUIET COMPONENTS glslc)
+        if(Vulkan_FOUND AND Vulkan_GLSLC_EXECUTABLE)
+            set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+            message(STATUS "Lyrics by listening: on the GPU (Vulkan)")
+        else()
+            message(STATUS "Lyrics by listening: on the CPU (install the Vulkan SDK for the GPU)")
+        endif()
     endif()
     # Built into the app, not as libraries beside it (whisper.cpp's own option would make them shared).
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -202,7 +253,7 @@ function(ts_configure target)
     target_compile_definitions(${target} PRIVATE ${TS_DEFINITIONS})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-stretch/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-linear/include)
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/signalsmith-linear/include ${TS_ASIO_INCLUDE})
     target_link_libraries(${target} PRIVATE ${TS_LIBS})
     target_compile_definitions(${target} PRIVATE TS_HAVE_ONNXRUNTIME=${TS_HAVE_ONNXRUNTIME}
                                TS_KARAOKE_MODEL_PATH="${TS_KARAOKE_MODEL}")
@@ -213,15 +264,65 @@ function(ts_configure target)
     endif()
     if(TS_HAVE_ONNXRUNTIME)
         target_link_libraries(${target} PRIVATE ts_onnxruntime)
-        set_target_properties(${target} PROPERTIES BUILD_RPATH "${TS_ORT_DIR}/lib;@executable_path/../Frameworks")
+        if(APPLE)
+            set_target_properties(${target} PROPERTIES BUILD_RPATH "${TS_ORT_DIR}/lib;@executable_path/../Frameworks")
+        elseif(WIN32)
+            # Next to the exe, so it wins over the older onnxruntime.dll Windows keeps in System32.
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_ORT_DIR}/lib/onnxruntime.dll "$<TARGET_FILE_DIR:${target}>"
+                VERBATIM)
+        endif()
     endif()
     if(APPLE)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)
         target_link_libraries(${target} PRIVATE "-framework AVFoundation")
     endif()
+    if(MSVC)
+        # Sources hold UTF-8 text (lyrics scripts, symbols).
+        target_compile_options(${target} PRIVATE /utf-8)
+    endif()
 endfunction()
 
 # ---- App ----
+set(TS_APPLE_APP_OPTIONS "")
+if(APPLE)
+    # A song folder is a document: Finder shows it as one file, and double-clicking it opens Tracksmith.
+    set(TS_PLIST [[<plist><dict>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Tracksmith Song</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSTypeIsPackage</key><true/>
+            <key>LSItemContentTypes</key><array><string>com.tracksmith.song</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Tracksmith Song File</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key><array><string>com.tracksmith.songfile</string></array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.tracksmith.song</string>
+            <key>UTTypeDescription</key><string>Tracksmith Song</string>
+            <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tracksmith</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.tracksmith.songfile</string>
+            <key>UTTypeDescription</key><string>Tracksmith Song File</string>
+            <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+            <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tracksmithedit</string></array></dict>
+        </dict>
+    </array>
+    </dict></plist>]])
+    set(TS_APPLE_APP_OPTIONS PLUGINHOST_AU TRUE PLIST_TO_MERGE "${TS_PLIST}")
+endif()
+
 juce_add_gui_app(Tracksmith
     PRODUCT_NAME "Tracksmith"
     COMPANY_NAME "Tracksmith"
@@ -229,41 +330,7 @@ juce_add_gui_app(Tracksmith
     VERSION ${PROJECT_VERSION}
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Tracksmith needs access to your audio interface to record."
-    PLUGINHOST_AU TRUE
-    # A song folder is a document: Finder shows it as one file, and double-clicking it opens Tracksmith.
-    PLIST_TO_MERGE [[<plist><dict>
-        <key>CFBundleDocumentTypes</key>
-        <array>
-            <dict>
-                <key>CFBundleTypeName</key><string>Tracksmith Song</string>
-                <key>CFBundleTypeRole</key><string>Editor</string>
-                <key>LSHandlerRank</key><string>Owner</string>
-                <key>LSTypeIsPackage</key><true/>
-                <key>LSItemContentTypes</key><array><string>com.tracksmith.song</string></array>
-            </dict>
-            <dict>
-                <key>CFBundleTypeName</key><string>Tracksmith Song File</string>
-                <key>CFBundleTypeRole</key><string>Editor</string>
-                <key>LSHandlerRank</key><string>Owner</string>
-                <key>LSItemContentTypes</key><array><string>com.tracksmith.songfile</string></array>
-            </dict>
-        </array>
-        <key>UTExportedTypeDeclarations</key>
-        <array>
-            <dict>
-                <key>UTTypeIdentifier</key><string>com.tracksmith.song</string>
-                <key>UTTypeDescription</key><string>Tracksmith Song</string>
-                <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
-                <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tracksmith</string></array></dict>
-            </dict>
-            <dict>
-                <key>UTTypeIdentifier</key><string>com.tracksmith.songfile</string>
-                <key>UTTypeDescription</key><string>Tracksmith Song File</string>
-                <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
-                <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tracksmithedit</string></array></dict>
-            </dict>
-        </array>
-    </dict></plist>]]
+    ${TS_APPLE_APP_OPTIONS}
     ICON_BIG ${CMAKE_CURRENT_SOURCE_DIR}/assets/logo.png
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE)
@@ -290,13 +357,21 @@ ts_configure(Tracksmith)
 set(TS_SIGN_IDENTITY "Tracksmith Local Signing" CACHE STRING "Code-signing certificate for local builds")
 
 # The app carries the runtime and the model inside its bundle (before signing, which seals them).
-if(TS_HAVE_ONNXRUNTIME)
+if(APPLE AND TS_HAVE_ONNXRUNTIME)
     # The app only ever loads the runtime from inside itself, so a broken bundle can't go unnoticed.
     set_target_properties(Tracksmith PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path/../Frameworks")
     add_custom_command(TARGET Tracksmith POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Frameworks" "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Resources/Models"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Frameworks/"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_KARAOKE_MODEL} "$<TARGET_BUNDLE_CONTENT_DIR:Tracksmith>/Resources/Models/"
+        VERBATIM)
+endif()
+
+# On Windows the model sits in Models next to the exe (the runtime is copied by ts_configure).
+if(WIN32 AND TS_HAVE_ONNXRUNTIME)
+    add_custom_command(TARGET Tracksmith POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Tracksmith>/Models"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_KARAOKE_MODEL} "$<TARGET_FILE_DIR:Tracksmith>/Models/"
         VERBATIM)
 endif()
 

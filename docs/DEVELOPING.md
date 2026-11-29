@@ -22,6 +22,24 @@ open build/Tracksmith_artefacts/Debug/Tracksmith.app
 
 Apple Silicon and Intel are separate apps, each built for its own chip (no universal binary, so neither gives anything up): a build is for this Mac's chip unless `-DCMAKE_OSX_ARCHITECTURES=arm64` or `x86_64` says otherwise. `tools/build-release.sh` builds both Release apps and zips them into `dist/` (`Tracksmith-<version>-AppleSilicon.zip`, `Tracksmith-<version>-Intel.zip`); `tools/build-release.sh $(uname -m)` builds just this Mac's. The Intel test suite runs on Apple Silicon through Rosetta: `cmake -B build-x86_64 -G Ninja -DCMAKE_OSX_ARCHITECTURES=x86_64 && cmake --build build-x86_64 --target TracksmithTests && arch -x86_64 build-x86_64/TracksmithTests_artefacts/Debug/TracksmithTests`. Then `tools/install-app.sh` copies this Mac's build into /Applications (for Spotlight and Launchpad; songs double-clicked in Finder open that copy). Run the script again after each Release build.
 
+## Build (Windows, x64)
+
+Requirements: Visual Studio 2022 with "Desktop development with C++" (it includes CMake). Optional: the Steinberg ASIO SDK for the lowest-latency audio, and the Vulkan SDK so lyrics by listening runs on the GPU (without it, whisper.cpp runs on the CPU with AVX2).
+
+```powershell
+git -C libs/tracktion_engine config submodule.modules/juce.url https://github.com/juce-framework/JUCE.git
+git submodule update --init --recursive
+powershell -ExecutionPolicy Bypass -File tools\fetch-karaoke.ps1
+cmake -B build -A x64 -DASIO_SDK_DIR=C:/path/to/asiosdk
+cmake --build build --config Debug
+.\build\TracksmithTests_artefacts\Debug\TracksmithTests.exe
+.\build\Tracksmith_artefacts\Debug\Tracksmith.exe
+```
+
+Leave out `-DASIO_SDK_DIR` to build without ASIO (WASAPI and DirectSound only); Steinberg's licence doesn't allow the SDK in this repository. `fetch-karaoke.ps1` puts ONNX Runtime 1.31.1 for x64 in `third_party\onnxruntime\win-x64`; the build copies `onnxruntime.dll` next to each exe (ahead of the older copy Windows keeps in System32) and the model into `Models` beside `Tracksmith.exe`. Setup's tools and models go in `%LOCALAPPDATA%\Tracksmith`. VST3 plugins are hosted; AU is Mac only.
+
+GitHub Actions (`.github/workflows/build.yml`) builds and runs the tests on Windows and macOS for every push.
+
 To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folder ./build/TracksmithTests_artefacts/Debug/TracksmithTests Fixtures`.
 
 ## Status

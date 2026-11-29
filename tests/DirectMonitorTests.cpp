@@ -26,6 +26,16 @@ struct DirectMonitorTests : juce::UnitTest
             expect (DirectMonitor::isBuiltInSpeaker ("Mac mini Speakers"));
             expect (! DirectMonitor::isBuiltInSpeaker ("Scarlett 2i2 USB"));
             expect (! DirectMonitor::isBuiltInSpeaker ("External Headphones"));
+
+            // Windows: every output is "Speakers (...)"; only the PC's own sound chip counts.
+            expect (DirectMonitor::isBuiltInSpeaker ("Speakers (Realtek(R) Audio)"));
+            expect (DirectMonitor::isBuiltInSpeaker ("Speakers (Conexant SmartAudio HD)"));
+            expect (DirectMonitor::isBuiltInSpeaker ("Speakers (Intel Smart Sound Technology for MIPI SoundWire Audio)"));
+            expect (DirectMonitor::isBuiltInSpeaker ("Speakers (High Definition Audio Device)"));
+            expect (! DirectMonitor::isBuiltInSpeaker ("Speakers (Focusrite USB Audio)"));
+            expect (! DirectMonitor::isBuiltInSpeaker ("Speakers (2- Scarlett 2i2 USB)"));
+            expect (! DirectMonitor::isBuiltInSpeaker ("Focusrite USB ASIO"));
+            expect (! DirectMonitor::isBuiltInSpeaker ("Headphones (Realtek(R) Audio)"));
         }
 
         beginTest ("nothing is heard until an input is chosen");
