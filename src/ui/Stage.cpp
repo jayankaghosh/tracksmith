@@ -317,14 +317,14 @@ void StageLook::fillTextEditorBackground (juce::Graphics& g, int w, int h, juce:
 {
     auto r = juce::Rectangle<float> ((float) w, (float) h).reduced (0.5f);
     g.setColour (juce::Colours::white.withAlpha (0.065f));
-    g.fillRoundedRectangle (r, r.getHeight() / 2.0f);
+    g.fillRoundedRectangle (r, juce::jmin (r.getHeight() / 2.0f, 22.0f));
 }
 
 void StageLook::drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::TextEditor& e)
 {
     auto r = juce::Rectangle<float> ((float) w, (float) h).reduced (0.5f);
     g.setColour (e.hasKeyboardFocus (true) ? colours::accent : juce::Colours::white.withAlpha (0.12f));
-    g.drawRoundedRectangle (r, r.getHeight() / 2.0f, e.hasKeyboardFocus (true) ? 1.5f : 1.0f);
+    g.drawRoundedRectangle (r, juce::jmin (r.getHeight() / 2.0f, 22.0f), e.hasKeyboardFocus (true) ? 1.5f : 1.0f);
 }
 
 //==============================================================================

@@ -862,24 +862,39 @@ void KaraokeView::searchLyricsDialog()
 
 void KaraokeView::pasteLyrics()
 {
-    auto* w = new juce::AlertWindow ("Paste lyrics", "Paste the words, one line per sung line. Tracksmith times them to the singing.",
-                                     juce::MessageBoxIconType::NoIcon);
-    w->addTextEditor ("t", juce::SystemClipboard::getTextFromClipboard());
-    if (auto* editor = w->getTextEditor ("t")) { editor->setMultiLine (true, true); editor->setReturnKeyStartsNewLine (true); editor->setSize (460, 260); }
-    w->addButton ("Use these", 1);
-    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<KaraokeView> (this), w] (int r)
+    auto ask = std::make_unique<stage::Sheet> ("lyrics", "Paste lyrics",
+                                               "One line per sung line. Tracksmith times them to the singing.", "Use these", "check");
+    ask->addEditor (juce::SystemClipboard::getTextFromClipboard(), "Paste the words here", true);
+    ask->onResult = [safe = juce::Component::SafePointer<KaraokeView> (this)] (bool ok, const juce::String& text)
     {
-        if (safe == nullptr || r != 1 || safe->session == nullptr)
+        if (safe == nullptr || ! ok || safe->session == nullptr)
             return;
 
-        auto texts = juce::StringArray::fromLines (w->getTextEditorContents ("t"));
+        auto texts = juce::StringArray::fromLines (text);
         texts.trim();
         texts.removeEmptyStrings();
         auto lines = timeToPhrases (texts, readMono (safe->vocalsFile), analysisRate);
         safe->folder.root.getChildFile ("Lyrics.lrc").replaceWithText (toLrc (lines));
         safe->setLyrics (lines, "Lyrics pasted and timed to the singing. Nudge them with Earlier and Later if they're off.");
-    }), true);
+    };
+    showSheet (std::move (ask));
+}
+
+void KaraokeView::showSheet (std::unique_ptr<stage::Sheet> s)
+{
+    auto answer = std::move (s->onResult);
+    s->onResult = [safe = juce::Component::SafePointer<KaraokeView> (this), answer] (bool ok, const juce::String& text)
+    {
+        // Closed after this click is over, then answered.
+        juce::MessageManager::callAsync ([safe, answer, ok, text]
+        {
+            if (safe == nullptr) return;
+            safe->sheet = nullptr;
+            if (answer) answer (ok, text);
+        });
+    };
+    sheet = std::move (s);
+    addAndMakeVisible (*sheet);
 }
 
 //==============================================================================
@@ -995,22 +1010,22 @@ void KaraokeView::pasteLink()
         return;
     }
 
-    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Songs from YouTube",
-        "Tracksmith can download a song's audio from a YouTube link so you can sing along to it.\n\n"
-        "By clicking I agree you confirm that:\n"
-        "- you'll use downloaded songs for your own personal practice only;\n"
-        "- you won't publish, share, sell or monetize them, or anything you make with them;\n"
-        "- you're responsible for following YouTube's terms and the songs' copyright.",
-        "I agree", "Cancel", this,
-        juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<KaraokeView> (this)] (int result)
-        {
-            if (safe == nullptr || result != 1)
-                return;
+    auto ask = std::make_unique<stage::Sheet> ("link", "Songs from YouTube",
+        juce::String::fromUTF8 ("Tracksmith can download a song's audio from a YouTube link so you can sing along to it. By clicking I agree you confirm that:\n\n"
+                                "\xe2\x80\xa2  you'll use downloaded songs for your own personal practice only;\n"
+                                "\xe2\x80\xa2  you won't publish, share, sell or monetize them, or anything you make with them;\n"
+                                "\xe2\x80\xa2  you're responsible for following YouTube's terms and the songs' copyright."),
+        "I agree", "check");
+    ask->onResult = [safe = juce::Component::SafePointer<KaraokeView> (this)] (bool ok, const juce::String&)
+    {
+        if (safe == nullptr || ! ok)
+            return;
 
-            safe->app.properties.getUserSettings()->setValue ("youtubeAgreed", true);
-            safe->app.properties.saveIfNeeded();
-            safe->askForLink();
-        }));
+        safe->app.properties.getUserSettings()->setValue ("youtubeAgreed", true);
+        safe->app.properties.saveIfNeeded();
+        safe->askForLink();
+    };
+    showSheet (std::move (ask));
 }
 
 void KaraokeView::askForLink()
@@ -1023,22 +1038,22 @@ void KaraokeView::askForLink()
     }
 
     auto clipboard = juce::SystemClipboard::getTextFromClipboard().trim();
-    auto* w = new juce::AlertWindow ("YouTube link", "Paste the link to the song:", juce::MessageBoxIconType::NoIcon);
-    w->addTextEditor ("link", isVideoLink (clipboard) ? clipboard : juce::String());
-    w->addButton ("Get song", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe = juce::Component::SafePointer<KaraokeView> (this), w] (int r)
+    auto ask = std::make_unique<stage::Sheet> ("link", "Sing a song from YouTube", "Paste the link to the song. Its audio is downloaded, then the vocals are taken out.",
+                                               "Get song", "download");
+    ask->addEditor (isVideoLink (clipboard) ? clipboard : juce::String(), "https://www.youtube.com/watch?v=...", false);
+    ask->onResult = [safe = juce::Component::SafePointer<KaraokeView> (this)] (bool ok, const juce::String& text)
     {
-        if (safe == nullptr || r != 1)
+        if (safe == nullptr || ! ok)
             return;
 
-        auto link = w->getTextEditorContents ("link").trim();
+        auto link = text.trim();
 
         if (isVideoLink (link))
             safe->startDownload (link);
         else
             safe->setStatus ("That isn't a YouTube link.");
-    }), true);
+    };
+    showSheet (std::move (ask));
 }
 
 void KaraokeView::startDownload (const juce::String& link)
@@ -1404,8 +1419,8 @@ void KaraokeView::paint (juce::Graphics& g)
     }
     else if (stage == Stage::preparing)
     {
-        // A ring that fills as the song is prepared.
-        auto centre = r.getCentre().toFloat().translated (0.0f, -30.0f);
+        // A ring that fills as the song is prepared, placed from Cancel below it so the two never meet.
+        auto centre = cancelButton.getBounds().toFloat().getCentre().translated (0.0f, -210.0f);
         auto ring = juce::Rectangle<float> (150.0f, 150.0f).withCentre (centre);
         g.setColour (juce::Colours::white.withAlpha (0.08f));
         g.drawEllipse (ring, 10.0f);
@@ -1458,6 +1473,9 @@ void KaraokeView::paint (juce::Graphics& g)
 
 void KaraokeView::resized()
 {
+    if (sheet != nullptr)
+        sheet->setBounds (getLocalBounds());
+
     auto ready = stage == Stage::ready, home = stage == Stage::empty, preparingNow = stage == Stage::preparing;
     auto r = getLocalBounds();
     auto header = r.removeFromTop (76).reduced (24, 20);
@@ -1492,7 +1510,7 @@ void KaraokeView::resized()
         b->setVisible (home);
 
     if (preparingNow)
-        cancelButton.setBounds (r.getCentreX() - 60, r.getCentreY() + 110, 120, 38);
+        cancelButton.setBounds (juce::Rectangle<int> (120, 38).withCentre ({ r.getCentreX(), r.getCentreY() + 150 }));
 
     if (home)
     {
