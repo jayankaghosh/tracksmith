@@ -24,7 +24,7 @@ public:
     /** A song file to sing (vocals are removed first), or a karaoke song made before. */
     void openSong (const juce::File&);
     void chooseSong();
-    /** A YouTube link: a one-time personal-use agreement, then yt-dlp downloads the audio. */
+    /** A link to a song (recogniseLink knows which kinds): a one-time personal-use agreement, then yt-dlp downloads the audio. */
     void pasteLink();
     void exportSong();
     /** The effects on your live voice (heard as you sing, kept on the next take). */
@@ -97,6 +97,10 @@ private:
     juce::File backingFile, vocalsFile;
     int vocalTrack = -1, guideTrack = -1, backingTrack = -1;   // vocalTrack: the live take, sung into next
     std::vector<LyricLine> lyrics;
+    // What's shown: the lyrics, in English letters when they're in Bengali or Hindi script and that's on.
+    std::vector<LyricLine> shownLyrics;
+    juce::String shownKey;
+    bool englishLetters = false;   // the song's own script until English letters is chosen
 
     enum class Stage { empty, preparing, ready } stage = Stage::empty;
     std::vector<std::shared_ptr<Job>> jobs;
@@ -106,9 +110,9 @@ private:
     double statusAt = 0.0;
 
     // Header
-    juce::TextButton libraryButton { "Library" }, chooseButton { "Choose song" }, linkButton { "YouTube link" }, studioButton { "Studio" };
+    juce::TextButton newSongButton { "New song" }, studioButton { "Studio" };
     // Home
-    juce::TextButton chooseCard { "Choose a song" }, linkCard { "Paste a YouTube link" }, cancelButton { "Cancel" };
+    juce::TextButton chooseCard { "Choose a song" }, linkCard { "From a link" }, cancelButton { "Cancel" };
     juce::TextEditor librarySearch;
     std::unique_ptr<LibraryList> library;
     juce::Viewport libraryView;
@@ -117,7 +121,8 @@ private:
     // Singing
     stage::RoundButton playButton { stage::RoundButton::Kind::play }, recordButton { stage::RoundButton::Kind::record };
     juce::TextButton exportButton { "Export" }, matchButton { "Sound like the record" };
-    juce::TextButton searchLyricsButton { "Find lyrics" }, pasteLyricsButton { "Paste lyrics" }, earlierButton { "Earlier" }, laterButton { "Later" };
+    juce::TextButton searchLyricsButton { "Find lyrics" }, pasteLyricsButton { "Paste lyrics" }, earlierButton { "Earlier" }, laterButton { "Later" },
+                     scriptButton { "English letters" };
     juce::ToggleButton hearYourself { "Hear yourself" };
     juce::ComboBox inputDevice, micBox, outputDevice;
     juce::Slider position { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox },

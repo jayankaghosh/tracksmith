@@ -76,11 +76,11 @@ int main (int argc, char** argv)
         struct Backdrop : juce::Component { void paint (juce::Graphics& g) override { ts::stage::paintBackdrop (g, getLocalBounds()); } } back;
         back.setSize (980, 680);
         auto paste = juce::String (argv[3]) == "paste";
-        ts::stage::Sheet sheet ("link", paste ? "Paste lyrics" : "Sing a song from YouTube",
+        ts::stage::Sheet sheet ("link", paste ? "Paste lyrics" : "Sing a song from a link",
                                 paste ? "One line per sung line. Tracksmith times them to the singing."
                                       : "Paste the link to the song. Its audio is downloaded, then the vocals are taken out.",
                                 paste ? "Use these" : "Get song", paste ? "check" : "download");
-        sheet.addEditor (paste ? "Wise men say\nOnly fools rush in" : "", "https://www.youtube.com/watch?v=...", paste);
+        sheet.addEditor (paste ? "Wise men say\nOnly fools rush in" : "", "https://youtu.be/...", paste);
         back.addAndMakeVisible (sheet);
         write (back, juce::File (argv[2]));
         back.removeAllChildren();
@@ -118,6 +118,7 @@ int main (int argc, char** argv)
     {
         {
             ts::AppContext app (*engine, properties);
+            properties.getUserSettings()->setValue ("lyricsInEnglishLetters", argc > 5 && juce::String (argv[5]) == "english");
             ts::KaraokeView view (app);
             view.setSize (1100, 720);
             if (juce::String (argv[2]) != "-")   // "-": the empty screen, before a song is chosen

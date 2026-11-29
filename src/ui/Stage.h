@@ -14,7 +14,7 @@ void paintGlass (juce::Graphics&, juce::Rectangle<float>, float radius);
 juce::ColourGradient brandGradient (juce::Rectangle<float>);
 
 /** Icons in a 16 x 16 box, like the app's others. */
-juce::Path icon (const juce::String& name);   // mic, note, link, wave, lyrics, sparkle, download, check, studio, play, pause, record, stop, export
+juce::Path icon (const juce::String& name);   // mic, note, link, wave, lyrics, sparkle, download, check, studio, play, pause, record, stop, export, external, plus
 void drawIcon (juce::Graphics&, const juce::String& name, juce::Rectangle<float>, juce::Colour);
 
 /** Buttons take a "style" (primary: the brand gradient; glass; danger) and an optional "icon". */

@@ -1,5 +1,6 @@
 #include "KaraokeView.h"
 #include "karaoke/Takes.h"
+#include "karaoke/Transliterate.h"
 #include "LyricsFinder.h"
 #include "Theme.h"
 #include "core/Exporter.h"
@@ -292,16 +293,21 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
     addChildComponent (*lyricsView);
 
     // Header
-    stage::style (libraryButton, "glass", "note");
-    stage::style (chooseButton, "glass", "download");
-    stage::style (linkButton, "glass", "link");
-    stage::style (studioButton, "glass", "studio");
-    libraryButton.onClick = [this] { showLibrary(); };
-    chooseButton.onClick = [this] { chooseSong(); };
-    linkButton.onClick = [this] { pasteLink(); };
+    stage::style (newSongButton, "glass", "plus");
+    stage::style (studioButton, "glass", "external");
+    studioButton.setTooltip ("Opens Studio in its own window");
+    newSongButton.onClick = [this]
+    {
+        // One way in for another song: one sung before, a file, or a link.
+        juce::PopupMenu menu;
+        menu.addItem ("From your library", [this] { showLibrary(); });
+        menu.addItem ("Choose a song file...", [this] { chooseSong(); });
+        menu.addItem ("From a link...", [this] { pasteLink(); });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&newSongButton).withMinimumWidth (newSongButton.getWidth()));
+    };
     studioButton.onClick = [this] { if (onSwitchToStudio) onSwitchToStudio(); };
 
-    for (auto* b : { &libraryButton, &chooseButton, &linkButton, &studioButton })
+    for (auto* b : { &newSongButton, &studioButton })
         addAndMakeVisible (b);
 
     // Home
@@ -339,7 +345,7 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
                                                              &playButton, &recordButton, &exportButton, &position, &timeLabel, &lengthLabel,
                                                              &inputDevice, &micBox, &outputDevice, &guide, &guideLabel, &music, &musicLabel,
                                                              &searchLyricsButton, &pasteLyricsButton, &earlierButton, &laterButton, &matchButton,
-                                                             &takesPanel })
+                                                             &scriptButton, &takesPanel })
         addChildComponent (c);
 
     takesPanel.onEffects = [this] (int t) { openEffects (t); };
@@ -384,6 +390,19 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
         setStatus (by < 0 ? "Lyrics moved earlier." : "Lyrics moved later.");
     };
     earlierButton.onClick = [nudge] { nudge (-0.25); };
+
+    // Bengali or Hindi lyrics in English letters, or in their own script.
+    englishLetters = app.properties.getUserSettings()->getBoolValue ("lyricsInEnglishLetters", false);
+    stage::style (scriptButton, "glass", "lyrics");
+    scriptButton.setAlwaysOnTop (true);
+    scriptButton.setTooltip ("Show the lyrics in English letters, or in the song's own script");
+    scriptButton.onClick = [this]
+    {
+        englishLetters = ! englishLetters;
+        app.properties.getUserSettings()->setValue ("lyricsInEnglishLetters", englishLetters);
+        shownKey = {};
+        resized();
+    };
     laterButton.onClick = [nudge] { nudge (0.25); };
 
     position.setRange (0.0, 1.0);
@@ -1220,15 +1239,15 @@ void KaraokeView::askForLink()
 {
     if (! findDownloader())
     {
-        setStatus ("YouTube links need yt-dlp. Install it in Setup, then paste the link again.");
+        setStatus ("Song links need yt-dlp. Install it in Setup, then paste the link again.");
         if (app.openSetup) app.openSetup();
         return;
     }
 
     auto clipboard = juce::SystemClipboard::getTextFromClipboard().trim();
-    auto ask = std::make_unique<stage::Sheet> ("link", "Sing a song from YouTube", "Paste the link to the song. Its audio is downloaded, then the vocals are taken out.",
+    auto ask = std::make_unique<stage::Sheet> ("link", "Sing a song from a link", "Paste a link to the song (YouTube for now: any kind of YouTube link works). Its audio is downloaded, then the vocals are taken out.",
                                                "Get song", "download");
-    ask->addEditor (isVideoLink (clipboard) ? clipboard : juce::String(), "https://www.youtube.com/watch?v=...", false);
+    ask->addEditor (isVideoLink (clipboard) ? clipboard : juce::String(), "https://youtu.be/...", false);
     ask->onResult = [safe = juce::Component::SafePointer<KaraokeView> (this)] (bool ok, const juce::String& text)
     {
         if (safe == nullptr || ! ok)
@@ -1239,7 +1258,7 @@ void KaraokeView::askForLink()
         if (isVideoLink (link))
             safe->startDownload (link);
         else
-            safe->setStatus ("That isn't a YouTube link.");
+            safe->setStatus ("Tracksmith can't get a song from that link yet. YouTube links work.");
     };
     showSheet (std::move (ask));
 }
@@ -1447,7 +1466,32 @@ void KaraokeView::timerCallback()
     if (lyricsJob != nullptr && lyrics.empty() && lyricsJob->progress > 0.0f)
         lyricsView->emptyText = "Listening for the lyrics... " + juce::String (juce::roundToInt (lyricsJob->progress * 100.0f)) + "%";
 
-    lyricsView->set (&lyrics, now);
+    // The shown lines are rebuilt when the lyrics or the script change; their times follow every frame (Earlier, Later).
+    auto key = juce::String ((int) lyrics.size()) + (englishLetters ? "e" : "o")
+             + (lyrics.empty() ? juce::String() : lyrics.front().text + lyrics.back().text);
+
+    if (key != shownKey)
+    {
+        shownKey = key;
+        shownLyrics = lyrics;
+
+        if (englishLetters)
+            for (auto& l : shownLyrics)
+                l.text = inEnglishLetters (l.text);
+
+        auto indic = std::any_of (lyrics.begin(), lyrics.end(), [] (auto& l) { return hasIndicLetters (l.text); });
+        // Back to the song's own script by its own name (বাংলা, हिन्दी).
+        auto bengali = std::any_of (lyrics.begin(), lyrics.end(), [] (auto& l)
+                                    { return l.text.containsAnyOf (juce::String::fromUTF8 ("অআইউএওকখগচজটডতদনপবমরলসহ")); });
+        scriptButton.setButtonText (englishLetters ? juce::String::fromUTF8 (bengali ? "বাংলা" : "हिन्दी") : juce::String ("English letters"));
+
+        resized();   // the button's width follows its label
+    }
+
+    for (size_t i = 0; i < shownLyrics.size() && i < lyrics.size(); ++i)
+        shownLyrics[i].time = lyrics[i].time;
+
+    lyricsView->set (&shownLyrics, now);
 
     if (! position.isMouseButtonDown())
         position.setValue (now, juce::dontSendNotification);
@@ -1574,7 +1618,7 @@ void KaraokeView::paint (juce::Graphics& g)
         g.fillPath (shape);
         g.setColour (colours::dim);
         g.setFont (fonts::ui (15.0f));
-        g.drawText ("Drop a song anywhere here, choose one, or paste a YouTube link.", hero.withTrimmedTop (92).withHeight (24), juce::Justification::centredTop);
+        g.drawText ("Drop a song anywhere here, choose one, or paste a link to it.", hero.withTrimmedTop (92).withHeight (24), juce::Justification::centredTop);
 
         auto captions = [&] (const juce::String& text, juce::Rectangle<int> above)
         {
@@ -1694,18 +1738,15 @@ void KaraokeView::resized()
     auto r = getLocalBounds();
     auto header = r.removeFromTop (76).reduced (24, 20);
 
-    for (auto* b : { &studioButton, &linkButton, &chooseButton, &libraryButton })
+    for (auto* b : { &studioButton, &newSongButton })
     {
         auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (13.0f, fonts::Weight::semibold), b->getButtonText()) + 58;
         b->setBounds (header.removeFromRight (w));
         header.removeFromRight (10);
     }
 
-    libraryButton.setVisible (ready);
-    chooseButton.setVisible (! home);
-    linkButton.setVisible (! home);
-    chooseButton.setEnabled (! preparingNow);
-    linkButton.setEnabled (! preparingNow);
+    newSongButton.setVisible (! home);   // the home screen is already these three ways in
+    newSongButton.setEnabled (! preparingNow);
 
     for (auto* c : std::initializer_list<juce::Component*> { &playButton, &recordButton, &exportButton, &position, &timeLabel, &lengthLabel,
                                                              &inputDevice, &outputDevice, &guide, &guideLabel, &music, &musicLabel, &matchButton,
@@ -1714,6 +1755,7 @@ void KaraokeView::resized()
 
     micBox.setVisible (ready && micBox.getNumItems() > 1);
     earlierButton.setVisible (ready && ! lyrics.empty());
+    scriptButton.setVisible (ready && std::any_of (lyrics.begin(), lyrics.end(), [] (auto& l) { return hasIndicLetters (l.text); }));
     laterButton.setVisible (ready && ! lyrics.empty());
     cancelButton.setVisible (preparingNow);
 
@@ -1812,6 +1854,11 @@ void KaraokeView::resized()
 
     takesPanel.setBounds (r.removeFromRight (juce::jlimit (240, 320, r.getWidth() / 3)).reduced (0, 12).withTrimmedRight (24));
     lyricsView->setBounds (r.reduced (20, 10));
+
+    // The script switch floats on the lyrics, small, in their lower corner.
+    auto w = juce::GlyphArrangement::getStringWidthInt (fonts::ui (12.0f, fonts::Weight::semibold), scriptButton.getButtonText()) + 48;
+    scriptButton.setBounds (lyricsView->getBounds().removeFromBottom (34).removeFromLeft (w).translated (8, -8));
+    scriptButton.toFront (false);
 }
 
 //==============================================================================
@@ -1869,7 +1916,7 @@ juce::PopupMenu KaraokeWindow::getMenuForIndex (int, const juce::String&)
 {
     juce::PopupMenu m;
     m.addItem ("Choose Song...", [this] { content->chooseSong(); });
-    m.addItem ("YouTube Link...", [this] { content->pasteLink(); });
+    m.addItem ("From a Link...", [this] { content->pasteLink(); });
     m.addItem ("Export", [this] { content->exportSong(); });
     m.addItem ("Effects on Your Voice...", [this] { content->openVoiceEffects(); });
     m.addSeparator();
