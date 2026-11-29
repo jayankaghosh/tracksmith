@@ -143,8 +143,10 @@ void SongWindows::close (MainComponent& content)
         return;
     }
 
-    // The last window closing quits, which keeps it in the list to reopen next time.
-    if (size() == 1 && ! closingAll)
+    // The last window closing quits (unless Karaoke is open), which keeps it in the list to reopen next time.
+    auto last = size() == 1 && ! closingAll;
+
+    if (last && ! (app.karaokeOpen && app.karaokeOpen()))
     {
         juce::JUCEApplication::getInstance()->systemRequestedQuit();
         return;
@@ -152,7 +154,9 @@ void SongWindows::close (MainComponent& content)
 
     content.closeSongDiscardingIfBlank();
     w->setVisible (false);
-    remember();
+
+    if (! last)
+        remember();
 
     // The window may be inside its own click handler right now, so it goes away just after.
     juce::MessageManager::callAsync ([this, w, alive = std::weak_ptr<bool> (alive)]
@@ -167,6 +171,18 @@ void SongWindows::close (MainComponent& content)
                 break;
             }
     });
+}
+
+void SongWindows::toFront()
+{
+    for (auto& w : windows)
+        if (w->isVisible())
+        {
+            w->toFront (true);
+            return;
+        }
+
+    openStartupSongs();
 }
 
 void SongWindows::closeAll()

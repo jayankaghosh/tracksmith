@@ -6,6 +6,7 @@
 #include "karaoke/Lyrics.h"
 #include "karaoke/KaraokeLibrary.h"
 #include "Sheet.h"
+#include "TakesPanel.h"
 
 namespace ts
 {
@@ -29,6 +30,10 @@ public:
     void setPosition (double seconds);
 
     std::function<void()> onSwitchToStudio;
+
+    /** The window came to the front: its song gets the audio interface. */
+    void windowActivated();
+    bool isRecording() const { return session != nullptr && session->isRecording(); }
 
     /** Where karaoke songs are kept: ~/Music/Tracksmith/Karaoke */
     static juce::File karaokeDir();
@@ -63,6 +68,11 @@ private:
     void setLyrics (std::vector<LyricLine>, const juce::String& note);
     void togglePlay();
     void record();
+    /** The take the mic, Sound like the record, rename and delete work on. */
+    void selectTake (int track);
+    void refreshTakes();
+    void renameTakeAsk (int track);
+    void deleteTakeAsk (int track);
     void matchToRecord();
     void setStatus (const juce::String&);
     void refreshInputs();
@@ -108,6 +118,8 @@ private:
                  guide { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label timeLabel, lengthLabel, guideLabel;
     std::unique_ptr<LyricsView> lyricsView;
+    TakesPanel takesPanel;
+    double recordStartedAt = 0.0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::unique_ptr<stage::Sheet> sheet;
     juce::File lastExport;
@@ -130,6 +142,9 @@ public:
     std::function<void()> onSwitchToStudio;
 
     void closeButtonPressed() override;
+    void activeWindowStatusChanged() override;
+    /** The close button: Main decides whether that quits or just closes Karaoke. */
+    std::function<void()> onClose;
 
 private:
     juce::StringArray getMenuBarNames() override { return { "Karaoke" }; }
