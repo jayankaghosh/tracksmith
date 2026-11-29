@@ -1,0 +1,165 @@
+#include "SongDownload.h"
+
+namespace ts
+{
+namespace
+{
+    juce::String withScheme (const juce::String& link)
+    {
+        auto s = link.trim();
+        return s.startsWithIgnoreCase ("http://") || s.startsWithIgnoreCase ("https://") ? s : "https://" + s;
+    }
+}
+
+bool isVideoLink (const juce::String& raw)
+{
+    auto link = withScheme (raw);
+
+    // One plain link: nothing that a shell, or the downloader, could read as something else.
+    if (link.containsAnyOf (" \t\n;|&`$<>\\\"'") || link.startsWith ("-"))
+        return false;
+
+    juce::URL url (link);
+    auto host = url.getDomain().toLowerCase();
+
+    if (! (link.startsWithIgnoreCase ("https://") || link.startsWithIgnoreCase ("http://")))
+        return false;
+
+    for (auto allowed : { "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be" })
+        if (host == allowed)
+            return true;
+
+    return false;
+}
+
+juce::StringArray downloadArguments (const juce::String& link, const juce::File& folder)
+{
+    return { "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
+             "--no-playlist",
+             "--newline", "--progress",
+             "-o", folder.getFullPathName() + "/%(title)s.%(ext)s",
+             "--print", "after_move:TRACKSMITH_FILE:%(filepath)s",
+             "--",
+             withScheme (link) };
+}
+
+std::optional<float> downloadProgress (const juce::String& line)
+{
+    auto s = line.trim();
+
+    if (! s.startsWith ("[download]") || ! s.containsChar ('%'))
+        return std::nullopt;
+
+    auto number = s.fromFirstOccurrenceOf ("[download]", false, false).upToFirstOccurrenceOf ("%", false, false).trim();
+
+    if (number.isEmpty() || ! number.containsOnly ("0123456789."))
+        return std::nullopt;
+
+    return juce::jlimit (0.0f, 1.0f, number.getFloatValue() / 100.0f);
+}
+
+juce::String downloadedFile (const juce::String& line)
+{
+    auto s = line.trim();
+    return s.startsWith ("TRACKSMITH_FILE:") ? s.fromFirstOccurrenceOf ("TRACKSMITH_FILE:", false, false) : juce::String();
+}
+
+juce::Array<juce::File> recentSongs (const juce::File& folder, juce::Time now, juce::RelativeTime maxAge)
+{
+    juce::Array<juce::File> songs;
+
+    for (auto& f : folder.findChildFiles (juce::File::findFiles, false))
+        if (! f.getFileName().startsWithChar ('.') && f.hasFileExtension ("mp3;m4a;aac;wav;aif;aiff;flac;caf;ogg")
+             && now - f.getLastModificationTime() <= maxAge)
+            songs.add (f);
+
+    std::sort (songs.begin(), songs.end(), [] (auto& a, auto& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+    return songs;
+}
+
+juce::File toolsDir()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+               .getChildFile ("Application Support").getChildFile ("Tracksmith").getChildFile ("Tools");
+}
+
+juce::Array<juce::File> downloaderPlaces()
+{
+    return { juce::File ("/opt/homebrew/bin/yt-dlp"), juce::File ("/usr/local/bin/yt-dlp"), toolsDir().getChildFile ("yt-dlp") };
+}
+
+std::optional<juce::File> findDownloader()
+{
+    for (auto& f : downloaderPlaces())
+        if (f.existsAsFile() && f.hasReadAccess())
+            return f;
+
+    return std::nullopt;
+}
+
+DownloadResult downloadSong (const juce::String& link, const juce::File& folder, const std::function<bool (float)>& progress)
+{
+    auto tool = findDownloader();
+
+    if (! tool)
+        return { {}, "yt-dlp isn't installed. Open Tracksmith > Setup to install it." };
+
+    if (! isVideoLink (link))
+        return { {}, "That isn't a YouTube link." };
+
+    folder.createDirectory();
+    juce::StringArray command { tool->getFullPathName() };
+    command.addArray (downloadArguments (link, folder));
+
+    juce::ChildProcess process;
+
+    if (! process.start (command, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
+        return { {}, "yt-dlp couldn't be started." };
+
+    juce::String pending, file, lastLines;
+    char buffer[1024];
+
+    // Read what it prints as it goes: progress lines, and at the end the file it wrote.
+    while (process.isRunning() || pending.isNotEmpty())
+    {
+        auto n = process.readProcessOutput (buffer, sizeof (buffer));
+
+        if (n > 0)
+            pending += juce::String::fromUTF8 (buffer, n);
+        else if (! process.isRunning())
+            pending += "\n";
+
+        while (pending.containsChar ('\n'))
+        {
+            auto line = pending.upToFirstOccurrenceOf ("\n", false, false);
+            pending = pending.fromFirstOccurrenceOf ("\n", false, false);
+
+            if (auto p = downloadProgress (line))
+            {
+                if (! progress (*p))
+                {
+                    process.kill();
+                    return { {}, "Stopped." };
+                }
+            }
+            else if (auto f = downloadedFile (line); f.isNotEmpty())
+            {
+                file = f;
+            }
+            else if (line.trim().isNotEmpty())
+            {
+                lastLines = line.trim();
+            }
+        }
+
+        if (n <= 0 && ! process.isRunning())
+            break;
+    }
+
+    if (file.isEmpty() || ! juce::File (file).existsAsFile())
+        return { {}, lastLines.startsWith ("ERROR:") ? lastLines.fromFirstOccurrenceOf ("ERROR:", false, false).trim()
+                                                      : juce::String ("The download didn't finish.") };
+
+    return { juce::File (file), {} };
+}
+}

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "MainWindow.h"
-#include "core/DeviceWatcher.h"
 
 namespace ts
 {
@@ -23,8 +22,6 @@ public:
     /** At quit: saves and closes every song. */
     void closeAll();
 
-    /** Closes the audio interface and opens it again, as restarting the app would. */
-    void restartAudio();
 
     /** How many windows are showing a song. */
     int size() const
@@ -40,7 +37,6 @@ private:
 
     AppContext& app;
     std::vector<std::unique_ptr<MainWindow>> windows;
-    std::unique_ptr<DeviceWatcher> deviceWatcher;
     bool closingAll = false;
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 };

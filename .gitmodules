@@ -13,3 +13,6 @@
 [submodule "libs/lame"]
 	path = libs/lame
 	url = https://github.com/rbrito/lame.git
+[submodule "libs/whisper.cpp"]
+	path = libs/whisper.cpp
+	url = https://github.com/ggml-org/whisper.cpp.git

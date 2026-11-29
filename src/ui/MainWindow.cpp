@@ -978,7 +978,7 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
         case commands::closeWindow:
             info.setActive (! recording && app.closeWindow != nullptr); break;
         case commands::restartAudio:
-            info.setActive (! recording && app.restartAudio != nullptr); break;
+            info.setActive (! recording); break;
         case commands::save: case commands::revealSong: case commands::togglePlay: case commands::record: case commands::toStart: case commands::toEnd: case commands::zoomIn: case commands::zoomOut:
             info.setActive (hasSong); break;
         case commands::addTrack: case commands::exportSong: case commands::karaoke: case commands::saveAs: case commands::renameSong:
@@ -1046,7 +1046,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         case commands::renameSong:       renameSongDialog(); break;
         case commands::closeWindow:      if (app.closeWindow) app.closeWindow (*this); break;
         case commands::restartAudio:
-            if (app.restartAudio) { app.restartAudio(); banner.show ("Audio restarted."); }
+            app.restartAudio();
+            banner.show ("Audio restarted.");
             break;
         case commands::revealSong:       session->folder().root.revealToUser(); break;
         case commands::audioSettings:    showAudioSettings(); break;
@@ -1196,6 +1197,10 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         for (auto id : { commands::newSong, commands::openSong }) add (id);
         m.addSeparator();
         for (auto id : { commands::save, commands::saveAs, commands::renameSong, commands::revealSong }) add (id);
+        m.addSeparator();
+        m.addItem ("Setup...", [this] { if (app.openSetup) app.openSetup(); });
+        m.addItem ("Switch to Karaoke Mode", app.switchToKaraoke != nullptr && (session == nullptr || ! session->isRecording()),
+                   false, [this] { if (app.switchToKaraoke) app.switchToKaraoke(); });
         m.addSeparator();
         add (commands::closeWindow);
         m.addSeparator();

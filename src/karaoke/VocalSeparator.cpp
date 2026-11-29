@@ -1,4 +1,5 @@
 #include "VocalSeparator.h"
+#include "SongDownload.h"
 
 #define TS_KARAOKE_ML (TS_HAVE_ONNXRUNTIME && (defined (__arm64__) || defined (__aarch64__)))
 
@@ -78,7 +79,15 @@ juce::File VocalSeparator::modelFile()
     auto name = juce::File (TS_KARAOKE_MODEL_PATH).getFileName();
     auto inApp = juce::File::getSpecialLocation (juce::File::currentApplicationFile)
                      .getChildFile ("Contents/Resources/Models").getChildFile (name);
-    return inApp.existsAsFile() ? inApp : juce::File (TS_KARAOKE_MODEL_PATH);
+
+    if (inApp.existsAsFile())
+        return inApp;
+
+    // Installed by Setup when this copy of the app came without it.
+    if (auto installed = toolsDir().getSiblingFile ("Models").getChildFile (name); installed.existsAsFile())
+        return installed;
+
+    return juce::File (TS_KARAOKE_MODEL_PATH);
 }
 
 bool VocalSeparator::isAvailable()

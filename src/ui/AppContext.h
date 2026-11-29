@@ -4,6 +4,7 @@
 #include "core/ActiveSong.h"
 #include "core/EngineSetup.h"
 #include "core/ProjectFolder.h"
+#include "core/DeviceWatcher.h"
 
 namespace ts
 {
@@ -24,10 +25,18 @@ struct AppContext
             b->isPluginBlocked = [this] (const juce::String& id) { return plugins.isBlockedFromLoading (id); };
             b->onPluginLoading = [this] (const juce::String& id) { plugins.noteLoading (id); };
         }
+
+        watchDevices();
     }
+
+    /** Closes the audio interface and opens it again, as restarting the app would (garbled sound
+        after a device change). Never while a take is recording. */
+    void restartAudio();
 
     ~AppContext()
     {
+        deviceWatcher = nullptr;
+
         pluginScan.stop (3000);
 
         if (auto* b = dynamic_cast<TracksmithBehaviour*> (&engine.getEngineBehaviour()))
@@ -55,6 +64,16 @@ struct AppContext
     /** A window's song changed (opened, renamed, closed), so the list to reopen next time is updated. */
     std::function<void()> songsChanged;
     /** Closes the audio interface and opens it again (garbled sound after a device change). */
-    std::function<void()> restartAudio;
+    /** Opens the Setup window (set by the app). */
+    std::function<void()> openSetup;
+    /** Leaves Studio for Karaoke mode (set by the app). */
+    std::function<void()> switchToKaraoke;
+    /** Shows a message in whatever windows are open (set by the mode that is showing). */
+    std::function<void (const juce::String&)> notify;
+
+private:
+    void watchDevices();
+    std::unique_ptr<DeviceWatcher> deviceWatcher;
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 };
 }

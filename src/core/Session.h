@@ -239,6 +239,10 @@ public:
         index, or -1. The files are copied into the song's Audio folder as "<name> (backing)" and
         "<name> (vocals)". */
     int setUpKaraoke (const juce::File& backing, const juce::File& vocals, const juce::String& songName);
+    /** "Sound like the record": puts matched settings on a track's vocal chain (reusing the chain's own
+        compressor, EQ, reverb and echo, adding any it lacks) and sets the track's volume. One undo step. */
+    bool applyVocalSettings (int trackIndex, const struct VocalSettings&);
+
     /** The sound goes to the computer's own speakers (no headphones). */
     bool outputIsBuiltInSpeaker() const;
     /** The user's effects on a track (or the master), in order. */
@@ -435,6 +439,7 @@ private:
     bool lowLatencyOn = true;
     juce::Array<te::EditItemID> clipsBeforeTake;   // what was already there, to tell the new takes apart
     juce::Array<te::Plugin::Ptr> pausedForRecording;
+    void afterUndoOrRedo();
     void pauseLatentEffects();
     void restorePausedEffects();
 
