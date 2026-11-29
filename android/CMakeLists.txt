@@ -104,6 +104,7 @@ target_link_libraries(TracksmithAndroid PRIVATE
     ts_ebur128
     ts_lame
     ts_onnxruntime
+    mediandk
     juce::juce_audio_devices
     juce::juce_audio_formats
     juce::juce_audio_utils
