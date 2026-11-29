@@ -74,6 +74,9 @@ bool VocalSeparator::separate (const juce::AudioBuffer<float>& mix, juce::AudioB
     return true;
 }
 
+// The iPhone app has its own (ios/src/VocalSeparatorIOS.cpp): its model sits in the app bundle and
+// runs on the Neural Engine through Core ML.
+#if ! JUCE_IOS
 juce::File VocalSeparator::modelFile()
 {
     auto name = juce::File (TS_KARAOKE_MODEL_PATH).getFileName();
@@ -195,6 +198,8 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
     return {};
    #endif
 }
+
+#endif
 
 namespace
 {
