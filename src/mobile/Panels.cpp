@@ -195,7 +195,14 @@ namespace
     class VoicesPanel : public Column
     {
     public:
-        explicit VoicesPanel (Host& h) : host (h) { build(); }
+        explicit VoicesPanel (Host& h) : host (h)
+        {
+            juce::Component::SafePointer<VoicesPanel> safe (this);
+            host.engine().onDevicesChanged = [safe] { if (safe != nullptr) safe->rebuildLater(); };
+            build();
+        }
+
+        ~VoicesPanel() override { host.engine().onDevicesChanged = nullptr; }
 
     private:
         void build()
@@ -270,9 +277,54 @@ namespace
                 addOwned (std::make_unique<TakeRow> (host, i, [this] { rebuildLater(); }), 190);
 
             addHeading ("Audio");
+            addOwned (routePicker (false), 50);
+            addOwned (routePicker (true), 50);
             addOwned (std::make_unique<Note> (e.describe() + "\nTakes are placed where you sang them, allowing for this delay."), 48);
+            addOwned (std::make_unique<Note> ("Bluetooth adds a delay (often a fifth of a second), so you hear yourself late: wired or "
+                                              "USB headphones are best for singing. A Bluetooth mic records at phone-call quality, "
+                                              "and the earbuds switch to it too."), 62);
 
             layout (getWidth());
+        }
+
+        /** Where the sound goes, or which mic records: a menu of what's connected. */
+        std::unique_ptr<juce::Component> routePicker (bool input)
+        {
+            auto& e = host.engine();
+            auto list = input ? e.inputs() : e.outputs();
+            auto current = input ? e.inputChoice() : e.outputChoice();
+            juce::String shown = "Automatic";
+
+            for (auto& c : list)
+                if (c.name == current)
+                    shown = c.label;
+
+            auto button = std::make_unique<PillButton> ((input ? "Mic: " : "Sound out: ") + shown);
+            auto* b = button.get();
+
+            button->onClick = [this, b, input, list, current]
+            {
+                juce::PopupMenu menu;
+
+                for (int i = 0; i < (int) list.size(); ++i)
+                    menu.addItem (i + 1, list[(size_t) i].label, true, list[(size_t) i].name == current);
+
+                juce::Component::SafePointer<VoicesPanel> safe (this);
+
+                menu.showMenuAsync (juce::PopupMenu::Options().withParentComponent (getTopLevelComponent()).withTargetComponent (b)
+                                                          .withMinimumWidth (b->getWidth()), [safe, input, list] (int picked)
+                {
+                    if (safe == nullptr || picked <= 0)
+                        return;
+
+                    auto& engine = safe->host.engine();
+                    auto name = list[(size_t) picked - 1].name;
+                    engine.choose (input ? engine.outputChoice() : name, input ? name : engine.inputChoice());
+                    safe->rebuildLater();
+                });
+            };
+
+            return button;
         }
 
         void rebuildLater()

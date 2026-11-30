@@ -7,6 +7,10 @@
  #include <onnxruntime_cxx_api.h>
 #endif
 
+#if JUCE_ANDROID
+ #include <sys/system_properties.h>
+#endif
+
 namespace ts
 {
 bool VocalSeparator::separate (const juce::AudioBuffer<float>& mix, juce::AudioBuffer<float>& vocals, const Model& model,
@@ -140,7 +144,21 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
         options.SetIntraOpNumThreads (juce::jmax (1, juce::SystemStats::getNumPhysicalCpus() / 2));
         options.SetInterOpNumThreads (1);
         options.AddConfigEntry ("session.intra_op.allow_spinning", "0");
+       #if JUCE_ANDROID
+        // Measured preparing a 3-minute song (emulator, 3 GB):
+        //   graph optimized:                  killed for memory (3.5 GB peak on the Mac)
+        //   not optimized:                    2.1 GB peak, 130 s
+        //   not optimized, no memory pattern: 1.4 GB peak, 168 s
+        //   ...and no memory arena:           1.2 GB peak, 248 s
+        options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_DISABLE_ALL);
+        options.DisableMemPattern();
+
+        // The emulator on an M4 Mac lists the CPU's SME, which ONNX Runtime's KleidiAI kernels then use, but can't run it.
+        if (char qemu[PROP_VALUE_MAX] {}; __system_property_get ("ro.boot.qemu", qemu) > 0 && qemu[0] == '1')
+            options.AddConfigEntry ("mlas.disable_kleidiai", "1");
+       #else
         options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
+       #endif
        #if JUCE_LINUX
         // An NVIDIA card does this many times faster. Without one, or without CUDA and cuDNN installed,
         // the CUDA provider can't load and the CPU does it.

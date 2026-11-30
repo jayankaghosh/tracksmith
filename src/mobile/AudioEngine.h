@@ -45,6 +45,18 @@ public:
     /** "48 kHz · 96 samples (2.0 ms) · round trip 22 ms" */
     juce::String describe() const;
 
+    /** Where the sound goes and which mic records. name is JUCE's device name; empty = automatic
+        (Android's own choice: earbuds or headphones when connected, else the speaker and the phone mic). */
+    struct Choice { juce::String name, label; };
+    std::vector<Choice> outputs()            { return choices (false); }
+    std::vector<Choice> inputs()             { return choices (true); }
+    juce::String outputChoice() const        { return wantedOutput; }
+    juce::String inputChoice() const         { return wantedInput; }
+    /** Reopens on these (after the take, if one is running). */
+    void choose (const juce::String& output, const juce::String& input);
+    /** Message thread: something was plugged in, paired or taken away, and the device reopened. */
+    std::function<void()> onDevicesChanged;
+
     /** Message thread. Stops everything, then reads the song's audio and builds its chains. */
     void load (const Song&);
     void unload();
@@ -95,6 +107,10 @@ private:
     std::unique_ptr<Source> makeSource (const juce::File&, double startSeconds);
     void swapChain (std::unique_ptr<LiveChain>& slot, std::unique_ptr<LiveChain> fresh);
     void stopByItself (const juce::String& reason);
+    std::vector<Choice> choices (bool inputs);
+    void rescan();
+    void reopen();
+    void checkConnections();
 
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut,
                                            int numSamples, const juce::AudioIODeviceCallbackContext&) override;
@@ -104,6 +120,9 @@ private:
     void timerCallback() override;
 
     juce::AudioDeviceManager devices;
+    juce::String wantedOutput, wantedInput, connections;
+    bool reopenPending = false;
+    int callDevice = 0;
     juce::AudioIODevice* device = nullptr;
     juce::TimeSliceThread readThread { "Song reader" }, writeThread { "Take writer" };
 

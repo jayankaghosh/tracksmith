@@ -413,9 +413,9 @@ namespace
 
 namespace
 {
-    // The vocal model peaks at about 3.5 GB; Android kills a foreground app well before that on a phone with less.
-    // shortcut: a fixed RAM line, move to measuring free memory if mid-size phones get killed.
-    bool phoneCanRunVocalModel()    { return juce::SystemStats::getMemorySizeInMegabytes() >= 7000; }
+    // The vocal model peaks at about 1.4 GB on Android (see VocalSeparator), which a 4 GB phone can give one app.
+    // shortcut: a fixed RAM line, move to measuring free memory if 4 GB phones get killed.
+    bool phoneCanRunVocalModel()    { return juce::SystemStats::getMemorySizeInMegabytes() >= 3500; }
 
     /** The quick way, for phones the model doesn't fit: the centre (where the voice sits) is cut above the bass,
         so the bass and kick stay. The cut-out centre is kept as the original singer. */

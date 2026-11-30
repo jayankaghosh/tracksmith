@@ -391,6 +391,7 @@ void Column::layout (int width)
         h += r.height + 6;
 
     setSize (width, h + 24);
+    resized();   // setSize skips it when a rebuild comes out the same size
 }
 
 void Column::resized()

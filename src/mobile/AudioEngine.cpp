@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "AudioRoutes.h"
 
 namespace ts::mobile
 {
@@ -73,11 +74,50 @@ juce::String AudioEngine::open()
     if (device != nullptr)
         return {};
 
+    rescan();
     devices.setCurrentAudioDeviceType ("Android Oboe", true);
     auto error = devices.initialise (1, 2, nullptr, false);
 
     if (error.isNotEmpty())
         return error;
+
+    connections = routes::connectedSignature();
+
+    // A device picked earlier that has gone since: back to automatic.
+    if (auto* type = devices.getCurrentDeviceTypeObject())
+    {
+        if (! type->getDeviceNames (false).contains (wantedOutput))
+            wantedOutput = {};
+
+        if (! type->getDeviceNames (true).contains (wantedInput))
+            wantedInput = {};
+    }
+
+    // A Bluetooth mic records only once the phone's call mode is on, so that comes before its stream opens.
+    auto in = routes::parse (wantedInput), out = routes::parse (wantedOutput);
+    auto call = routes::needsCallMode (in.type, true) ? in.type : routes::needsCallMode (out.type, false) ? out.type : 0;
+
+    if (call != callDevice)
+    {
+        routes::setCallDevice (call);
+        callDevice = call;
+    }
+
+    if (wantedOutput.isNotEmpty() || wantedInput.isNotEmpty())
+    {
+        auto setup = devices.getAudioDeviceSetup();
+
+        if (wantedOutput.isNotEmpty())
+            setup.outputDeviceName = wantedOutput;
+
+        if (wantedInput.isNotEmpty())
+            setup.inputDeviceName = wantedInput;
+
+        setup.useDefaultInputChannels = setup.useDefaultOutputChannels = true;
+
+        if (error = devices.setAudioDeviceSetup (setup, true); error.isNotEmpty())
+            return error;
+    }
 
     // Latency first: the smallest buffer the phone offers (the timer steps it up if it glitches).
     if (auto* d = devices.getCurrentAudioDevice())
@@ -103,6 +143,109 @@ void AudioEngine::close()
     devices.removeAudioCallback (this);
     devices.closeAudioDevice();
     device = nullptr;
+
+    // Never leave the phone in call mode behind the app.
+    if (callDevice != 0)
+    {
+        routes::setCallDevice (0);
+        callDevice = 0;
+    }
+}
+
+void AudioEngine::rescan()
+{
+    // JUCE reads Oboe's device list once, when it's made: a fresh one sees what's connected now.
+    for (auto* type : devices.getAvailableDeviceTypes())
+    {
+        if (type->getTypeName() == "Android Oboe")
+        {
+            devices.removeAudioDeviceType (type);
+            break;
+        }
+    }
+
+    devices.addAudioDeviceType (std::unique_ptr<juce::AudioIODeviceType> (juce::AudioIODeviceType::createAudioIODeviceType_Oboe()));
+}
+
+std::vector<AudioEngine::Choice> AudioEngine::choices (bool inputs)
+{
+    std::vector<Choice> list { { {}, "Automatic" } };
+
+    // An open device's list is fresh (it reopens when anything changes); a closed one's may be old.
+    if (device == nullptr)
+        rescan();
+
+    for (auto* type : devices.getAvailableDeviceTypes())
+    {
+        if (type->getTypeName() != "Android Oboe")
+            continue;
+
+        for (auto& name : type->getDeviceNames (inputs))
+        {
+            auto parsed = routes::parse (name);
+            auto label = routes::label (parsed);
+
+            // A phone lists several built-in mics under one name: one entry is enough.
+            if (parsed.type != 0 && std::none_of (list.begin(), list.end(), [&] (const Choice& c) { return c.label == label; }))
+                list.push_back ({ name, label });
+        }
+    }
+
+    return list;
+}
+
+void AudioEngine::choose (const juce::String& output, const juce::String& input)
+{
+    wantedOutput = output;
+    wantedInput = input;
+
+    if (recording.load())
+        reopenPending = true;
+    else
+        reopen();
+}
+
+void AudioEngine::reopen()
+{
+    reopenPending = false;
+
+    if (device == nullptr)
+        return;   // open() uses the choice when the device next opens
+
+    close();
+    open();
+}
+
+void AudioEngine::checkConnections()
+{
+    auto now = routes::connectedSignature();
+    auto changed = now != connections;
+    connections = now;
+
+    if (! changed && ! reopenPending)
+        return;
+
+    if (recording.load())
+    {
+        // Never break a take: automatic keeps going where Android moves the sound, and a picked device
+        // that's gone ends the take, kept. The new devices are taken up once it's over.
+        for (auto& [name, asInput] : { std::pair { wantedOutput, false }, std::pair { wantedInput, true } })
+        {
+            if (name.isNotEmpty() && ! routes::isConnected (routes::parse (name), asInput))
+            {
+                stopByItself (routes::label (routes::parse (name)) + " was disconnected, so the take was saved.");
+                break;
+            }
+        }
+
+        reopenPending = true;
+        return;
+    }
+
+    reopen();
+
+    if (onDevicesChanged)
+        onDevicesChanged();
 }
 
 juce::String AudioEngine::describe() const
@@ -520,6 +663,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* in, int 
 
 void AudioEngine::timerCallback()
 {
+    checkConnections();
+
     // Glitches mean the buffer is too small for this phone: one step bigger, between takes only.
     if (device == nullptr || recording.load())
         return;
