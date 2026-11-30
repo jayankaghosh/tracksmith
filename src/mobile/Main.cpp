@@ -11,6 +11,7 @@ public:
 
     void initialise (const juce::String&) override
     {
+        removeUnfinishedSongs();
         window = std::make_unique<Window>();
     }
 

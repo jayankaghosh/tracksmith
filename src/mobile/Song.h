@@ -86,6 +86,8 @@ juce::File songsFolder();
 /** Every song, newest first. */
 std::vector<Song> allSongs();
 /** A new empty song folder with a unique name made from `name`. */
+/** Called once at start-up, before any song can be in the middle of being prepared. */
+void removeUnfinishedSongs();
 juce::File newSongFolder (const juce::String& name);
 /** Length in seconds of an audio file (0 if it can't be read). */
 double audioFileSeconds (const juce::File&);

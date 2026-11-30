@@ -96,7 +96,7 @@ void MobileLook::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, boo
 
     g.setColour (text);
     g.setFont (fonts::ui (16.0f, Weight::medium));
-    g.drawText (b.getButtonText(), r.withTrimmedRight (64.0f), juce::Justification::centredLeft);
+    g.drawText (b.getButtonText(), r.withTrimmedRight (64.0f).withTrimmedLeft (6.0f), juce::Justification::centredLeft);   // in line with the slider labels
 }
 
 juce::Font MobileLook::getPopupMenuFont()                { return fonts::ui (17.0f, Weight::medium); }

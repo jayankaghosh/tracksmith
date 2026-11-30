@@ -212,7 +212,7 @@ namespace
             voice->slider.onDragEnd = [this] { host.songChanged (false); };
             addOwned (std::move (voice), 56);
 
-            auto fx = std::make_unique<PillButton> ("Voice effects: " + chainSummary (s.voiceChain));
+            auto fx = std::make_unique<PillButton> ("Voice effects (" + juce::String ((int) s.voiceChain.size()) + ")");
             fx->onClick = [this] { host.showSheet ("Voice effects", makeEffectsPanel (host, -1)); };
             addOwned (std::move (fx), 50);
             addOwned (std::make_unique<Note> ("Effects that would delay what you hear (pitch, auto-tune) are left out while you sing "

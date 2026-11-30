@@ -18,7 +18,7 @@
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
-            android:name="com.rmsl.juce.JuceActivity"
+            android:name="android.app.Activity"
             android:exported="true"
             android:label="Tracksmith"
             android:screenOrientation="portrait"

@@ -291,6 +291,14 @@ std::vector<Song> allSongs()
     return songs;
 }
 
+void removeUnfinishedSongs()
+{
+    // A song the app was killed while preparing (out of memory, say) has no song.xml and is never listed.
+    for (auto& dir : songsFolder().findChildFiles (juce::File::findDirectories, false))
+        if (! dir.getChildFile ("song.xml").existsAsFile())
+            dir.deleteRecursively();
+}
+
 juce::File newSongFolder (const juce::String& name)
 {
     auto clean = juce::File::createLegalFileName (name.trim()).substring (0, 60).trim();

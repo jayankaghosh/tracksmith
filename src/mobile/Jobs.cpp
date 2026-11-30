@@ -310,6 +310,7 @@ namespace
 {
     const char* const modelUrl = "https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/main/htdemucs_ft_vocals_fp16weights.onnx";
     const char* const modelSha = "0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce";
+    const juce::int64 modelBytes = 165612636;
 }
 
 bool vocalModelInstalled()
@@ -329,7 +330,8 @@ juce::String downloadVocalModel (Job& job, float from, float to)
     if (in == nullptr)
         return "The vocal remover couldn't be downloaded. Check the internet connection and try again.";
 
-    auto total = in->getTotalLength();
+    // Not getTotalLength(): on Android it gives the redirect's size, not the file's.
+    const auto total = modelBytes;
     partial.deleteFile();
 
     {
@@ -352,9 +354,9 @@ juce::String downloadVocalModel (Job& job, float from, float to)
                 return "The vocal remover couldn't be saved (is the phone's storage full?).";
 
             got += n;
-            auto mb = juce::String (got / (1024 * 1024)) + (total > 0 ? " of " + juce::String (total / (1024 * 1024)) : juce::String()) + " MB";
+            auto mb = juce::String (got / (1024 * 1024)) + " of " + juce::String (total / (1024 * 1024)) + " MB";
 
-            if (! job.report (from + (to - from) * (total > 0 ? (float) got / (float) total : 0.0f),
+            if (! job.report (from + (to - from) * (float) got / (float) total,
                               "Getting the vocal remover, once (" + mb + ")"))
             {
                 out.flush();
@@ -409,9 +411,66 @@ namespace
     }
 }
 
+namespace
+{
+    // The vocal model peaks at about 3.5 GB; Android kills a foreground app well before that on a phone with less.
+    // shortcut: a fixed RAM line, move to measuring free memory if mid-size phones get killed.
+    bool phoneCanRunVocalModel()    { return juce::SystemStats::getMemorySizeInMegabytes() >= 7000; }
+
+    /** The quick way, for phones the model doesn't fit: the centre (where the voice sits) is cut above the bass,
+        so the bass and kick stay. The cut-out centre is kept as the original singer. */
+    bool quickVocalCut (const juce::File& decoded, const juce::File& backingOut, const juce::File& vocalsOut, double rate)
+    {
+        auto mix = readWav (decoded, rate);
+
+        if (! mix || mix->getNumChannels() < 2)
+            return false;   // a mono song has no centre to cut
+
+        auto n = mix->getNumSamples();
+        juce::AudioBuffer<float> backing (2, n), vocals (2, n);
+        juce::IIRFilter lowMid;
+        lowMid.setCoefficients (juce::IIRCoefficients::makeLowPass (rate, 160.0));
+
+        for (int i = 0; i < n; ++i)
+        {
+            auto l = mix->getSample (0, i), r = mix->getSample (1, i);
+            auto mid = 0.5f * (l + r), side = 0.5f * (l - r);
+            auto low = lowMid.processSingleSampleRaw (mid);
+            backing.setSample (0, i, low + side);
+            backing.setSample (1, i, low - side);
+            vocals.setSample (0, i, mid - low);
+            vocals.setSample (1, i, mid - low);
+        }
+
+        return writeWav (backingOut, backing, rate) && writeWav (vocalsOut, vocals, rate);
+    }
+}
+
 juce::String prepareKaraoke (Job& job, Song& song, const juce::File& picked, const juce::String& displayName)
 {
     const juce::ScopeGuard removePicked { [&] { picked.deleteFile(); } };
+
+    if (! phoneCanRunVocalModel())
+    {
+        auto decoded = song.folder.getChildFile ("decoded.wav");
+        const juce::ScopeGuard removeDecoded { [&] { decoded.deleteFile(); } };
+
+        if (auto error = decodeToWav (picked, decoded, [&] (float p) { return job.report (0.6f * p, "Reading the song"); });
+            error.isNotEmpty())
+            return error;
+
+        job.report (0.65f, "Taking the voice out, the quick way (this phone's memory is too small for the full vocal remover)");
+
+        if (! quickVocalCut (decoded, song.backingFile(), song.vocalsFile(), song.sampleRate))
+            return "This song is mono, so the voice can't be taken out on this phone.";
+
+        song.lengthSeconds = audioFileSeconds (song.backingFile());
+        job.report (0.9f);
+        lookUpLyrics (job, song, searchTextFor (juce::File::createFileWithoutCheckingPath (displayName).getFileNameWithoutExtension()));
+        song.save();
+        job.report (1.0f, "Ready");
+        return {};
+    }
 
     if (! vocalModelInstalled())
         if (auto error = downloadVocalModel (job, 0.0f, 0.25f); error.isNotEmpty())
