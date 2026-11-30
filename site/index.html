@@ -144,6 +144,23 @@
     section { padding-top: 72px; }
     .btn { padding: 15px 24px; font-size: 16px; }
   }
+
+  /* Download confirmation */
+  dialog.confirm { margin: auto; border: 1px solid var(--line); border-radius: 24px; padding: 0; width: min(440px, calc(100vw - 32px));
+                   background: #1b1240; color: var(--text); box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 60px rgba(124,77,255,.25); }
+  dialog.confirm::backdrop { background: rgba(5,2,15,.7); backdrop-filter: blur(4px); }
+  .confirm .inner { padding: 28px; }
+  .confirm .head { display: flex; align-items: center; gap: 14px; }
+  .confirm .head svg { width: 30px; height: 30px; padding: 9px; border-radius: 14px; background: var(--brand); color: #fff; box-sizing: content-box; flex: none; }
+  .confirm h3 { font-size: 21px; line-height: 1.25; }
+  .confirm .q { color: var(--dim); margin-top: 4px; font-size: 15px; }
+  .confirm dl { margin-top: 22px; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 15px; }
+  .confirm dt { color: var(--faint); }
+  .confirm dd { color: var(--text); word-break: break-all; }
+  .confirm .missing { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: rgba(255,176,46,.1); border: 1px solid rgba(255,176,46,.35); color: #ffd08a; font-size: 14.5px; display: none; }
+  .confirm .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 26px; }
+  .confirm .btn { padding: 13px 22px; font-size: 15.5px; }
+  .confirm .btn[disabled] { opacity: .45; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -297,6 +314,25 @@
   </footer>
 </div>
 
+<dialog class="confirm" id="confirm">
+  <div class="inner">
+    <div class="head"><svg id="cIcon"><use href="#i-apple"/></svg><div><h3 id="cTitle">Download Tracksmith?</h3><div class="q">Check it's the right one for your device.</div></div></div>
+    <dl>
+      <dt>For</dt><dd id="cFor"></dd>
+      <dt>File</dt><dd id="cFile"></dd>
+      <dt>Size</dt><dd id="cSize">Checking…</dd>
+    </dl>
+    <div class="missing" id="cMissing">This download isn't available yet. Check back soon.</div>
+    <div class="actions">
+      <button class="btn glass" id="cCancel" type="button">Cancel</button>
+      <a class="btn primary" id="cGo" href="#">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>
+        Download
+      </a>
+    </div>
+  </div>
+</dialog>
+
 <script>
 (async () => {
   const items = [...document.querySelectorAll('#downloads .item')];
@@ -342,6 +378,48 @@
     if (os === 'mac-arm') detected.innerHTML += ' · <a href="' + byOs['mac-intel'].getAttribute('href') + '">Intel Mac?</a>';
     if (os === 'mac-intel') detected.innerHTML += ' · <a href="' + byOs['mac-arm'].getAttribute('href') + '">Apple Silicon Mac?</a>';
   }
+  // Every download asks first: which device it's for, the file and its size.
+  const dlg = document.getElementById('confirm');
+  const iconFor = { 'mac-arm': 'apple', 'mac-intel': 'apple', ios: 'apple', windows: 'windows', linux: 'linux', android: 'android' };
+  const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
+
+  async function ask(item) {
+    const href = item.getAttribute('href');
+    document.getElementById('cIcon').innerHTML = '<use href="#i-' + iconFor[item.dataset.os] + '"/>';
+    document.getElementById('cTitle').textContent = 'Download for ' + item.querySelector('.osname').textContent.trim() + '?';
+    document.getElementById('cFor').textContent = item.querySelector('.req').textContent;
+    document.getElementById('cFile').textContent = href.split('/').pop();
+    const size = document.getElementById('cSize'), go = document.getElementById('cGo'), missing = document.getElementById('cMissing');
+    size.textContent = 'Checking…';
+    missing.style.display = 'none';
+    go.removeAttribute('disabled');
+    go.href = href;
+    dlg.showModal();
+
+    try {
+      const r = await fetch(href, { method: 'HEAD', cache: 'no-store' });
+      const n = +r.headers.get('content-length');
+      if (!r.ok) throw 0;
+      size.textContent = n ? fmt(n) : 'Unknown';
+    } catch (e) {
+      size.textContent = 'Not available yet';
+      missing.style.display = 'block';
+      go.setAttribute('disabled', '');
+    }
+  }
+
+  document.getElementById('cCancel').onclick = () => dlg.close();
+  document.getElementById('cGo').addEventListener('click', () => setTimeout(() => dlg.close(), 300));
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // a click outside the card
+
+  for (const item of items)
+    if (item.dataset.os !== 'ios')   // iPhone goes to the install guide, not a file
+      item.addEventListener('click', e => { e.preventDefault(); ask(item); });
+
+  main.addEventListener('click', e => {
+    const item = items.find(i => i.getAttribute('href') === main.getAttribute('href'));
+    if (item && item.dataset.os !== 'ios') { e.preventDefault(); ask(item); }
+  });
 })();
 </script>
 </body>
