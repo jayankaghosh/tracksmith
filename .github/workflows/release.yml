@@ -26,9 +26,23 @@ jobs:
           sudo apt-get install -y build-essential g++-12 ninja-build pkg-config patchelf \
             libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
             libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
-            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev \
-            libvulkan-dev glslc spirv-headers
+            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev
           cmake --version
+
+      # Ubuntu 22.04 has no glslc, and its Vulkan headers are too old for whisper.cpp's Vulkan backend.
+      # LunarG's SDK has glslc, current headers and SPIRV-Headers; checked against LunarG's published SHA-256.
+      # The app itself uses the machine's own Vulkan driver at run time.
+      - name: Vulkan SDK
+        run: |
+          curl -fsSL -o vulkansdk.tar.xz https://sdk.lunarg.com/sdk/download/1.4.363.1/linux/vulkansdk-linux-x86_64-1.4.363.1.tar.xz
+          echo "b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8  vulkansdk.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/vulkan" && tar -xJf vulkansdk.tar.xz -C "$RUNNER_TEMP/vulkan" && rm vulkansdk.tar.xz
+          sdk="$RUNNER_TEMP/vulkan/1.4.363.1/x86_64"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$sdk" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$sdk/lib" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          "$sdk/bin/glslc" --version
 
       - name: Fetch karaoke files
         run: tools/fetch-karaoke-linux.sh
@@ -40,8 +54,10 @@ jobs:
         run: |
           tools/make-appimage-linux.sh 2>&1 | tee appimage.log; status=${PIPESTATUS[0]}
           [ $status -eq 0 ] || grep -E "error|undefined reference|FAILED|CMake Error" appimage.log | head -40 | sed 's/^/::error::/'
-          [ $status -eq 0 ] && mv Tracksmith-x86_64.AppImage Tracksmith-Linux-x86_64.AppImage
-          exit $status
+          [ $status -eq 0 ] || exit $status
+          # Lyrics by listening must have its GPU backend in the release, not quietly fall back to the CPU only.
+          ls AppDir/usr/bin/libggml-vulkan.so || { echo "::error::whisper.cpp's Vulkan backend wasn't built"; exit 1; }
+          mv Tracksmith-x86_64.AppImage Tracksmith-Linux-x86_64.AppImage
 
       - uses: actions/upload-artifact@v4
         with:
