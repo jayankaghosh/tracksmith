@@ -158,6 +158,10 @@
   .confirm dt { color: var(--faint); }
   .confirm dd { color: var(--text); word-break: break-all; }
   .confirm .missing { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: rgba(255,176,46,.1); border: 1px solid rgba(255,176,46,.35); color: #ffd08a; font-size: 14.5px; display: none; }
+  .confirm .tips { margin-top: 20px; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--line); font-size: 14px; color: var(--dim); }
+  .confirm .tips b { color: var(--text); font-weight: 600; }
+  .confirm .tips ol { margin: 8px 0 0 18px; display: grid; gap: 6px; }
+  .confirm .tips code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: rgba(0,0,0,.35); padding: 1px 6px; border-radius: 5px; color: var(--text); word-break: break-all; }
   .confirm .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 26px; }
   .confirm .btn { padding: 13px 22px; font-size: 15.5px; }
   .confirm .btn[disabled] { opacity: .45; pointer-events: none; }
@@ -322,6 +326,7 @@
       <dt>File</dt><dd id="cFile"></dd>
       <dt>Size</dt><dd id="cSize">Checking…</dd>
     </dl>
+    <div class="tips" id="cTips"><b>Before you open it</b><ol id="cTipList"></ol></div>
     <div class="missing" id="cMissing">This download isn't available yet. Check back soon.</div>
     <div class="actions">
       <button class="btn glass" id="cCancel" type="button">Cancel</button>
@@ -381,6 +386,26 @@
   // Every download asks first: which device it's for, the file and its size.
   const dlg = document.getElementById('confirm');
   const iconFor = { 'mac-arm': 'apple', 'mac-intel': 'apple', ios: 'apple', windows: 'windows', linux: 'linux', android: 'android' };
+  // What to do the first time, for each download.
+  const tips = {
+    'mac-arm': ['Unzip it and drag <b>Tracksmith</b> into Applications.',
+                'Right-click Tracksmith → <b>Open</b> → <b>Open</b>. On macOS 15 or later: try to open it, then <b>System Settings → Privacy &amp; Security → Open Anyway</b>.',
+                'Allow the microphone when asked; Setup then installs the rest.'],
+    'mac-intel': ['Unzip it and drag <b>Tracksmith</b> into Applications.',
+                  'Right-click Tracksmith → <b>Open</b> → <b>Open</b>. On macOS 15 or later: try to open it, then <b>System Settings → Privacy &amp; Security → Open Anyway</b>.',
+                  'Allow the microphone when asked; Setup then installs the rest.'],
+    windows: ['Unzip the whole folder first; <b>Tracksmith.exe</b> needs the files next to it.',
+              'If SmartScreen appears: <b>More info → Run anyway</b>.',
+              'If the mic is silent: <b>Settings → Privacy &amp; security → Microphone</b>, allow desktop apps.',
+              'Lowest latency: choose your audio interface\'s ASIO driver in Audio settings.'],
+    linux: ['Make it runnable: <code>chmod +x Tracksmith-Linux-x86_64.AppImage</code>, then open it.',
+            'If it won\'t start: <code>sudo apt install libfuse2</code> (Ubuntu 22.04) or <code>libfuse2t64</code> (24.04).',
+            'For low latency: <code>sudo usermod -aG audio $USER</code>, then log out and back in.'],
+    android: ['Open the downloaded file; allow <b>Install unknown apps</b> for your browser when asked.',
+              'Allow the microphone when Tracksmith asks.',
+              'Use wired headphones for singing; Bluetooth adds a delay.'],
+  };
+
   const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
 
   async function ask(item) {
@@ -389,6 +414,9 @@
     document.getElementById('cTitle').textContent = 'Download for ' + item.querySelector('.osname').textContent.trim() + '?';
     document.getElementById('cFor').textContent = item.querySelector('.req').textContent;
     document.getElementById('cFile').textContent = href.split('/').pop();
+    const list = tips[item.dataset.os] || [];
+    document.getElementById('cTipList').innerHTML = list.map(t => '<li>' + t + '</li>').join('');
+    document.getElementById('cTips').style.display = list.length ? 'block' : 'none';
     const size = document.getElementById('cSize'), go = document.getElementById('cGo'), missing = document.getElementById('cMissing');
     size.textContent = 'Checking…';
     missing.style.display = 'none';
