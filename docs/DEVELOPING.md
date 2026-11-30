@@ -38,6 +38,37 @@ cmake --build build --config Debug
 
 Leave out `-DASIO_SDK_DIR` to build without ASIO (WASAPI and DirectSound only); Steinberg's licence doesn't allow the SDK in this repository. `fetch-karaoke.ps1` puts ONNX Runtime 1.31.1 for x64 in `third_party\onnxruntime\win-x64`; the build copies `onnxruntime.dll` next to each exe (ahead of the older copy Windows keeps in System32) and the model into `Models` beside `Tracksmith.exe`. Setup's tools and models go in `%LOCALAPPDATA%\Tracksmith`. VST3 plugins are hosted; AU is Mac only.
 
+## Build (iPhone)
+
+The iPhone app is its own target (`ios/`, built only when CMake is configured for iOS): Karaoke (a song from Files or the Music library, vocals removed on the phone, synced lyrics with English letters for Bengali and Hindi, lyrics by listening, takes with effects, Sound like the record, share an MP3) and Record (a few tracks over a backing or a click, the built-in effects, share the mix). Song links aren't offered: yt-dlp can't run on iOS.
+
+Requirements: Xcode, CMake 3.25+. Once: `tools/fetch-ios.sh` puts ONNX Runtime 1.31.1 for iOS (the static xcframework from the same NuGet package the Mac uses) and the vocal model in `third_party/ios` (about 225 MB). The vocal model ships inside the app; Whisper's listening model (large-v3-turbo, 5-bit, 574 MB) is downloaded by the app the first time you ask it to listen for lyrics.
+
+- Simulator: `tools/build-ios.sh` (the app lands in `build-ios-sim/TracksmithMobile_artefacts/Debug/Tracksmith.app`).
+- Xcode project: `tools/build-ios.sh xcode`, then open `build-ios/Tracksmith.xcodeproj`.
+
+### Putting it on your iPhone (free Apple ID)
+
+1. Xcode > Settings > Accounts > + > Apple ID, and sign in. Xcode makes a free "Personal Team" for you.
+2. Find your team ID: in that Accounts pane select the team (it shows as "Your Name (Personal Team)"); or after step 4, Xcode shows it under Signing & Capabilities. It is ten letters and digits.
+3. Generate the project with your team (never committed: it comes from the environment or the CMake setting `TS_IOS_TEAM_ID`):
+   ```bash
+   TRACKSMITH_TEAM_ID=ABCDE12345 tools/build-ios.sh xcode
+   ```
+4. Open `build-ios/Tracksmith.xcodeproj`, pick the `TracksmithMobile` scheme and your iPhone (connected by cable the first time) at the top, then Signing & Capabilities: check that Team is your Personal Team. If Xcode says the bundle ID is taken, set another: `cmake -B build-ios -DTS_IOS_BUNDLE_ID=com.yourname.tracksmith`.
+5. On the iPhone, turn on Developer Mode: Settings > Privacy & Security > Developer Mode (it restarts the phone). It appears after Xcode has seen the phone once.
+6. Press Run. The first time, the phone refuses to open the app: Settings > General > VPN & Device Management > your Apple ID > Trust.
+7. Free signing lasts 7 days. When the app stops opening, connect the phone and press Run again (your songs stay).
+
+From the command line instead of step 4 and 6: `TRACKSMITH_TEAM_ID=ABCDE12345 tools/build-ios.sh device`, then install `build-ios/TracksmithMobile_artefacts/Debug/Tracksmith.app` with Xcode's Devices window.
+
+### What the iPhone app does for latency and safety
+
+- The audio session is play-and-record with a 128-sample buffer (iOS rounds it to what the phone allows) and, with headphones, measurement mode, which turns off iOS's processing of the mic.
+- Bluetooth headphones never take the mic: the hands-free profile is telephone quality, so the phone's own mic is used and the music plays over Bluetooth at full quality. Bluetooth's delay is shown, takes are lined up by the latency iOS reports, and Hear yourself is only offered with wired headphones.
+- A call, Siri or an alarm stops the recording and keeps the take; going to the background saves everything, and a take keeps recording in the background (the app has the background audio mode, which free signing allows).
+- Takes, songs and exports live in the app's Documents folder, which the Files app shows under On My iPhone > Tracksmith.
+
 GitHub Actions (`.github/workflows/build.yml`) builds and runs the tests on Windows and macOS for every push.
 
 To write a small demo song for checking the UI: `TRACKSMITH_DEMO_DIR=/some/folder ./build/TracksmithTests_artefacts/Debug/TracksmithTests Fixtures`.

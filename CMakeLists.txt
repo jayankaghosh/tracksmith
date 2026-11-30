@@ -169,6 +169,12 @@ set(TS_LIBS
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
+# ---- iPhone: its own app and settings, in ios/ (tools/build-ios.sh). Nothing below is used for it. ----
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    include(ios/ios.cmake)
+    return()
+endif()
+
 set(TS_NEEDS_CURL FALSE)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

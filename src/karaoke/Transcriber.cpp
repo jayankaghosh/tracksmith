@@ -22,7 +22,12 @@ bool Transcriber::isBuiltIn()
 
 juce::File Transcriber::installedModel()
 {
+   #if JUCE_IOS
+    // The phone uses the 5-bit copy of the same model: a third of the memory, near the same accuracy.
+    return toolsDir().getSiblingFile ("Models").getChildFile ("ggml-large-v3-turbo-q5_0.bin");
+   #else
     return toolsDir().getSiblingFile ("Models").getChildFile ("ggml-large-v3-turbo.bin");
+   #endif
 }
 
 juce::File Transcriber::modelFile()
