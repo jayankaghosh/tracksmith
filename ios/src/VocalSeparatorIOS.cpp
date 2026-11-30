@@ -1,7 +1,13 @@
 // The vocal remover on iPhone: the same model as on the Mac, read from the app bundle, run by ONNX Runtime
-// for iOS with Core ML (Neural Engine and GPU) where the phone can take the model, else on the CPU.
+// for iOS on the CPU.
+//
+// Measured with this model (one 7.8 s chunk, 2 threads):
+//   graph optimizations on:   4.8 GB peak (most of it at load), 1.1 s
+//   graph optimizations off:  1.5 GB peak, 1.7 s
+//   Core ML (Neural Engine):  4.8 GB peak, 54 s
+// An iPhone gives one app about half its memory (3 GB on a 6 GB phone) and ends it without a word
+// beyond that, so the phone runs the model as it is: a little slower, a third of the memory.
 #include "karaoke/VocalSeparator.h"
-#include <TargetConditionals.h>
 
 #if TS_HAVE_ONNXRUNTIME
  #include <onnxruntime_cxx_api.h>
@@ -9,19 +15,6 @@
 
 namespace ts
 {
-namespace
-{
-    /** The Simulator has no Neural Engine. */
-    bool useCoreML()
-    {
-       #if TARGET_OS_SIMULATOR
-        return false;
-       #else
-        return true;
-       #endif
-    }
-}
-
 juce::File VocalSeparator::modelFile()
 {
     // iOS app bundles are flat: resources sit beside the executable.
@@ -53,40 +46,13 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
         };
 
         auto runner = std::make_shared<Runner>();
-        auto makeOptions = [] (bool coreML)
-        {
-            Ort::SessionOptions options;
-            // Two threads, no busy-waiting: the audio engine and the UI keep the rest of the phone.
-            options.SetIntraOpNumThreads (2);
-            options.SetInterOpNumThreads (1);
-            options.AddConfigEntry ("session.intra_op.allow_spinning", "0");
-            options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
-
-            if (coreML)
-            {
-                // Compiled models are cached, so only the first song pays for the Core ML compile.
-                auto cache = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("coreml-cache");
-                cache.createDirectory();
-                options.AppendExecutionProvider ("CoreML", { { "ModelFormat", "MLProgram" },
-                                                             { "MLComputeUnits", "ALL" },
-                                                             { "ModelCacheDirectory", cache.getFullPathName().toStdString() } });
-            }
-
-            return options;
-        };
-
-        auto path = file.getFullPathName();
-
-        try
-        {
-            runner->session = std::make_unique<Ort::Session> (env, path.toRawUTF8(), makeOptions (useCoreML()));
-        }
-        catch (const Ort::Exception&)
-        {
-            // Core ML couldn't take the model on this phone: the CPU always can.
-            runner->session = std::make_unique<Ort::Session> (env, path.toRawUTF8(), makeOptions (false));
-        }
-
+        Ort::SessionOptions options;
+        // Two threads, no busy-waiting: the audio engine and the UI keep the rest of the phone.
+        options.SetIntraOpNumThreads (2);
+        options.SetInterOpNumThreads (1);
+        options.AddConfigEntry ("session.intra_op.allow_spinning", "0");
+        options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_DISABLE_ALL);
+        runner->session = std::make_unique<Ort::Session> (env, file.getFullPathName().toRawUTF8(), options);
         runner->input.resize ((size_t) 2 * segmentLength);
         runner->output.resize ((size_t) 4 * 2 * segmentLength);
 
