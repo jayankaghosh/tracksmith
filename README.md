@@ -4,7 +4,7 @@
 
 # Tracksmith
 
-### Record your songs. Sing anyone's.
+### Every song is yours to sing.
 
 A home recording studio and a karaoke machine in one Mac app, built for people who make music at home.
 
