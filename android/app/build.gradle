@@ -1,0 +1,63 @@
+plugins {
+    id "com.android.application"
+}
+
+def juceModules = file("../../libs/tracktion_engine/modules/juce/modules")
+def ortDir = file("../../third_party/onnxruntime/android")
+
+android {
+    namespace "com.tracksmith.app"
+    compileSdk 35
+    ndkVersion "28.2.13676358"
+
+    defaultConfig {
+        applicationId "com.tracksmith.app"
+        minSdk 29          // Android 10: AAudio with MMAP for low latency, and the font APIs JUCE uses
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+
+        ndk { abiFilters "arm64-v8a" }   // every phone that can run the vocal model is 64-bit ARM
+
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_shared",
+                          // three compile jobs at most: the Mac stays usable while it builds
+                          "-DCMAKE_JOB_POOLS=ts=3", "-DCMAKE_JOB_POOL_COMPILE=ts", "-DCMAKE_JOB_POOL_LINK=ts"
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Debug APKs still run the native code optimised: the vocal model and effects are unusable without it.
+            externalNativeBuild { cmake { arguments "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } }
+        }
+        release {
+            minifyEnabled false
+            externalNativeBuild { cmake { arguments "-DCMAKE_BUILD_TYPE=Release" } }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "../CMakeLists.txt"
+            version "3.31.6"
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += [
+                "${juceModules}/juce_core/native/javacore/init",
+                "${juceModules}/juce_core/native/javacore/app",
+                "${juceModules}/juce_gui_basics/native/javaopt/app",
+            ]
+            jniLibs.srcDirs += ["${ortDir}/jni"]
+        }
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging false }
+    }
+}

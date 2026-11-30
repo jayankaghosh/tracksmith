@@ -1,5 +1,8 @@
 #include "Registry.h"
-#include "Effect.h"
+
+#if ! JUCE_ANDROID   // the Android app has no Tracktion: it runs the processors itself
+ #include "Effect.h"
+#endif
 
 namespace ts::effects
 {
@@ -45,6 +48,7 @@ juce::StringArray categories()
     return { "Space", "Tone", "Dynamics", "Modulation", "Drive & Amp", "Pitch & Utility" };
 }
 
+#if ! JUCE_ANDROID
 //==============================================================================
 // Tracktion creates plugins by a static type name, so each effect gets its own small class.
 namespace
@@ -92,4 +96,5 @@ void registerAll (te::Engine& engine)
 {
     registerEach (engine, std::make_index_sequence<std::size (effectIds)>{});
 }
+#endif
 }
