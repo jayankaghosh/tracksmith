@@ -145,7 +145,12 @@ VocalSeparator::Model VocalSeparator::loadModel (const juce::File& file, juce::S
 
         if (runner->session == nullptr)
        #endif
+       #if defined (_WIN32)
+        // ONNX Runtime takes wide paths on Windows (ORTCHAR_T is wchar_t).
+        runner->session = std::make_unique<Ort::Session> (env, file.getFullPathName().toWideCharPointer(), options);
+       #else
         runner->session = std::make_unique<Ort::Session> (env, file.getFullPathName().toRawUTF8(), options);
+       #endif
         runner->input.resize ((size_t) 2 * segmentLength);
         runner->output.resize ((size_t) 4 * 2 * segmentLength);
 

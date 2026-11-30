@@ -35,13 +35,15 @@ struct SongDownloadTests : juce::UnitTest
 
         beginTest ("the downloader is asked for audio only, one song, into the folder given");
         {
-            auto args = downloadArguments ("https://youtu.be/abc", juce::File ("/tmp/songs"));
+            // A real absolute path on every OS ("/tmp" becomes C:\tmp on Windows).
+            auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("songs");
+            auto args = downloadArguments ("https://youtu.be/abc", folder);
             expect (args.contains ("--no-playlist"));
            #if ! JUCE_LINUX   // Linux converts to FLAC instead (LinuxTests)
             expect (args.contains ("bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio"), "a format macOS can read without converting");
            #endif
             expect (args[args.size() - 1] == "https://youtu.be/abc", "the link goes last, as its own argument");
-            expect (args.joinIntoString (" ").contains ("/tmp/songs/"));
+            expect (args.contains (folder.getFullPathName() + "/%(title)s.%(ext)s"));
         }
 
         beginTest ("progress and the finished file are read from what the downloader prints");

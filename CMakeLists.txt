@@ -139,6 +139,8 @@ target_include_directories(ts_ebur128 PUBLIC libs/libebur128/ebur128)
 if(WIN32)
     target_include_directories(ts_ebur128 PRIVATE libs/libebur128/ebur128/queue)
 endif()
+# MSVC only declares M_PI with this.
+target_compile_definitions(ts_ebur128 PRIVATE $<$<C_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>)
 set_target_properties(ts_ebur128 PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
 
 # MP3 encoder (LAME, LGPL): the encoder library only
