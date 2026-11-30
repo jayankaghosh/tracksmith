@@ -3,7 +3,9 @@ name: Linux
 on:
   push:
     branches: [main]
+    paths-ignore: ['site/**', 'docs/**', '**/*.md']
   pull_request:
+    paths-ignore: ['site/**', 'docs/**', '**/*.md']
   workflow_dispatch:
 
 jobs:
