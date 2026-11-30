@@ -547,6 +547,14 @@ KaraokeScreen::KaraokeScreen (MobileContext& c) : context (c)
                                                                           &letters, &play, &rec, &position, &hear, lyricsView.get() })
         addChildComponent (comp);
 
+    // iOS ends an app without warning (memory, a forced quit): a song it was still preparing is left
+    // half-made, and the copies of picked songs stay. Both are cleared here, where nothing is running yet.
+    juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Picked").deleteRecursively();
+
+    for (auto& f : MobileContext::karaokeDir().findChildFiles (juce::File::findDirectories, false, juce::String ("*") + ProjectFolder::folderExtension))
+        if (! f.getChildFile (ProjectFolder::editFileName).existsAsFile())
+            f.deleteRecursively();
+
     route = context.audio.currentRoute();
     refreshHome();
     startTimerHz (30);

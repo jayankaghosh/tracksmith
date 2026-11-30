@@ -44,6 +44,45 @@ namespace
     {
         juce::MessageManager::callAsync ([done, song] { done (song); });
     }
+    /** The sound of anything iOS can play (a video, a library song) written to an M4A in the inbox. */
+    void extractAudio (NSURL* from, const juce::String& name, PickedSong song, const juce::String& problem,
+                       std::function<void (PickedSong)> done, std::function<void()> afterwards = {})
+    {
+        auto out = inbox().getNonexistentChildFile (name.isNotEmpty() ? juce::File::createLegalFileName (name) : juce::String ("Song"), ".m4a");
+        auto* session = [[AVAssetExportSession alloc] initWithAsset: [AVURLAsset URLAssetWithURL: from options: nil]
+                                                         presetName: AVAssetExportPresetAppleM4A];
+
+        if (session == nil)
+        {
+            song.problem = problem;
+            if (afterwards) afterwards();
+            finish (done, song);
+            return;
+        }
+
+        session.outputURL = [NSURL fileURLWithPath: toNS (out.getFullPathName())];
+        session.outputFileType = AVFileTypeAppleM4A;
+
+        [session exportAsynchronouslyWithCompletionHandler: ^
+        {
+            auto result = song;
+
+            if (session.status == AVAssetExportSessionStatusCompleted)
+                result.file = out;
+            else
+                result.problem = problem;
+
+            [session release];
+            if (afterwards) afterwards();
+            finish (done, result);
+        }];
+    }
+
+    /** Audio files the app reads directly; anything else (a video) has its sound taken out first. */
+    bool readableAsIs (const juce::File& f)
+    {
+        return f.hasFileExtension ("mp3;m4a;aac;wav;aif;aiff;flac;caf");
+    }
 }
 
 // Delegates live as long as their picker: each holds itself until it reports.
@@ -62,10 +101,23 @@ namespace
         auto from = juce::File (toJuce (url.path));
         auto to = inbox().getNonexistentChildFile (from.getFileNameWithoutExtension(), from.getFileExtension());
 
-        if (from.moveFileTo (to) || from.copyFileTo (to))
-            song.file = to;
-        else
+        if (! from.moveFileTo (to) && ! from.copyFileTo (to))
+        {
             song.problem = "That file couldn't be read.";
+        }
+        else if (! readableAsIs (to))
+        {
+            // A video, or audio in another container: its sound as an M4A, then the copy goes.
+            extractAudio ([NSURL fileURLWithPath: toNS (to.getFullPathName())], to.getFileNameWithoutExtension(), song,
+                          "That file has no sound Tracksmith can read.", *_done, [to] { to.deleteFile(); });
+            delete _done;
+            [self release];
+            return;
+        }
+        else
+        {
+            song.file = to;
+        }
     }
 
     finish (*_done, song);
@@ -106,25 +158,7 @@ namespace
         return;
     }
 
-    // Exported to an M4A without re-encoding where possible.
-    auto out = inbox().getNonexistentChildFile (song.title.isNotEmpty() ? juce::File::createLegalFileName (song.title) : juce::String ("Song"), ".m4a");
-    auto* export_ = [[AVAssetExportSession alloc] initWithAsset: [AVURLAsset URLAssetWithURL: asset options: nil]
-                                                     presetName: AVAssetExportPresetAppleM4A];
-    export_.outputURL = [NSURL fileURLWithPath: toNS (out.getFullPathName())];
-    export_.outputFileType = AVFileTypeAppleM4A;
-
-    [export_ exportAsynchronouslyWithCompletionHandler: ^
-    {
-        auto result = song;
-
-        if (export_.status == AVAssetExportSessionStatusCompleted)
-            result.file = out;
-        else
-            result.problem = "That song couldn't be read from the library.";
-
-        [export_ release];
-        finish (done, result);
-    }];
+    extractAudio (asset, song.title, song, "That song couldn't be read from the library.", done);
 }
 
 - (void) mediaPickerDidCancel: (MPMediaPickerController*) picker
@@ -140,7 +174,7 @@ namespace ts::ios
 {
 void pickSongFromFiles (std::function<void (PickedSong)> done)
 {
-    auto* picker = [[[UIDocumentPickerViewController alloc] initForOpeningContentTypes: @[ UTTypeAudio ] asCopy: YES] autorelease];
+    auto* picker = [[[UIDocumentPickerViewController alloc] initForOpeningContentTypes: @[ UTTypeAudio, UTTypeMovie ] asCopy: YES] autorelease];
     auto* delegate = [[TSFilesDelegate alloc] init];
     delegate.done = new std::function<void (PickedSong)> (std::move (done));
     picker.delegate = delegate;

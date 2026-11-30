@@ -174,6 +174,7 @@ public:
         options.applicationName = "Tracksmith";
         options.filenameSuffix = "settings";
         options.folderName = "Tracksmith";
+        options.osxLibrarySubFolder = "Application Support";   // without it JUCE stops on an assertion at launch
         properties.setStorageParameters (options);
         juce::LookAndFeel::setDefaultLookAndFeel (&look);
 
