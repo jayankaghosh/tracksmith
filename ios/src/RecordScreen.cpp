@@ -294,7 +294,7 @@ RecordScreen::RecordScreen (MobileContext& c) : context (c)
     tracksView.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
     tracksView.setScrollBarsShown (true, false);
 
-    for (juce::Component* comp : std::initializer_list<juce::Component*> { &newButton, &songsView, &back, &more, &addTrackButton, &toStart, &share,
+    for (juce::Component* comp : std::initializer_list<juce::Component*> { &newButton, &songsView, &back, &more, &output, &addTrackButton, &toStart, &share,
                                                                           &play, &rec, &hear, &click, &position, &tracksView })
         addChildComponent (comp);
 
@@ -400,6 +400,9 @@ void RecordScreen::routeChanged (const Route& r)
     if (session == nullptr || session->isRecording())
         return;
 
+    followMicrophone (*session);
+    rebuildTracks();
+
     auto canHear = r.headphones && ! r.bluetooth;
     hear.setEnabled (canHear);
 
@@ -409,7 +412,8 @@ void RecordScreen::routeChanged (const Route& r)
     hear.setToggleState (session->liveMonitoring(), juce::dontSendNotification);
 
     if (r.bluetooth)
-        say ("Bluetooth headphones: about " + juce::String (juce::roundToInt (r.outputLatencyMs)) + " ms late. Takes are lined up, but wired headphones keep you in time.");
+        say (r.outputName + " adds about " + juce::String (juce::roundToInt (r.outputLatencyMs)) + " ms of delay: takes are lined up, but wired headphones keep you in time."
+             + (r.bluetoothMic ? juce::String (" Its mic is telephone quality.") : juce::String()));
 }
 
 void RecordScreen::setHearYourself (bool on)
@@ -499,6 +503,8 @@ void RecordScreen::showMenu()
     });
     m.addItem ("Undo", idle && session->canUndo(), false, [this] { session->undo(); rebuildTracks(); });
     m.addSeparator();
+    m.addSubMenu ("Microphone", microphoneMenu (context, ! idle));
+    m.addSeparator();
     m.addItem ("Share the mix as MP3", idle, false, [this] { exportMix(); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (more));
 }
@@ -584,7 +590,7 @@ void RecordScreen::paint (juce::Graphics& g)
 
     g.setColour (colours::text);
     g.setFont (type::ui (17.0f, type::Weight::semibold));
-    g.drawText (folder.name(), back.getBounds().withLeft (back.getRight() + 8).withRight (more.getX() - 8), juce::Justification::centred, true);
+    g.drawText (folder.name(), back.getBounds().withLeft (back.getRight() + 8).withRight (output.getX() - 4), juce::Justification::centred, true);
 
     auto times = position.getBounds().translated (0, 24).withHeight (22);
     g.setColour (session->isRecording() ? colours::record : colours::dim);
@@ -623,6 +629,7 @@ void RecordScreen::resized()
     auto top = r.removeFromTop (touch::row);
     back.setBounds (top.removeFromLeft (100).withSizeKeepingCentre (100, touch::minimum));
     more.setBounds (top.removeFromRight (touch::minimum + 8).withSizeKeepingCentre (touch::minimum + 8, touch::minimum));
+    output.setBounds (top.removeFromRight (touch::minimum).withSizeKeepingCentre (touch::minimum, touch::minimum));
 
     auto bottom = r.removeFromBottom (210);
     addTrackButton.setBounds (r.removeFromBottom (56).withTrimmedTop (8).removeFromLeft (120));
@@ -648,7 +655,7 @@ void RecordScreen::resized()
     click.setBounds (row.removeFromRight (120));
     hear.setBounds (row.withTrimmedRight (16));
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &back, &more, &addTrackButton, &tracksView, &position, &rec, &play, &toStart, &share, &click, &hear })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &back, &more, &output, &addTrackButton, &tracksView, &position, &rec, &play, &toStart, &share, &click, &hear })
         c->setVisible (true);
 }
 }

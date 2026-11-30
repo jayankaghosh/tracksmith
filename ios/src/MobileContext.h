@@ -42,6 +42,13 @@ struct Job
     static std::shared_ptr<Job> run (std::function<void (Job&)> work, std::function<void (Job&)> then);
 };
 
+/** "Microphone" for a screen's menu: Automatic, the iPhone or headset mic, the Bluetooth headphones' mic.
+    Choosing one tells the user what it means (Bluetooth mics are telephone quality). */
+juce::PopupMenu microphoneMenu (MobileContext&, bool recording);
+
+/** Gives every armed track the phone's current mic when the one it had is gone (a route change renames it). */
+void followMicrophone (Session&);
+
 /** The song a screen has open: only one at a time uses the audio, so leaving a screen hands it over. */
 void handOver (Session* leaving, Session* arriving);
 }

@@ -155,6 +155,7 @@ target_link_libraries(TracksmithMobile PRIVATE
     juce::juce_recommended_warning_flags
     "-framework AVFoundation"
     "-framework MediaPlayer"
+    "-framework AVKit"
     "-framework CoreML"
     "-framework UniformTypeIdentifiers")
 

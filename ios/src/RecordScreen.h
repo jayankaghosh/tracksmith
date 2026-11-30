@@ -3,6 +3,7 @@
 #include "MobileContext.h"
 #include "MobileLook.h"
 #include "core/ProjectFolder.h"
+#include "RoutePickerIOS.h"
 
 namespace ts::ios
 {
@@ -52,6 +53,7 @@ private:
     juce::TextButton back { juce::String::fromUTF8 ("\xe2\x80\xb9 Songs") }, more { juce::String::fromUTF8 ("\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2") },
                      addTrackButton { "+ Track" }, toStart { "|<" }, share { "Share" };
     RoundButton play { RoundButton::Kind::play }, rec { RoundButton::Kind::record };
+    RoutePicker output;
     juce::ToggleButton hear { "Hear yourself" }, click { "Click" };
     juce::Slider position { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Viewport tracksView;

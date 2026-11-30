@@ -3,6 +3,7 @@
 #include "MobileContext.h"
 #include "MobileLook.h"
 #include "PickersIOS.h"
+#include "RoutePickerIOS.h"
 #include "core/ProjectFolder.h"
 #include "karaoke/Lyrics.h"
 #include "karaoke/KaraokeLibrary.h"
@@ -80,6 +81,7 @@ private:
     juce::TextButton back { juce::String::fromUTF8 ("\xe2\x80\xb9 Songs") }, more { juce::String::fromUTF8 ("\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2") },
                      voices { "Voices" }, share { "Share" }, letters { "Aa" };
     RoundButton play { RoundButton::Kind::play }, rec { RoundButton::Kind::record };
+    RoutePicker output;
     juce::Slider position { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::ToggleButton hear { "Hear yourself" };
     std::unique_ptr<LyricsView> lyricsView;

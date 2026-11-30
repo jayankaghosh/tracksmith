@@ -40,6 +40,11 @@ public:
         record.keepEverythingSafe (stopRecording);
     }
 
+    bool isRecording() const
+    {
+        return (karaoke.song() != nullptr && karaoke.song()->isRecording()) || (record.song() != nullptr && record.song()->isRecording());
+    }
+
     void routeChanged (const Route& r)
     {
         if (karaoke.isVisible()) karaoke.routeChanged (r);
@@ -115,6 +120,7 @@ private:
         handOver (showKaraoke ? record.song() : karaoke.song(), showKaraoke ? karaoke.song() : record.song());
         karaoke.setVisible (showKaraoke);
         record.setVisible (! showKaraoke);
+        routeChanged (context.audio.currentRoute());   // the mic may have changed while the other screen was in front
         setSheet (nullptr);
     }
 
@@ -232,6 +238,7 @@ private:
         // A call, Siri or an alarm takes the audio: stop and keep the take, save everything.
         audio.onInterruption = [this] (bool began) { if (began && root != nullptr) root->keepEverythingSafe (true); };
         audio.onRouteChanged = [this] (const Route& r) { if (root != nullptr) root->routeChanged (r); };
+        audio.isRecording = [this] { return root != nullptr && root->isRecording(); };
         audio.onMediaServicesReset = [this]
         {
             if (root != nullptr) root->keepEverythingSafe (true);

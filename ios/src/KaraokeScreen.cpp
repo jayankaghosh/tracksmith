@@ -543,7 +543,7 @@ KaraokeScreen::KaraokeScreen (MobileContext& c) : context (c)
     lyricsView = std::make_unique<LyricsView>();
     lyricsView->setInterceptsMouseClicks (false, false);
 
-    for (juce::Component* comp : std::initializer_list<juce::Component*> { &fromFiles, &fromMusic, &libraryView, &ring, &cancel, &back, &more, &voices, &share,
+    for (juce::Component* comp : std::initializer_list<juce::Component*> { &fromFiles, &fromMusic, &libraryView, &ring, &cancel, &back, &more, &output, &voices, &share,
                                                                           &letters, &play, &rec, &position, &hear, lyricsView.get() })
         addChildComponent (comp);
 
@@ -800,6 +800,8 @@ void KaraokeScreen::routeChanged (const Route& r)
     if (session == nullptr || session->isRecording())
         return;
 
+    followMicrophone (*session);
+
     // Hear yourself only through wired headphones: Bluetooth is too late to sing with, the speaker feeds back.
     auto canHear = r.headphones && ! r.bluetooth;
     hear.setEnabled (canHear);
@@ -812,8 +814,8 @@ void KaraokeScreen::routeChanged (const Route& r)
     hear.setToggleState (session->liveMonitoring(), juce::dontSendNotification);
 
     if (r.bluetooth)
-        say ("Bluetooth headphones: about " + juce::String (juce::roundToInt (r.outputLatencyMs)) + " ms late. Your takes are lined up, "
-             "but wired headphones keep you in time.");
+        say (r.outputName + " adds about " + juce::String (juce::roundToInt (r.outputLatencyMs)) + " ms of delay: your takes are lined up, "
+             "but wired headphones keep you in time." + (r.bluetoothMic ? juce::String (" Its mic is telephone quality.") : juce::String()));
     else if (r.builtInSpeaker)
         say ("Use headphones to sing: on the speaker the music goes into your take.");
 
@@ -1061,6 +1063,8 @@ void KaraokeScreen::showMenu()
     m.addItem ("Lyrics earlier (0.5 s)", ! lyrics.empty(), false, [this] { shiftLyrics (-0.5); });
     m.addItem ("Lyrics later (0.5 s)", ! lyrics.empty(), false, [this] { shiftLyrics (0.5); });
     m.addSeparator();
+    m.addSubMenu ("Microphone", microphoneMenu (context, session->isRecording()));
+    m.addSeparator();
     m.addItem ("Share as MP3", ! session->isRecording(), false, [this] { exportSong(); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (more));
 }
@@ -1257,7 +1261,7 @@ void KaraokeScreen::paint (juce::Graphics& g)
     // Singing: the song's name, the time, the live mic meter, a red frame while recording.
     g.setColour (colours::text);
     g.setFont (type::ui (17.0f, type::Weight::semibold));
-    g.drawText (songName, back.getBounds().withLeft (back.getRight() + 8).withRight (more.getX() - 8), juce::Justification::centred, true);
+    g.drawText (songName, back.getBounds().withLeft (back.getRight() + 8).withRight (output.getX() - 4), juce::Justification::centred, true);
 
     auto times = position.getBounds().translated (0, 26).withHeight (18);
     g.setColour (colours::dim);
@@ -1314,6 +1318,7 @@ void KaraokeScreen::resized()
     auto top = r.removeFromTop (touch::row);
     back.setBounds (top.removeFromLeft (100).withSizeKeepingCentre (100, touch::minimum));
     more.setBounds (top.removeFromRight (touch::minimum + 8).withSizeKeepingCentre (touch::minimum + 8, touch::minimum));
+    output.setBounds (top.removeFromRight (touch::minimum).withSizeKeepingCentre (touch::minimum, touch::minimum));
 
     auto bottom = r.removeFromBottom (232);
     lyricsView->setBounds (r);
@@ -1330,7 +1335,7 @@ void KaraokeScreen::resized()
     share.setBounds (row.removeFromRight (100));
     hear.setBounds (row.withTrimmedRight (16));
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &back, &more, lyricsView.get(), &position, &rec, &play, &voices, &share, &hear })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &back, &more, &output, lyricsView.get(), &position, &rec, &play, &voices, &share, &hear })
         c->setVisible (true);
 
     letters.setVisible (std::any_of (lyrics.begin(), lyrics.end(), [] (auto& l) { return hasIndicLetters (l.text); }));
