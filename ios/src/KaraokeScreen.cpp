@@ -83,7 +83,8 @@ public:
         auto& l = *lines;
         auto current = lineAt (l, seconds);
         auto lineHeight = juce::jlimit (50, 96, getHeight() / 5);
-        auto centre = r.withSizeKeepingCentre (r.getWidth(), lineHeight * 2 - 10);
+        // The line being sung sits above the middle, so the two after it fit below.
+        auto centre = juce::Rectangle<int> (r.getX(), r.getY() + juce::jmax (lineHeight, (r.getHeight() - lineHeight * 4) / 2), r.getWidth(), lineHeight * 2 - 10);
 
         if (current < 0)
         {
@@ -120,7 +121,7 @@ public:
                 auto font = type::ui (juce::jmin (34.0f, lineHeight * 0.5f), type::Weight::bold);
                 juce::GlyphArrangement glyphs;
                 glyphs.addFittedText (font, text.isEmpty() ? juce::String ("~") : text, (float) centre.getX(), (float) centre.getY(),
-                                      (float) centre.getWidth(), (float) centre.getHeight(), juce::Justification::centred, 2);
+                                      (float) centre.getWidth(), (float) centre.getHeight(), juce::Justification::centred, 2, 1.0f);
                 juce::Path shape;
                 glyphs.createPath (shape);
                 auto bounds = shape.getBounds();
@@ -1072,25 +1073,32 @@ void KaraokeScreen::exportSong()
     MobileContext::exportsDir().createDirectory();
     settings.destination = MobileContext::exportsDir().getChildFile (safeFileName (songName + " (karaoke)") + ExportSettings::extensionFor (settings.format));
 
-    auto job = std::make_shared<ExportJob>();
-
-    if (! renderForExport (*session, settings, *job))
+    // Rendering reads the song, so it runs here on the message thread and the screen waits: say so first.
+    say ("Making the MP3: a few seconds...");
+    juce::Timer::callAfterDelay (120, [this, a = alive, settings]
     {
-        say ("Nothing to share yet: record a take first.");
-        return;
-    }
-
-    say ("Making the MP3...");
-    Job::run ([job] (Job&) { finishExport (*job); },
-              [this, a = alive, job, destination = settings.destination] (Job&)
-    {
-        if (! *a)
+        if (! *a || session == nullptr)
             return;
 
-        if (job->result.ok)
-            shareFile (destination);
-        else
-            say ("Couldn't export: " + job->result.error);
+        auto job = std::make_shared<ExportJob>();
+
+        if (! renderForExport (*session, settings, *job))
+        {
+            say ("Nothing to share yet: record a take first.");
+            return;
+        }
+
+        Job::run ([job] (Job&) { finishExport (*job); },
+                  [this, a = alive, job, destination = settings.destination] (Job&)
+        {
+            if (! *a)
+                return;
+
+            if (job->result.ok)
+                shareFile (destination);
+            else
+                say ("Couldn't export: " + job->result.error);
+        });
     });
 }
 
@@ -1195,7 +1203,7 @@ void KaraokeScreen::timerCallback()
 void KaraokeScreen::paint (juce::Graphics& g)
 {
     g.fillAll (colours::base);
-    auto r = getLocalBounds().reduced (touch::gutter, 0);
+    auto r = getLocalBounds().reduced (touch::gutter, 0).withTrimmedTop (getProperties()["safeTop"]);
 
     if (stage == Stage::home)
     {
@@ -1205,7 +1213,7 @@ void KaraokeScreen::paint (juce::Graphics& g)
         g.setColour (colours::dim);
         g.setFont (type::ui (15.0f));
         g.drawFittedText ("Any song: the singer is taken out on your phone, the words scroll in time, and you sing.",
-                          r.removeFromTop (48), juce::Justification::topLeft, 2);
+                          r.removeFromTop (48), juce::Justification::topLeft, 2, 1.0f);
 
         if (libraryView.isVisible())
         {
@@ -1228,18 +1236,20 @@ void KaraokeScreen::paint (juce::Graphics& g)
     {
         g.setColour (colours::text);
         g.setFont (type::ui (20.0f, type::Weight::semibold));
-        g.drawFittedText (prepareText, ring.getBounds().translated (0, -90).withHeight (70), juce::Justification::centredBottom, 2);
+        g.drawFittedText (prepareText, getLocalBounds().reduced (touch::gutter, 0).withBottom (ring.getY() - 12).withTrimmedTop (getProperties()["safeTop"]),
+                          juce::Justification::centredBottom, 4, 1.0f);
         g.setColour (colours::dim);
         g.setFont (type::ui (14.0f));
         g.drawFittedText ("Keep Tracksmith open: it takes a few minutes. Next time this song opens straight away.",
-                          ring.getBounds().translated (0, ring.getHeight() + 6).withHeight (44), juce::Justification::centredTop, 2);
+                          ring.getBounds().translated (0, ring.getHeight() + 6).withHeight (44).withX (touch::gutter).withWidth (getWidth() - 2 * touch::gutter),
+                          juce::Justification::centredTop, 2, 1.0f);
         return;
     }
 
     // Singing: the song's name, the time, the live mic meter, a red frame while recording.
     g.setColour (colours::text);
     g.setFont (type::ui (17.0f, type::Weight::semibold));
-    g.drawFittedText (songName, back.getBounds().withLeft (back.getRight()).withRight (more.getX()), juce::Justification::centred, 1);
+    g.drawText (songName, back.getBounds().withLeft (back.getRight() + 8).withRight (more.getX() - 8), juce::Justification::centred, true);
 
     auto times = position.getBounds().translated (0, 26).withHeight (18);
     g.setColour (colours::dim);
@@ -1263,6 +1273,8 @@ void KaraokeScreen::resized()
 {
     auto safeTop = (int) getProperties()["safeTop"];
     auto r = getLocalBounds().reduced (touch::gutter, 0).withTrimmedTop (safeTop);
+
+    repaint();   // a stage change redraws everything, not just the controls that moved
 
     for (auto* c : getChildren())
         c->setVisible (false);

@@ -164,7 +164,7 @@ public:
     void update()
     {
         peak = juce::jmax (owner.session->takeInputPeak (index), peak * 0.85f);
-        repaint (getLocalBounds().removeFromLeft (touch::gutter + 10));
+        repaint();
     }
 
     void paint (juce::Graphics& g) override
@@ -177,6 +177,26 @@ public:
 
         if (arm.getToggleState())
             drawMeter (g, juce::Rectangle<float> (12.0f, r.getY() + 10.0f, 6.0f, r.getHeight() - 20.0f), peak);
+
+        // Where this track's recordings sit in the song, and the playhead.
+        auto lane = getLocalBounds().reduced (touch::gutter + 10, 0).removeFromBottom (18).withTrimmedBottom (8).toFloat();
+        auto songLength = juce::jmax (30.0, owner.session->length().inSeconds() + 10.0);
+        g.setColour (colours::well);
+        g.fillRoundedRectangle (lane, 3.0f);
+
+        if (auto* tr = owner.session->track (index))
+            for (auto* clip : tr->getClips())
+            {
+                auto range = clip->getEditTimeRange();
+                auto x0 = lane.getX() + lane.getWidth() * (float) (range.getStart().inSeconds() / songLength);
+                auto x1 = lane.getX() + lane.getWidth() * (float) (range.getEnd().inSeconds() / songLength);
+                g.setColour (colours::trackColour (index).withAlpha (0.8f));
+                g.fillRoundedRectangle (juce::Rectangle<float> (x0, lane.getY(), juce::jmax (2.0f, x1 - x0), lane.getHeight()), 3.0f);
+            }
+
+        auto head = lane.getX() + lane.getWidth() * (float) (owner.session->position().inSeconds() / songLength);
+        g.setColour (colours::pink);
+        g.fillRect (juce::Rectangle<float> (head - 1.0f, lane.getY() - 2.0f, 2.0f, lane.getHeight() + 4.0f));
 
         auto name = getLocalBounds().reduced (touch::gutter + 10, 8).removeFromTop (30);
         g.setColour (colours::text);
@@ -492,21 +512,28 @@ void RecordScreen::exportMix()
     auto settings = exportPresets()[1].settings;
     MobileContext::exportsDir().createDirectory();
     settings.destination = MobileContext::exportsDir().getChildFile (safeFileName (folder.name()) + ExportSettings::extensionFor (settings.format));
-    auto job = std::make_shared<ExportJob>();
-
-    if (! renderForExport (*session, settings, *job))
+    // Rendering reads the song, so it runs here on the message thread and the screen waits: say so first.
+    say ("Making the MP3: a few seconds...");
+    juce::Timer::callAfterDelay (120, [this, a = alive, settings]
     {
-        say ("Nothing to share yet: record something first.");
-        return;
-    }
+        if (! *a || session == nullptr)
+            return;
 
-    say ("Making the MP3...");
-    Job::run ([job] (Job&) { finishExport (*job); },
-              [this, a = alive, job, destination = settings.destination] (Job&)
-    {
-        if (! *a) return;
-        if (job->result.ok) shareFile (destination);
-        else                say ("Couldn't export: " + job->result.error);
+        auto job = std::make_shared<ExportJob>();
+
+        if (! renderForExport (*session, settings, *job))
+        {
+            say ("Nothing to share yet: record something first.");
+            return;
+        }
+
+        Job::run ([job] (Job&) { finishExport (*job); },
+                  [this, a = alive, job, destination = settings.destination] (Job&)
+        {
+            if (! *a) return;
+            if (job->result.ok) shareFile (destination);
+            else                say ("Couldn't export: " + job->result.error);
+        });
     });
 }
 
@@ -545,7 +572,7 @@ void RecordScreen::paint (juce::Graphics& g)
         g.drawText ("Record", r.removeFromTop (60), juce::Justification::bottomLeft);
         g.setColour (colours::dim);
         g.setFont (type::ui (15.0f));
-        g.drawFittedText ("A few tracks, over a backing or a click, with the built-in effects.", r.removeFromTop (48), juce::Justification::topLeft, 2);
+        g.drawFittedText ("A few tracks, over a backing or a click, with the built-in effects.", r.removeFromTop (48), juce::Justification::topLeft, 2, 1.0f);
 
         if (songs->isEmpty())
         {
@@ -557,7 +584,7 @@ void RecordScreen::paint (juce::Graphics& g)
 
     g.setColour (colours::text);
     g.setFont (type::ui (17.0f, type::Weight::semibold));
-    g.drawFittedText (folder.name(), back.getBounds().withLeft (back.getRight()).withRight (more.getX()), juce::Justification::centred, 1);
+    g.drawText (folder.name(), back.getBounds().withLeft (back.getRight() + 8).withRight (more.getX() - 8), juce::Justification::centred, true);
 
     auto times = position.getBounds().translated (0, 24).withHeight (22);
     g.setColour (session->isRecording() ? colours::record : colours::dim);
@@ -575,6 +602,8 @@ void RecordScreen::paint (juce::Graphics& g)
 void RecordScreen::resized()
 {
     auto r = getLocalBounds().reduced (touch::gutter, 0).withTrimmedTop (getProperties()["safeTop"]);
+
+    repaint();
 
     for (auto* c : getChildren())
         c->setVisible (false);
@@ -602,7 +631,7 @@ void RecordScreen::resized()
     int y = 0;
     for (auto* row : rows)
     {
-        row->setBounds (0, y, r.getWidth() - 4, 104);
+        row->setBounds (0, y, r.getWidth() - 4, 122);
         y += row->getHeight();
     }
     trackList.setSize (r.getWidth() - 4, y);
@@ -611,8 +640,8 @@ void RecordScreen::resized()
     bottom.removeFromTop (26);
     auto transport = bottom.removeFromTop (92);
     rec.setBounds (transport.withSizeKeepingCentre (84, 84));
-    play.setBounds (transport.withSizeKeepingCentre (62, 62).translated (-104, 0));
-    toStart.setBounds (transport.withSizeKeepingCentre (52, 44).translated (-170, 0).withX (transport.getX()));
+    play.setBounds (transport.withSizeKeepingCentre (62, 62).translated (-92, 0));
+    toStart.setBounds (transport.withSizeKeepingCentre (44, 44).withX (transport.getX()));
     share.setBounds (transport.withSizeKeepingCentre (90, 44).translated (120, 0).withRight (transport.getRight()));
     bottom.removeFromTop (8);
     auto row = bottom.removeFromTop (48);

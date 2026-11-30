@@ -246,7 +246,7 @@ void EffectsSheet::paint (juce::Graphics& g)
     g.drawText (title, head.withTrimmedRight (90), juce::Justification::centredLeft);
     g.setColour (colours::dim);
     g.setFont (type::ui (14.0f));
-    g.drawFittedText (subtitle, r.removeFromTop (40), juce::Justification::topLeft, 2);
+    g.drawFittedText (subtitle, r.removeFromTop (40), juce::Justification::topLeft, 2, 1.0f);
 
     if (cards.isEmpty())
     {

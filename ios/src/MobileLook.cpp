@@ -55,6 +55,7 @@ MobileLook::MobileLook()
     setColour (juce::PopupMenu::highlightedTextColourId, colours::text);
     setColour (juce::ScrollBar::thumbColourId, colours::line2);
     setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    setColour (juce::Slider::trackColourId, colours::accent);
 }
 
 juce::Typeface::Ptr MobileLook::getTypefaceForFont (const juce::Font& f)
@@ -126,7 +127,7 @@ void MobileLook::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h
                                    juce::Slider::SliderStyle, juce::Slider& s)
 {
     auto track = juce::Rectangle<float> ((float) x, (float) y + h / 2.0f - 3.0f, (float) w, 6.0f);
-    auto accent = s.findColour (juce::Slider::trackColourId) == juce::Colour() ? colours::accent : s.findColour (juce::Slider::trackColourId);
+    auto accent = s.findColour (juce::Slider::trackColourId);
     g.setColour (colours::line2);
     g.fillRoundedRectangle (track, 3.0f);
     g.setColour (accent.withAlpha (s.isEnabled() ? 1.0f : 0.4f));
@@ -223,6 +224,8 @@ void RoundButton::paintButton (juce::Graphics& g, bool, bool down)
 
     if (kind == Kind::record)
     {
+        r = r.reduced (size * 0.08f);   // room for the glow while recording
+        size = r.getWidth();
         g.setColour (colours::record.withAlpha (alpha * (down ? 0.8f : 1.0f)));
         g.fillEllipse (r);
 

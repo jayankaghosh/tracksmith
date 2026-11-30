@@ -27,6 +27,9 @@ public:
         }
 
         karaokeTab.setToggleState (true, juce::dontSendNotification);
+
+        // iOS reports the safe area (notch, Dynamic Island) once the window is on screen.
+        juce::Timer::callAfterDelay (300, [safe = juce::Component::SafePointer<Root> (this)] { if (safe != nullptr) safe->resized(); });
         karaokeTab.onClick = [this] { showTab (true); };
         recordTab.onClick = [this] { showTab (false); };
     }
@@ -83,6 +86,8 @@ public:
         {
             screen->getProperties().set ("safeTop", insets.getTop());
             screen->setBounds (r);
+            screen->resized();   // the insets may change while the size doesn't
+            screen->repaint();
         }
 
         if (sheet != nullptr)
