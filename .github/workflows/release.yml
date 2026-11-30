@@ -1,0 +1,94 @@
+name: Release builds
+
+# Run by hand from the Actions tab. Also runs on a pull request that changes this file, so it is
+# known to work before it is merged.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+
+jobs:
+  linux:
+    # Built on the oldest supported Ubuntu, so the AppImage runs on 22.04 and everything newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Submodules
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential g++-12 ninja-build pkg-config patchelf \
+            libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev libglu1-mesa-dev mesa-common-dev \
+            libvulkan-dev glslc spirv-headers
+          cmake --version
+
+      - name: Fetch karaoke files
+        run: tools/fetch-karaoke-linux.sh
+
+      - name: Build the AppImage
+        env:
+          CC: gcc-12
+          CXX: g++-12
+        run: |
+          tools/make-appimage-linux.sh 2>&1 | tee appimage.log; status=${PIPESTATUS[0]}
+          [ $status -eq 0 ] || grep -E "error|undefined reference|FAILED|CMake Error" appimage.log | head -40 | sed 's/^/::error::/'
+          [ $status -eq 0 ] && mv Tracksmith-x86_64.AppImage Tracksmith-Linux-x86_64.AppImage
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tracksmith-Linux-x86_64.AppImage
+          path: Tracksmith-Linux-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Submodules
+        shell: bash
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --recursive
+
+      - name: Fetch karaoke files
+        shell: pwsh
+        run: tools\fetch-karaoke.ps1
+
+      # No ASIO SDK here (it can't be redistributed): the release uses WASAPI.
+      - name: Build
+        run: |
+          cmake -B build -A x64
+          cmake --build build --config Release --parallel --target Tracksmith
+
+      # Tracksmith.exe with what it needs beside it: ONNX Runtime, the Models folder, and Microsoft's
+      # C++ runtime, so it starts on a PC without the Visual C++ Redistributable.
+      - name: Collect
+        shell: pwsh
+        run: |
+          $out = 'Tracksmith-Windows-x64'
+          Copy-Item -Recurse build\Tracksmith_artefacts\Release $out
+          foreach ($need in 'Tracksmith.exe', 'onnxruntime.dll', 'Models\htdemucs_ft_vocals_fp16weights.onnx') {
+              if (-not (Test-Path "$out\$need")) { throw "missing from the build: $need" }
+          }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          Copy-Item "$($crt.FullName)\*.dll" $out
+          Get-ChildItem -Recurse $out | Select-Object FullName, Length | Format-Table -AutoSize
+
+      # GitHub zips the folder: it downloads as Tracksmith-Windows-x64.zip.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tracksmith-Windows-x64
+          path: Tracksmith-Windows-x64
+          if-no-files-found: error
