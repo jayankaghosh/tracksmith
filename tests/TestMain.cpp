@@ -23,6 +23,15 @@ int main (int argc, char** argv)
         }
     }
 
+   #if JUCE_WINDOWS
+    // JUCE logs to the debugger on Windows; CI only sees the console.
+    struct ConsoleLogger : juce::Logger
+    {
+        void logMessage (const juce::String& m) override { std::cout << m << std::endl; }
+    } consoleLogger;
+    juce::Logger::setCurrentLogger (&consoleLogger);
+   #endif
+
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
 
@@ -48,9 +57,19 @@ int main (int argc, char** argv)
     int failures = 0;
 
     for (int i = 0; i < runner.getNumResults(); ++i)
-        if (auto* r = runner.getResult (i))
+        if (auto* r = runner.getResult (i); r != nullptr && r->failures > 0)
+        {
             failures += r->failures;
+            std::cout << "FAILED: " << r->unitTestName << " / " << r->subcategoryName << std::endl;
+
+            for (auto& m : r->messages)
+                std::cout << "    " << m << std::endl;
+        }
 
     std::cout << (failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED: " + std::to_string (failures)) << std::endl;
+
+   #if JUCE_WINDOWS
+    juce::Logger::setCurrentLogger (nullptr);
+   #endif
     return failures == 0 ? 0 : 1;
 }
