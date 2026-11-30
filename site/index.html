@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracksmith: record your songs, sing anyone's</title>
+<meta name="description" content="A home recording studio and a karaoke machine in one app. Record without lag, sound finished from the first take, and sing any song with the vocals taken out and the lyrics on screen.">
+<meta property="og:title" content="Tracksmith">
+<meta property="og:description" content="Record your songs. Sing anyone's. A home studio and a karaoke machine in one app.">
+<meta property="og:image" content="https://tracksmith.jayanka.in/assets/karaoke.jpg">
+<meta name="theme-color" content="#140a33">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<style>
+  @font-face { font-family: Inter; src: url(assets/fonts/Inter-Regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: Inter; src: url(assets/fonts/Inter-SemiBold.ttf) format("truetype"); font-weight: 600; font-display: swap; }
+  @font-face { font-family: Inter; src: url(assets/fonts/Inter-Bold.ttf) format("truetype"); font-weight: 700; font-display: swap; }
+
+  :root {
+    --bg: #0d0820;
+    --bg2: #160d36;
+    --text: #f3f0ff;
+    --dim: #b3a9d6;
+    --faint: #7d74a3;
+    --violet: #7c4dff;
+    --pink: #ff4fa3;
+    --glass: rgba(255,255,255,.055);
+    --line: rgba(255,255,255,.11);
+    --brand: linear-gradient(90deg, var(--violet), var(--pink));
+    --radius: 22px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    background-image:
+      radial-gradient(900px 600px at 15% -5%, rgba(124,77,255,.32), transparent 60%),
+      radial-gradient(800px 600px at 95% 30%, rgba(255,79,163,.16), transparent 60%),
+      linear-gradient(180deg, #1a0b45 0%, var(--bg) 55%);
+    background-repeat: no-repeat;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .grad { background: var(--brand); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Top bar */
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 19px; text-decoration: none; }
+  .brand img { width: 40px; height: 40px; border-radius: 11px; box-shadow: 0 0 28px rgba(124,77,255,.55); }
+  .navlinks { display: flex; gap: 26px; font-size: 14.5px; color: var(--dim); }
+  .navlinks a { text-decoration: none; }
+  .navlinks a:hover { color: var(--text); }
+
+  /* Hero */
+  .hero { text-align: center; padding: 64px 0 40px; }
+  .hero h1 { font-size: clamp(40px, 7vw, 76px); line-height: 1.04; letter-spacing: -.03em; font-weight: 700; }
+  .hero p.lead { margin: 22px auto 0; max-width: 640px; font-size: clamp(17px, 2.2vw, 20px); color: var(--dim); }
+  .cta { margin-top: 36px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 12px; padding: 17px 30px; border-radius: 999px;
+    font-weight: 600; font-size: 17px; text-decoration: none; border: 0; cursor: pointer;
+  }
+  .btn.primary { background: var(--brand); color: #fff; box-shadow: 0 10px 40px rgba(255,79,163,.28), 0 0 0 1px rgba(255,255,255,.12) inset; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.glass { background: var(--glass); border: 1px solid var(--line); color: var(--text); }
+  .btn svg { width: 20px; height: 20px; }
+  .detected { font-size: 14px; color: var(--faint); }
+  .detected a { color: var(--dim); }
+
+  .shot {
+    margin: 56px auto 0; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+    box-shadow: 0 40px 120px rgba(0,0,0,.55), 0 0 80px rgba(124,77,255,.18);
+  }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  /* Sections */
+  section { padding: 96px 0 0; }
+  .eyebrow { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--pink); font-weight: 600; }
+  h2 { font-size: clamp(30px, 4.4vw, 46px); line-height: 1.1; letter-spacing: -.02em; margin-top: 10px; }
+  .sub { color: var(--dim); font-size: 18px; margin-top: 14px; max-width: 680px; }
+
+  .story { display: grid; grid-template-columns: 1fr; gap: 18px; max-width: 760px; }
+  .story p { color: var(--dim); font-size: 18px; }
+  .story p strong { color: var(--text); }
+
+  .mode { display: grid; grid-template-columns: 1.15fr 1fr; gap: 48px; align-items: center; margin-top: 48px; }
+  .mode.flip { grid-template-columns: 1fr 1.15fr; }
+  .mode.flip .mode-img { order: 2; }
+  .mode-img { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+  .mode-img img { display: block; width: 100%; height: auto; }
+  .mode h3 { font-size: 30px; letter-spacing: -.01em; }
+  .mode .tag { display: inline-block; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); color: var(--dim); margin-bottom: 14px; }
+  .points { list-style: none; margin-top: 18px; display: grid; gap: 14px; }
+  .points li { display: grid; grid-template-columns: 22px 1fr; gap: 12px; color: var(--dim); }
+  .points li b { color: var(--text); font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); margin-top: 8px; box-shadow: 0 0 12px rgba(255,79,163,.6); }
+
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 40px; }
+  .card { background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
+  .card .num { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; background: var(--brand); margin-bottom: 16px; }
+  .card h4 { font-size: 18px; margin-bottom: 8px; }
+  .card p { color: var(--dim); font-size: 15.5px; }
+
+  /* Downloads */
+  .dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
+  .dl a.item, .dl div.item {
+    display: flex; flex-direction: column; gap: 6px; padding: 24px; border-radius: var(--radius);
+    background: var(--glass); border: 1px solid var(--line); text-decoration: none; transition: border-color .15s, transform .15s;
+  }
+  .dl a.item:hover { border-color: rgba(255,79,163,.55); transform: translateY(-2px); }
+  .dl .item.you { border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink) inset, 0 12px 40px rgba(255,79,163,.18); }
+  .dl .os { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 18px; }
+  .dl .badge { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--brand); color: #fff; display: none; }
+  .dl .item.you .badge { display: inline-block; }
+  .dl .req { font-size: 14px; color: var(--faint); }
+  .dl .file { font-size: 14px; color: var(--dim); margin-top: 10px; }
+
+  .help { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 40px; }
+  .help .card h4 { display: flex; align-items: center; gap: 10px; }
+  .help code { font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; background: rgba(0,0,0,.35); padding: 2px 7px; border-radius: 6px; color: var(--text); }
+
+  .note { margin-top: 18px; font-size: 14.5px; color: var(--faint); }
+
+  footer { margin-top: 110px; padding: 40px 0 56px; border-top: 1px solid var(--line); color: var(--faint); font-size: 14.5px; }
+  footer .row { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  footer a { color: var(--dim); }
+
+  @media (max-width: 900px) {
+    .mode, .mode.flip { grid-template-columns: 1fr; gap: 28px; }
+    .mode.flip .mode-img { order: 0; }
+    .cards, .dl { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px; }
+    .navlinks { display: none; }
+    .hero { padding-top: 36px; }
+    .cards, .dl, .help { grid-template-columns: 1fr; }
+    section { padding-top: 72px; }
+    .btn { padding: 15px 24px; font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <nav>
+    <a class="brand" href="/"><img src="assets/logo.png" alt="">Tracksmith</a>
+    <div class="navlinks">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#download">Download</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>Record your songs.<br><span class="grad">Sing anyone's.</span></h1>
+    <p class="lead">A home recording studio and a karaoke machine in one app. Plug in a mic, press record, and get a song that sounds finished. Or pick any song, take the singer out, and sing along with the lyrics on screen.</p>
+    <div class="cta">
+      <a class="btn primary" id="mainDownload" href="#download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>
+        <span id="mainLabel">Download Tracksmith</span>
+      </a>
+      <div class="detected" id="detected">Free. <a href="#download">All downloads</a></div>
+    </div>
+    <div class="shot"><img src="assets/karaoke.jpg" alt="Tracksmith karaoke: the lyrics light up as they're sung, with every singer's take beside them" width="1600" height="1047"></div>
+  </header>
+
+  <section id="story">
+    <div class="eyebrow">Why Tracksmith</div>
+    <h2>Made at home, for home recording.</h2>
+    <div class="story" style="margin-top:22px">
+      <p>Most recording software is built for engineers in big studios: a hundred menus, a manual to read, and a tiny delay between singing and hearing yourself that makes every take feel wrong.</p>
+      <p>Tracksmith is the opposite. <strong>Plug in, press record, and it sounds good.</strong> And when you just want to sing, give it any song: it takes the singer out and puts the words on screen.</p>
+      <p>It was built entirely with Claude, for my own home recording, one session at a time around the way I actually make music.</p>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="eyebrow">Two ways to make music</div>
+    <h2>A studio and a stage.</h2>
+
+    <div class="mode">
+      <div class="mode-img"><img src="assets/studio.jpg" alt="Studio: tracks, recordings, drums and a mixer" loading="lazy" width="1600" height="983"></div>
+      <div>
+        <span class="tag">Studio</span>
+        <h3>Record, mix, finish.</h3>
+        <ul class="points">
+          <li><span class="dot"></span><span><b>No lag.</b> Your voice comes back to your headphones instantly, so singing along feels natural.</span></li>
+          <li><span class="dot"></span><span><b>Never lose a take.</b> Everything saves as you go, even if something crashes mid-song.</span></li>
+          <li><span class="dot"></span><span><b>Sounds good from take one.</b> 30+ studio effects: reverb, echo, compression, EQ, auto-tune, noise reduction and more, with ready-made chains for vocals and guitar.</span></li>
+          <li><span class="dot"></span><span><b>Drums on tap.</b> Pick a style, get a drummer.</span></li>
+          <li><span class="dot"></span><span><b>Share it.</b> Export a finished MP3, WAV or FLAC.</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="mode flip">
+      <div class="mode-img"><img src="assets/effects.jpg" alt="Choosing effects for your voice while you sing" loading="lazy" width="1600" height="1047"></div>
+      <div>
+        <span class="tag">Karaoke</span>
+        <h3>Sing anything.</h3>
+        <ul class="points">
+          <li><span class="dot"></span><span><b>Any song, no vocals.</b> Drop in a song or paste a link, and the singer is taken out right on your device.</span></li>
+          <li><span class="dot"></span><span><b>Lyrics that follow along.</b> Found for you and lit up as they're sung. For songs whose lyrics aren't online, it listens and writes them down, in Bengali, Hindi and more, shown in their own script or in English letters.</span></li>
+          <li><span class="dot"></span><span><b>Sound like the record.</b> One click matches your voice to the original singer.</span></li>
+          <li><span class="dot"></span><span><b>Everyone gets a turn.</b> Every recording is its own take, with its own volume and effects. Play two together for a duet.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="eyebrow">How it works</div>
+    <h2>Up and singing in minutes.</h2>
+    <div class="cards">
+      <div class="card"><div class="num">1</div><h4>Download</h4><p>Get the version for your device below. The right one is picked for you.</p></div>
+      <div class="card"><div class="num">2</div><h4>Set up in one click</h4><p>The first time it opens, Tracksmith checks your mic and installs anything else it needs, straight from official sources.</p></div>
+      <div class="card"><div class="num">3</div><h4>Record or sing</h4><p>Choose Studio to record your own songs, or Karaoke to sing anyone's. Headphones recommended.</p></div>
+    </div>
+    <div class="mode" style="margin-top:40px">
+      <div class="mode-img"><img src="assets/setup.jpg" alt="Setup: everything Tracksmith needs, checked and installed" loading="lazy" width="1600" height="1533"></div>
+      <div>
+        <span class="tag">Setup</span>
+        <h3>Nothing to configure.</h3>
+        <p class="sub" style="font-size:17px">Microphone access, the vocal remover, song links and lyrics-by-listening are each checked and, if missing, installed with one click.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="eyebrow">Download</div>
+    <h2>Get Tracksmith.</h2>
+    <p class="sub">Free, for your own home recording and karaoke. Your device's version is highlighted.</p>
+
+    <div class="dl" id="downloads">
+      <a class="item" data-os="mac-arm" href="downloads/Tracksmith-macOS-AppleSilicon.zip">
+        <span class="os">Mac · Apple Silicon <span class="badge">Your device</span></span>
+        <span class="req">M1 or later · macOS 12 or later</span>
+        <span class="file">Tracksmith-macOS-AppleSilicon.zip</span>
+      </a>
+      <a class="item" data-os="mac-intel" href="downloads/Tracksmith-macOS-Intel.zip">
+        <span class="os">Mac · Intel <span class="badge">Your device</span></span>
+        <span class="req">2017 or later · macOS 13.4 or later</span>
+        <span class="file">Tracksmith-macOS-Intel.zip</span>
+      </a>
+      <a class="item" data-os="windows" href="downloads/Tracksmith-Windows-x64.zip">
+        <span class="os">Windows <span class="badge">Your device</span></span>
+        <span class="req">Windows 10 or 11, 64-bit</span>
+        <span class="file">Tracksmith-Windows-x64.zip</span>
+      </a>
+      <a class="item" data-os="linux" href="downloads/Tracksmith-Linux-x86_64.AppImage">
+        <span class="os">Linux <span class="badge">Your device</span></span>
+        <span class="req">Ubuntu 22.04 or later, 64-bit</span>
+        <span class="file">Tracksmith-Linux-x86_64.AppImage</span>
+      </a>
+      <a class="item" data-os="android" href="downloads/Tracksmith-Android.apk">
+        <span class="os">Android <span class="badge">Your device</span></span>
+        <span class="req">Karaoke and simple recording</span>
+        <span class="file">Tracksmith-Android.apk</span>
+      </a>
+      <a class="item" data-os="ios" href="https://github.com/jayankaghosh/tracksmith/blob/main/docs/DEVELOPING.md">
+        <span class="os">iPhone <span class="badge">Your device</span></span>
+        <span class="req">Installed from a Mac with Xcode and a free Apple ID</span>
+        <span class="file">How to install →</span>
+      </a>
+    </div>
+    <p class="note">Recommended for everything: 8 GB of RAM. The karaoke features are the heaviest part; recording and effects run on almost anything from 2017 on.</p>
+
+    <h2 style="margin-top:72px;font-size:clamp(24px,3.4vw,34px)">Opening it the first time</h2>
+    <p class="sub">Tracksmith isn't from an app store, so your device asks once before opening it.</p>
+    <div class="help">
+      <div class="card"><h4>Mac</h4><p>Unzip, drag Tracksmith to Applications, then <b>right-click → Open → Open</b>. On macOS 15 or later: try to open it, then <b>System Settings → Privacy &amp; Security → Open Anyway</b>.</p></div>
+      <div class="card"><h4>Windows</h4><p>Unzip and run <code>Tracksmith.exe</code>. If SmartScreen appears, click <b>More info → Run anyway</b>. For the lowest latency, use your audio interface's ASIO driver.</p></div>
+      <div class="card"><h4>Linux</h4><p>Make it runnable and open it: <code>chmod +x Tracksmith-Linux-x86_64.AppImage</code>, then double-click. For low latency, add yourself to the <code>audio</code> group.</p></div>
+      <div class="card"><h4>Android</h4><p>Open the downloaded file and allow <b>Install unknown apps</b> for your browser when asked.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="row">
+      <div class="brand" style="font-size:16px"><img src="assets/logo.png" alt="" style="width:30px;height:30px;border-radius:8px">Tracksmith</div>
+      <div><a href="https://github.com/jayankaghosh/tracksmith">Source on GitHub</a></div>
+    </div>
+    <p style="margin-top:18px">Songs from links are for your own personal practice only. Please respect artists and their copyright.</p>
+  </footer>
+</div>
+
+<script>
+(async () => {
+  const items = [...document.querySelectorAll('#downloads .item')];
+  const byOs = Object.fromEntries(items.map(i => [i.dataset.os, i]));
+  const ua = navigator.userAgent;
+  const touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;   // iPadOS pretends to be a Mac
+  let os = null;
+
+  if (/iPhone|iPad|iPod/.test(ua) || touchMac) os = 'ios';
+  else if (/Android/.test(ua)) os = 'android';
+  else if (/Windows/.test(ua)) os = 'windows';
+  else if (/Macintosh|Mac OS X/.test(ua)) os = await macChip();
+  else if (/Linux|X11/.test(ua)) os = 'linux';
+
+  // Apple Silicon or Intel: Chromium browsers say so; otherwise the graphics chip gives it away.
+  async function macChip() {
+    try {
+      const v = await navigator.userAgentData?.getHighEntropyValues(['architecture']);
+      if (v?.architecture) return v.architecture.startsWith('arm') ? 'mac-arm' : 'mac-intel';
+    } catch (e) {}
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+      if (/Intel|AMD|Radeon|NVIDIA/i.test(gpu)) return 'mac-intel';
+    } catch (e) {}
+    return 'mac-arm';   // nearly every Mac sold since 2021
+  }
+
+  const names = { 'mac-arm': 'Mac (Apple Silicon)', 'mac-intel': 'Mac (Intel)', windows: 'Windows', linux: 'Linux', android: 'Android', ios: 'iPhone' };
+  const main = document.getElementById('mainDownload');
+  const label = document.getElementById('mainLabel');
+  const detected = document.getElementById('detected');
+
+  if (os && byOs[os]) {
+    const item = byOs[os];
+    item.classList.add('you');
+    main.href = item.getAttribute('href');
+    label.textContent = os === 'ios' ? 'Get Tracksmith for iPhone' : 'Download for ' + names[os];
+    detected.innerHTML = 'Free · ' + item.querySelector('.req').textContent + ' · <a href="#download">Other downloads</a>';
+    if (os === 'mac-arm') detected.innerHTML += ' · <a href="' + byOs['mac-intel'].getAttribute('href') + '">Intel Mac?</a>';
+    if (os === 'mac-intel') detected.innerHTML += ' · <a href="' + byOs['mac-arm'].getAttribute('href') + '">Apple Silicon Mac?</a>';
+  }
+})();
+</script>
+</body>
+</html>

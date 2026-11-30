@@ -6,3 +6,7 @@ build*/
 
 # Release zips (tools/build-release.sh)
 /dist/
+
+# Builds published on the website (uploaded to the server, not kept in git)
+/site/downloads/*
+!/site/downloads/.gitkeep
