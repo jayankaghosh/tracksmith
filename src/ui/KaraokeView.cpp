@@ -358,6 +358,13 @@ KaraokeView::KaraokeView (AppContext& a) : app (a)
         refreshTakes();
     };
     takesPanel.onVolume = [this] (int t, float db) { if (session != nullptr) { setTakeVolume (*session, t, db); refreshTakes(); } };
+    takesPanel.onEffectsSwitch = [this] (int t, bool on)
+    {
+        if (session == nullptr) return;
+        setTakeEffectsOn (*session, t, on);
+        if (! session->isRecording()) session->save();
+        refreshTakes();
+    };
     takesPanel.onVolumeDone = [this] { if (session != nullptr && ! session->isRecording()) session->save(); };
 
     playButton.onClick = [this] { togglePlay(); };
@@ -677,9 +684,24 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
         else if (name.startsWith ("Backing - ")) backingTrack = i;
     }
 
-    // The live take: an empty one to sing into, sounding like the last take (made if needed).
+    // The live take: an empty one to sing into, with Studio's vocal chain.
     if (auto takes = karaokeTakes (*session); ! takes.empty() || guideTrack >= 0)
-        vocalTrack = startNewTake (*session, takes.empty() ? -1 : takes.back().track);
+        vocalTrack = startNewTake (*session, -1);
+
+    // Songs made before karaoke used Studio's chain: an untouched live voice gets Studio's now.
+    if (vocalTrack >= 0)
+    {
+        juce::StringArray types;
+        for (auto* p : session->effectsOn (vocalTrack)) types.add (p->getPluginType().fromFirstOccurrenceOf (".", false, false));
+
+        if (types.joinIntoString (",") == "gate,compressor,deesser,eq,reverb,delay")
+        {
+            for (auto* p : session->effectsOn (vocalTrack)) session->removeEffect (*p);
+            session->applyChain (vocalTrack, "Vocal");
+            setTakeVolume (*session, vocalTrack, 0.0f);
+            session->save();
+        }
+    }
 
     if (vocalTrack < 0)
     {

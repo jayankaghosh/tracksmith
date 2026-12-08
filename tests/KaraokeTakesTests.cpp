@@ -92,12 +92,42 @@ struct KaraokeTakesTests : juce::UnitTest
             expectEquals (karaokeTakes (*s).back().name, juce::String ("Take 3"));
         }
 
-        beginTest ("a take sounds good live from the start: levelled and lifted, with reverb and echo, and no added delay");
+        beginTest ("a karaoke voice gets exactly Studio's Vocal chain, which can be switched off and on");
         {
             ProjectFolder g;
             ProjectFolder::create (test::tempDir(), "Live", g);
             auto live = Session::open (engine, g);
             auto take = live->setUpKaraoke (backing, vocals, "Live");
+
+            // The same chain Studio gives a track, effect for effect and setting for setting.
+            live->addTrack ("Studio vocal");
+            auto studio = live->numTracks() - 1;
+            live->applyChain (studio, "Vocal");
+            auto describe = [&] (int t)
+            {
+                juce::StringArray d;
+                for (auto* p : live->effectsOn (t))
+                {
+                    juce::String line = p->getPluginType();
+                    for (auto* param : p->getAutomatableParameters())
+                        line << " " << param->paramID << "=" << juce::String (param->getCurrentValue(), 2);
+                    d.add (line);
+                }
+                return d.joinIntoString ("\n");
+            };
+            expect (! live->effectsOn (take).isEmpty());
+            expectEquals (describe (take), describe (studio));
+            expectWithinAbsoluteError (live->track (take)->getVolumePlugin()->getVolumeDb(), 0.0f, 0.05f, "at Studio's level");
+            live->deleteTrack (studio);
+
+            // Effects off: the plain voice, every effect bypassed; on again: all back.
+            expect (karaokeTakes (*live).back().effectsOn);
+            setTakeEffectsOn (*live, take, false);
+            for (auto* p : live->effectsOn (take)) expect (! p->isEnabled());
+            expect (! karaokeTakes (*live).back().effectsOn);
+            setTakeEffectsOn (*live, take, true);
+            for (auto* p : live->effectsOn (take)) expect (p->isEnabled());
+            expect (karaokeTakes (*live).back().effectsOn);
             auto param = [&] (const juce::String& type, const juce::String& id) -> float
             {
                 for (auto* p : live->effectsOn (take))
@@ -105,12 +135,7 @@ struct KaraokeTakesTests : juce::UnitTest
                         return p->getAutomatableParameterByID (id)->getCurrentValue();
                 return -1000.0f;
             };
-
-            expect (param ("compressor", "makeup") >= 8.0f, "lifted: quiet voices come up");
-            expect (param ("compressor", "ratio") >= 3.5f, "levelled");
-            expect (param ("reverb", "mix") >= 18.0f, "a reverb you can hear");
-            expect (param ("delay", "mix") > 0.0f, "a soft echo");
-            expectEquals (param ("limiter", "ceiling"), -1000.0f, "nothing with look-ahead: you'd hear yourself late");
+            juce::ignoreUnused (param);
 
             // Whatever effects the chosen take has (the voice you hear as you sing), a new take starts with them.
             for (auto* p : live->effectsOn (take))

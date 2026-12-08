@@ -198,7 +198,7 @@ void MainComponent::newKaraoke()
             song->folder = newSongFolder (song->name);
             song->kind = Song::Kind::karaoke;
             song->sampleRate = safe->engine_.sampleRate();
-            song->voiceChain = makeChain ("Karaoke Voice");
+            song->voiceChain = makeChain ("Vocal");   // Studio's vocal chain
 
             auto picked = song->folder.getChildFile ("picked");
 
