@@ -16,6 +16,7 @@ public:
     std::function<void (int track, bool on)> onSwitch;   // for the live card: Hear yourself
     std::function<void (int track, float db)> onVolume;
     std::function<void()> onVolumeDone;
+    std::function<void (int track, bool on)> onEffectsSwitch;   // all of a voice's effects on or off
 
     static juce::Colour colourFor (int number)
     {
@@ -35,7 +36,7 @@ public:
     bool set (State s)
     {
         juce::String key;
-        for (auto& x : s.takes) key << x.track << x.name << x.start << x.end << (int) x.on << juce::roundToInt (x.volumeDb * 10.0f) << x.effects << "|";
+        for (auto& x : s.takes) key << x.track << x.name << x.start << x.end << (int) x.on << juce::roundToInt (x.volumeDb * 10.0f) << x.effects << (int) x.effectsOn << "|";
         key << s.liveTrack << (int) s.recording << (int) s.hearing << (int) s.recordedSeconds << s.songSeconds;
 
         if (key == lastKey)
@@ -116,6 +117,12 @@ public:
             return;
         }
 
+        if (fxSwitchBounds (r).expanded (4).contains (p))
+        {
+            if (onEffectsSwitch) onEffectsSwitch (c.take.track, ! c.take.effectsOn);
+            return;
+        }
+
         if (effectsBounds (r).contains (p))
         {
             if (onEffects) onEffects (c.take.track);
@@ -155,7 +162,7 @@ public:
         {
             auto r = cardBounds (i);
             auto p = e.getPosition();
-            return sliderBounds (r).expanded (0, 6).contains (p) || switchBounds (r).contains (p) || effectsBounds (r).contains (p)
+            return sliderBounds (r).expanded (0, 6).contains (p) || switchBounds (r).contains (p) || effectsBounds (r).contains (p) || fxSwitchBounds (r).contains (p)
                    || (! cards[(size_t) i].live && menuBounds (r).contains (p));
         }();
         setMouseCursor (hot ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
@@ -178,7 +185,8 @@ private:
     static juce::Rectangle<int> menuBounds (juce::Rectangle<int> r)    { return inner (r).removeFromTop (22).removeFromRight (24); }
     static juce::Rectangle<int> controlsRow (juce::Rectangle<int> r)   { return inner (r).withTrimmedTop (48).removeFromTop (28); }
     static juce::Rectangle<int> effectsBounds (juce::Rectangle<int> r) { return controlsRow (r).removeFromRight (92); }
-    static juce::Rectangle<int> sliderBounds (juce::Rectangle<int> r)  { return controlsRow (r).withTrimmedLeft (24).withTrimmedRight (92 + 48).withSizeKeepingCentre (controlsRow (r).getWidth() - 24 - 140, 14); }
+    static juce::Rectangle<int> fxSwitchBounds (juce::Rectangle<int> r) { return controlsRow (r).withTrimmedRight (98).removeFromRight (30).withSizeKeepingCentre (30, 18); }
+    static juce::Rectangle<int> sliderBounds (juce::Rectangle<int> r)  { return controlsRow (r).withTrimmedLeft (24).withTrimmedRight (92 + 42 + 40).withSizeKeepingCentre (controlsRow (r).getWidth() - 24 - 174, 14); }
 
     int cardAt (juce::Point<int> p) const
     {
@@ -330,7 +338,19 @@ private:
         auto db = juce::roundToInt (t.volumeDb);
         g.drawText ((db > 0 ? "+" : "") + juce::String (db) + " dB", s.withX (s.getRight() + 2.0f).withWidth (40.0f).toNearestInt(), juce::Justification::centredLeft);
 
-        // Its effects.
+        // Its effects: switched on or off, and the button that opens them.
+        {
+            auto sw2 = fxSwitchBounds (r).toFloat();
+            g.setColour (t.effectsOn ? (c.live ? colours::accent : colour) : juce::Colours::white.withAlpha (0.14f));
+            g.fillRoundedRectangle (sw2, sw2.getHeight() / 2.0f);
+            g.setColour (juce::Colours::white);
+            auto k = sw2.reduced (3.0f).withWidth (sw2.getHeight() - 6.0f);
+            g.fillEllipse (t.effectsOn ? k.withX (sw2.getRight() - 3.0f - k.getWidth()) : k);
+            g.setColour (colours::dim);
+            g.setFont (fonts::ui (9.5f, fonts::Weight::semibold));
+            g.drawText ("FX", sw2.withY (sw2.getY() - 12.0f).withHeight (10.0f), juce::Justification::centred);
+        }
+
         auto fx = effectsBounds (r).toFloat().reduced (0.0f, 1.0f);
         g.setColour (juce::Colours::white.withAlpha (0.09f));
         g.fillRoundedRectangle (fx, fx.getHeight() / 2.0f);

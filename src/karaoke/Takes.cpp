@@ -24,7 +24,9 @@ std::vector<Take> karaokeTakes (Session& s)
         take.track = i;
         take.name = t->getName() == base ? "Take " + juce::String ((int) takes.size() + 1) : t->getName().fromFirstOccurrenceOf (prefix, false, false);
         take.on = ! t->isMuted (false);
-        take.effects = s.effectsOn (i).size();
+        auto chain = s.effectsOn (i);
+        take.effects = chain.size();
+        take.effectsOn = chain.isEmpty() || std::any_of (chain.begin(), chain.end(), [] (auto* p) { return p->isEnabled(); });
 
         if (auto* v = t->getVolumePlugin())
             take.volumeDb = v->getVolumeDb();
@@ -63,7 +65,7 @@ int startNewTake (Session& s, int soundOf)
 
         index = s.numTracks() - 1;
         if (soundOf < 0 || ! s.copyEffects (soundOf, index))
-            s.applyChain (index, "Karaoke Voice");
+            s.applyChain (index, "Vocal");   // Studio's vocal chain
     }
 
     // Only the new take records: the others are never recorded over.
@@ -88,6 +90,13 @@ bool renameTake (Session& s, int track, const juce::String& name)
 
     t->setName (prefix + clean);
     return true;
+}
+
+void setTakeEffectsOn (Session& s, int track, bool on)
+{
+    if (auto* t = s.track (track); t != nullptr && isTake (t->getName()))
+        for (auto* p : s.effectsOn (track))
+            p->setEnabled (on);
 }
 
 void setTakeVolume (Session& s, int track, float db)

@@ -40,7 +40,7 @@ struct KaraokeTests : juce::UnitTest
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);   // the engine catches up with the song
 
             auto chain = s->effectsOn (yours);
-            expectEquals (chain.size(), before, "the chain's own effects are reused, its echo included: nothing new");
+            expectEquals (chain.size(), before + 1, "the chain's own effects are reused; only the echo is new");
             auto find = [&] (const juce::String& type) -> te::Plugin*
             {
                 for (auto* p : chain) if (p->getPluginType() == "tracksmith." + type) return p;

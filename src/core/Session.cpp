@@ -430,7 +430,7 @@ int Session::setUpKaraoke (const juce::File& backing, const juce::File& vocals, 
     auto index = numTracks() - 1;
 
     if (yours != nullptr)
-        applyChain (index, "Karaoke Voice");
+        applyChain (index, "Vocal");   // Studio's vocal chain, exactly as on a Studio track
 
     if (backingClip == nullptr || guideClip == nullptr || yours == nullptr)
     {

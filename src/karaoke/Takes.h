@@ -14,6 +14,7 @@ struct Take
     bool on = true;                  // heard on playback and in the export
     float volumeDb = 0.0f;
     int effects = 0;                 // how many effects its chain has
+    bool effectsOn = true;           // false when its effects are switched off (bypassed)
 
     bool recorded() const { return end > start; }
 };
@@ -23,11 +24,14 @@ std::vector<Take> karaokeTakes (Session&);
 
 /** A take ready to record: the last take if it has nothing on it yet, otherwise a new one on the
     same mic. Its effects and volume are copied from soundOf (the chosen take, whose sound you hear as
-    you sing), or the Karaoke Voice chain without one. Only it is armed. Returns its track, or -1. */
+    you sing), or Studio's Vocal chain without one. Only it is armed. Returns its track, or -1. */
 int startNewTake (Session&, int soundOf = -1);
 
 /** Names a take (for its singer). Refuses an empty name. */
 bool renameTake (Session&, int track, const juce::String& name);
+
+/** Switches all of a take's effects off (the plain voice) or back on. */
+void setTakeEffectsOn (Session&, int track, bool on);
 
 /** A take's level, in dB. */
 void setTakeVolume (Session&, int track, float db);
