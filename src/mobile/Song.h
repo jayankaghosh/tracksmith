@@ -22,6 +22,11 @@ using Chain = std::vector<ChainStep>;
 ChainStep makeStep (const juce::String& effectId, const juce::String& presetName = {});
 /** A ready-made chain from the desktop's list ("Karaoke Voice", "Vocal"...). */
 Chain makeChain (const juce::String& chainName);
+/** Whether a voice's effects are on: false only when every step is switched off. */
+bool effectsOn (const Chain&);
+/** The FX switch: every step on, or every step off. */
+void setEffectsOn (Chain&, bool on);
+
 /** For the offline renderer and the voice matcher (bypassed steps left out). */
 VocalSettings toSettings (const Chain&, float volumeDb);
 Chain fromSettings (const VocalSettings&);

@@ -343,6 +343,7 @@ private:
             addAndMakeVisible (on);
             addAndMakeVisible (volume);
             addAndMakeVisible (effects);
+            addAndMakeVisible (fx);
             addAndMakeVisible (menu);
             MobileLook::setKind (menu, "ghost");
             on.setButtonText (live ? "Hear yourself" : "Heard");
@@ -358,6 +359,14 @@ private:
                 else      setTakeOn (*owner.session, take.track, on.getToggleState());
             };
             volume.onValueChange = [this, &owner] { setTakeVolume (*owner.session, take.track, (float) volume.getValue()); };
+            fx.setButtonText ("FX");
+            fx.setToggleState (take.effectsOn, juce::dontSendNotification);
+            fx.setEnabled (take.effects > 0);
+            fx.onClick = [this, &owner]
+            {
+                setTakeEffectsOn (*owner.session, take.track, fx.getToggleState());
+                if (! owner.session->isRecording()) owner.session->save();
+            };
             effects.onClick = [this, &owner]
             {
                 auto* o = &owner;
@@ -444,14 +453,15 @@ private:
             volume.setBounds (r.removeFromTop (40));
             auto bottom = r.removeFromBottom (44);
             effects.setBounds (bottom.removeFromRight (150));
-            on.setBounds (bottom.withTrimmedRight (12));
+            fx.setBounds (bottom.removeFromRight (96).withTrimmedRight (8));
+            on.setBounds (bottom.withTrimmedRight (8));
         }
 
         VoicesSheet& sheet;
         Take take;
         bool live;
         float peak = 0.0f;
-        juce::ToggleButton on;
+        juce::ToggleButton on, fx;   // fx: all of this voice's effects on or off
         juce::Slider volume { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
         juce::TextButton effects, menu;
     };
@@ -716,8 +726,13 @@ void KaraokeScreen::openPrepared (const ProjectFolder& f, bool setUp)
         else if (name.startsWith ("Backing - ")) backingTrack = i;
     }
 
+    // The live take: an empty one to sing into, with Studio's vocal chain.
     if (auto takes = karaokeTakes (*session); ! takes.empty() || guideTrack >= 0)
-        vocalTrack = startNewTake (*session, takes.empty() ? -1 : takes.back().track);
+        vocalTrack = startNewTake (*session, -1);
+
+    // Songs made before karaoke used Studio's chain: an untouched live voice gets Studio's now.
+    if (useStudioVoiceIfUntouched (*session, vocalTrack))
+        session->save();
 
     if (vocalTrack < 0)
     {

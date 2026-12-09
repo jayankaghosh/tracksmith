@@ -689,19 +689,8 @@ void KaraokeView::openPrepared (const ProjectFolder& f, const juce::File& backin
         vocalTrack = startNewTake (*session, -1);
 
     // Songs made before karaoke used Studio's chain: an untouched live voice gets Studio's now.
-    if (vocalTrack >= 0)
-    {
-        juce::StringArray types;
-        for (auto* p : session->effectsOn (vocalTrack)) types.add (p->getPluginType().fromFirstOccurrenceOf (".", false, false));
-
-        if (types.joinIntoString (",") == "gate,compressor,deesser,eq,reverb,delay")
-        {
-            for (auto* p : session->effectsOn (vocalTrack)) session->removeEffect (*p);
-            session->applyChain (vocalTrack, "Vocal");
-            setTakeVolume (*session, vocalTrack, 0.0f);
-            session->save();
-        }
-    }
+    if (useStudioVoiceIfUntouched (*session, vocalTrack))
+        session->save();
 
     if (vocalTrack < 0)
     {
