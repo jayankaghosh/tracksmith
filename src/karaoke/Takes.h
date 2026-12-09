@@ -33,6 +33,10 @@ bool renameTake (Session&, int track, const juce::String& name);
 /** Switches all of a take's effects off (the plain voice) or back on. */
 void setTakeEffectsOn (Session&, int track, bool on);
 
+/** A song made before karaoke used Studio's chain: if this take still has the old karaoke chain,
+    untouched, it gets Studio's Vocal chain at 0 dB. Returns true if it changed. */
+bool useStudioVoiceIfUntouched (Session&, int track);
+
 /** A take's level, in dB. */
 void setTakeVolume (Session&, int track, float db);
 
