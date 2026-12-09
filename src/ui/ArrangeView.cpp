@@ -269,10 +269,22 @@ public:
         {
             auto row = lane.withY (i * trackHeight).withHeight (trackHeight);
 
-            if (i == selection.selectedTrack())
+            if (selection.selectedTracks().contains (i))
             {
                 g.setColour (colours::raised.withAlpha (0.55f));
                 g.fillRect (row);
+
+                // A part chosen across tracks: the same stretch of each, to silence or add an effect to.
+                if (selection.hasRange() && ! selection.hasClip())
+                {
+                    auto r = selection.selectedRange();
+                    auto x1 = row.getX() + view.timeToX (r.getStart()), x2 = row.getX() + view.timeToX (r.getEnd());
+                    auto band = juce::Rectangle<int>::leftTopRightBottom (x1, row.getY() + 1, juce::jmax (x1 + 1, x2), row.getBottom() - 1);
+                    g.setColour (colours::accent.withAlpha (0.22f));
+                    g.fillRect (band);
+                    g.setColour (colours::accent);
+                    g.drawRect (band, 1);
+                }
             }
 
             g.setColour (colours::line);
@@ -471,9 +483,18 @@ public:
 
         if (clip == nullptr)
         {
-            // Clicking empty space moves the playhead there; keep dragging to scrub it.
-            draggingPlayhead = true;
+            // Clicking empty space moves the playhead there (grab the playhead itself to scrub).
+            // Dragging from there chooses the same part of every track dragged across.
+            if (hit == Hit::none && nearPlayhead (e.x))
+            {
+                draggingPlayhead = true;
+                return;
+            }
+
             session.setPosition (view.xToTime (e.x - TrackHeader::width));
+            areaDrag = { true, juce::jlimit (0, juce::jmax (0, session.numTracks() - 1), trackIndex), view.xToTime (e.x - TrackHeader::width) };
+            setWantsKeyboardFocus (true);
+            grabKeyboardFocus();
             return;
         }
 
@@ -522,12 +543,35 @@ public:
             return;
         }
 
+        if (areaDrag.active)
+        {
+            if (std::abs (e.getDistanceFromDragStartX()) < 4 && std::abs (e.getDistanceFromDragStartY()) < 4)
+                return;
+
+            auto t = view.xToTime (juce::jmax (0, e.x - TrackHeader::width));
+            auto a = e.mods.isAltDown() ? areaDrag.anchor : session.snap (areaDrag.anchor);
+            auto b = e.mods.isAltDown() ? t : session.snap (t);
+            auto toTrack = juce::jlimit (0, juce::jmax (0, session.numTracks() - 1), e.y / trackHeight);
+            selection.selectArea (areaDrag.track, toTrack, te::TimeRange (juce::jmin (a, b), juce::jmax (a, b)));
+            repaint();
+            return;
+        }
+
         if (partDrag.clip != te::EditItemID())
         {
             auto* c = te::findClipForID (session.edit(), partDrag.clip);
 
-            if (c == nullptr || std::abs (e.getDistanceFromDragStartX()) < 4)
+            if (c == nullptr || (std::abs (e.getDistanceFromDragStartX()) < 4 && std::abs (e.getDistanceFromDragStartY()) < 4))
                 return;
+
+            // Dragged onto another track: the same part of every track in between, not just this recording.
+            if (auto toTrack = juce::jlimit (0, juce::jmax (0, session.numTracks() - 1), e.y / trackHeight); toTrack != partDrag.track)
+            {
+                areaDrag = { true, partDrag.track, partDrag.anchor };
+                partDrag = {};
+                mouseDrag (e);
+                return;
+            }
 
             // Snapped to the grid unless Option is held, and never outside the recording.
             auto t = view.xToTime (e.x - TrackHeader::width);
@@ -578,6 +622,7 @@ public:
     {
         draggingPlayhead = false;
         partDrag = {};
+        areaDrag = {};
 
         if (drag.clip != te::EditItemID())
             session.endGesture();
@@ -596,7 +641,8 @@ public:
     {
         if (key == juce::KeyPress::escapeKey && selection.hasRange())
         {
-            selection.selectClip (selection.selectedClip(), selection.selectedTrack());
+            if (selection.hasClip()) selection.selectClip (selection.selectedClip(), selection.selectedTrack());
+            else                     selection.selectTrack (selection.selectedTrack());
             repaint();
             return true;
         }
@@ -646,6 +692,14 @@ private:
         int track = -1;
         te::TimePosition anchor;
     } partDrag;
+
+    // A drag across tracks (from empty space, or off a recording onto another track).
+    struct AreaDrag
+    {
+        bool active = false;
+        int track = -1;
+        te::TimePosition anchor;
+    } areaDrag;
 
     static constexpr int edgeGrab = 6, handleSize = 9;
 

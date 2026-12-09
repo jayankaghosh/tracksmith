@@ -691,7 +691,9 @@ te::Clip* Session::addToSection (te::Clip& clip, te::TimeRange range, const std:
     if (part.getLength() < te::TimeDuration::fromSeconds (minClipSeconds))
         return nullptr;
 
-    beginGesture ("Effect on part of a recording");
+    // Part of the caller's gesture (several tracks at once) when one is open.
+    auto own = ! gestureOpen;
+    if (own) beginGesture ("Effect on part of a recording");
 
     // A cut closer than 10 ms to an end would leave a sliver nobody could see or grab.
     constexpr auto sliver = 0.01;
@@ -705,11 +707,11 @@ te::Clip* Session::addToSection (te::Clip& clip, te::TimeRange range, const std:
 
     if (section == nullptr || ! add (ChainRef::section (section->itemID)))
     {
-        cancelGesture();
+        if (own) cancelGesture();
         return nullptr;
     }
 
-    endGesture();
+    if (own) endGesture();
     return section;
 }
 
@@ -1330,6 +1332,56 @@ bool Session::removeEffect (te::Plugin& plugin)
         return false;
 
     plugin.deleteFromParent();
+    return true;
+}
+
+bool Session::silence (int trackIndex, te::TimeRange r)
+{
+    auto* t = track (trackIndex);
+
+    if (t == nullptr || isRecording() || r.isEmpty())
+        return false;
+
+    juce::Array<te::Clip*> hit;
+    for (auto* c : t->getClips())
+        if (c->getPosition().time.overlaps (r))
+            hit.add (c);
+
+    if (hit.isEmpty())
+        return false;
+
+    // One undo step, unless the caller's gesture (several tracks at once) already holds it.
+    auto own = ! gestureOpen;
+    if (own) beginGesture ("Silence");
+
+    const auto edge = te::TimeDuration::fromSeconds (minClipSeconds);
+
+    for (auto* c : hit)
+    {
+        // Cut off what's before the part (kept), then what's after it (kept); what's left goes.
+        auto* inside = c;
+        auto pos = inside->getPosition();
+
+        if (r.getStart() > pos.getStart() + edge)
+        {
+            if (r.getStart() >= pos.getEnd() - edge)
+                continue;   // only a sliver of this recording is inside the part
+            inside = splitClip (*inside, r.getStart());
+            if (inside == nullptr)
+                continue;
+        }
+
+        if (r.getEnd() < inside->getPosition().getEnd() - edge)
+        {
+            if (r.getEnd() <= inside->getPosition().getStart() + edge)
+                continue;
+            splitClip (*inside, r.getEnd());
+        }
+
+        deleteClip (inside);
+    }
+
+    if (own) endGesture();
     return true;
 }
 
