@@ -148,6 +148,12 @@ public:
             }
         }
 
+        // A line too long for one row wraps onto a second; the lines around it make room.
+        auto bigFont = fonts::ui (juce::jmin (52.0f, lineHeight * 0.66f), fonts::Weight::bold);
+        auto currentText = juce::isPositiveAndBelow (current, (int) l.size()) ? l[(size_t) current].text : juce::String();
+        auto wraps = juce::GlyphArrangement::getStringWidth (bigFont, currentText) > (float) r.getWidth();
+        auto extra = wraps ? juce::roundToInt (lineHeight * 0.8f) : 0;
+
         for (int offset = -1; offset <= 2; ++offset)
         {
             auto index = current + offset;
@@ -155,33 +161,58 @@ public:
             if (! juce::isPositiveAndBelow (index, (int) l.size()))
                 continue;
 
-            auto area = centre.translated (0, offset * lineHeight);
+            auto area = centre.translated (0, offset * lineHeight + (offset < 0 ? -extra / 2 : offset > 0 ? extra / 2 : 0));
             auto& text = l[(size_t) index].text;
+
+            if (area.getBottom() > getHeight())
+                continue;   // pushed off the bottom by a wrapped line
 
             if (offset == 0)
             {
-                auto font = fonts::ui (juce::jmin (52.0f, lineHeight * 0.66f), fonts::Weight::bold);
+                area = area.withSizeKeepingCentre (area.getWidth(), area.getHeight() + extra);
                 juce::GlyphArrangement glyphs;
-                glyphs.addFittedText (font, text.isEmpty() ? juce::String ("~") : text, (float) area.getX(), (float) area.getY(),
-                                      (float) area.getWidth(), (float) area.getHeight(), juce::Justification::centred, 1);
+                glyphs.addFittedText (bigFont, text.isEmpty() ? juce::String ("~") : text, (float) area.getX(), (float) area.getY(),
+                                      (float) area.getWidth(), (float) area.getHeight(), juce::Justification::centred, 3, 0.9f);
                 juce::Path shape;
                 glyphs.createPath (shape);
                 auto bounds = shape.getBounds();
-                auto split = bounds.getX() + bounds.getWidth() * progressThrough (l, index, seconds);
+
+                // Each row's ink, top to bottom, so the fill runs along the first row, then the next.
+                juce::Array<juce::Rectangle<float>> rows;
+                for (int i = 0; i < glyphs.getNumGlyphs(); ++i)
+                {
+                    auto& gl = glyphs.getGlyph (i);
+                    auto box = gl.getBounds();
+                    if (rows.isEmpty() || std::abs (rows.getLast().getBottom() - box.getBottom()) > box.getHeight() * 0.5f)
+                        rows.add (box);
+                    else
+                        rows.getReference (rows.size() - 1) = rows.getLast().getUnion (box);
+                }
+
+                auto total = 0.0f;
+                for (auto& row : rows) total += row.getWidth();
+                auto left = total * progressThrough (l, index, seconds);
+
+                juce::RectangleList<int> sung;
+                for (auto& row : rows)
+                {
+                    auto w = juce::jlimit (0.0f, row.getWidth(), left);
+                    left -= w;
+                    if (w > 0.0f)
+                        sung.add (row.withWidth (w).expanded (0.0f, row.getHeight() * 0.3f).withX (row.getX() - 20.0f).withWidth (w + 20.0f).toNearestInt());
+                }
 
                 // A soft glow under the line being sung.
                 juce::DropShadow (colours::accent.withAlpha (0.55f), 28, {}).drawForPath (g, shape);
 
+                g.setColour (juce::Colours::white);
+                g.fillPath (shape);
+
+                if (! sung.isEmpty())
                 {
                     juce::Graphics::ScopedSaveState save (g);
-                    g.reduceClipRegion (juce::Rectangle<float> (0.0f, 0.0f, split, (float) getHeight()).toNearestInt());
+                    g.reduceClipRegion (sung);
                     g.setGradientFill (juce::ColourGradient (colours::pink, bounds.getX(), 0.0f, colours::accent.brighter (0.3f), bounds.getRight(), 0.0f, false));
-                    g.fillPath (shape);
-                }
-                {
-                    juce::Graphics::ScopedSaveState save (g);
-                    g.reduceClipRegion (juce::Rectangle<float> (split, 0.0f, (float) getWidth() - split, (float) getHeight()).toNearestInt());
-                    g.setColour (juce::Colours::white);
                     g.fillPath (shape);
                 }
             }
@@ -189,7 +220,7 @@ public:
             {
                 g.setColour (juce::Colours::white.withAlpha (offset < 0 ? 0.22f : offset == 1 ? 0.55f : 0.32f));
                 g.setFont (fonts::ui (juce::jmin (28.0f, lineHeight * 0.4f), fonts::Weight::semibold));
-                g.drawFittedText (text, area, juce::Justification::centred, 1);
+                g.drawFittedText (text, area, juce::Justification::centred, 2, 0.9f);
             }
         }
     }
