@@ -96,7 +96,9 @@ Session::Session (const ProjectFolder& f, std::unique_ptr<te::Edit> e)
     editPtr->dispatchPendingUpdatesSynchronously();
     editContentOrder = contentOrder (editPtr->state);
     watchedState.addListener (this);
-    setLiveMonitoring (false); // the app turns it on if the user asked to hear themselves
+    // Off until the app turns it on. Only the flag: the inputs are shared by every open song, and
+    // this one only applies its setting once it's the song in front (setLive).
+    liveMonitoringOn = false;
     setRecordingOffsetMs (recordingOffsetMs());  // inputs may be new since it was set
     updateEffectTempo();
     editPtr->engine.getDeviceManager().addChangeListener (this);
@@ -1915,9 +1917,10 @@ void Session::changeListenerCallback (juce::ChangeBroadcaster*)
         if (std::abs (d->getRecordAdjustmentMs() - offset) > 0.001)
             d->setRecordAdjustmentMs (offset);
 
+        // Monitoring is shared by every song: only the live one sets it.
         auto mode = liveMonitoringOn ? te::InputDevice::MonitorMode::automatic : te::InputDevice::MonitorMode::off;
 
-        if (d->getMonitorMode() != mode && ! isRecording())
+        if (live && d->getMonitorMode() != mode && ! isRecording())
             d->setMonitorMode (mode);
     }
 

@@ -3,8 +3,9 @@
 namespace ts
 {
 DeviceWatcher::DeviceWatcher (juce::AudioDeviceManager& m, std::function<void (const juce::String&)> lost,
-                              std::function<void (const Roles&)> returned)
-    : manager (m), onLost (std::move (lost)), onReturned (std::move (returned)), lastRoles (currentRoles())
+                              std::function<void (const Roles&)> returned, std::function<void()> switched)
+    : manager (m), onLost (std::move (lost)), onReturned (std::move (returned)), onSwitched (std::move (switched)),
+      lastRoles (currentRoles())
 {
     manager.addChangeListener (this);
 }
@@ -66,6 +67,12 @@ bool DeviceWatcher::shouldSwitchBack (const juce::String& lost, const juce::Stri
     return lost.isNotEmpty() && lost != current && stillConnected.contains (lost);
 }
 
+bool DeviceWatcher::needsSettledReopen (const Roles& before, const Roles& now)
+{
+    auto hasDevice = [] (const Roles& r) { return r.input.isNotEmpty() || r.output.isNotEmpty(); };
+    return hasDevice (before) && hasDevice (now) && before != now;
+}
+
 void DeviceWatcher::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     auto now = currentRoles();
@@ -75,6 +82,8 @@ void DeviceWatcher::changeListenerCallback (juce::ChangeBroadcaster*)
         return;
 
     auto connected = connectedNames();
+
+    auto before = lastRoles;
 
     if (auto lost = lostFrom (lastRoles, connected); ! lost.isEmpty())
     {
@@ -101,6 +110,12 @@ void DeviceWatcher::changeListenerCallback (juce::ChangeBroadcaster*)
 
         if (back != now && onReturned)
             onReturned (back);
+        else if (needsSettledReopen (before, now) && onSwitched)
+            onSwitched();
+    }
+    else if (needsSettledReopen (before, now) && onSwitched)
+    {
+        onSwitched();   // a mic or output chosen, or plugged in and picked up
     }
 
     lastRoles = now;
