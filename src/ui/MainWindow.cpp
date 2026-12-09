@@ -8,6 +8,8 @@
 #include "core/Permissions.h"
 #include "core/Recovery.h"
 #include "core/Format.h"
+#include "KaraokeView.h"
+#include "karaoke/SongDownload.h"
 
 namespace ts
 {
@@ -534,6 +536,15 @@ void MainComponent::startKaraoke()
         return;
     }
 
+    juce::PopupMenu m;
+    m.addSectionHeader ("Karaoke from a song");
+    m.addItem ("From a file...", [this] { karaokeFromFile(); });
+    m.addItem ("From a link (YouTube)...", [this] { karaokeFromLink(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withMinimumWidth (220));
+}
+
+void MainComponent::karaokeFromFile()
+{
     chooser = std::make_unique<juce::FileChooser> ("Choose a song to sing over", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
                                                    "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.aac;*.caf;*.ogg");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
@@ -541,66 +552,127 @@ void MainComponent::startKaraoke()
     {
         auto song = fc.getResult();
 
-        if (safe == nullptr || ! song.existsAsFile() || safe->session == nullptr)
+        if (safe != nullptr && song.existsAsFile() && safe->session != nullptr)
+            safe->separateForKaraoke (new KaraokeDialog (song, safe->session->folder().audioDir()));
+    });
+}
+
+void MainComponent::karaokeFromLink()
+{
+    auto ask = [safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe == nullptr)
             return;
 
-        // Separation is heavy: the song stops while it runs, and the results go straight into its Audio folder.
-        safe->session->stop();
-        auto* forSession = safe->session.get();
-        auto audioDir = forSession->folder().audioDir();
-        auto name = ProjectFolder::sanitiseName (song.getFileNameWithoutExtension()).substring (0, 80);
-        auto backing = audioDir.getNonexistentChildFile (name + " (backing)", ".wav", false);
-        auto vocals = audioDir.getNonexistentChildFile (name + " (vocals)", ".wav", false);
-
-        auto* dialog = new KaraokeDialog (song, backing, vocals);
-        dialog->onFinished = [safe, song, forSession, backing, vocals] (const SeparationResult& result)
+        if (! findDownloader())
         {
-            // The song may have been closed or switched meanwhile: then the files are simply left unused.
-            if (safe == nullptr || safe->session.get() != forSession)
+            safe->banner.show ("Song links need yt-dlp. Install it in Setup, then try again.");
+            if (safe->app.openSetup) safe->app.openSetup();
+            return;
+        }
+
+        auto clipboard = juce::SystemClipboard::getTextFromClipboard().trim();
+        auto* w = new juce::AlertWindow ("Karaoke from a link",
+                                         "Paste a link to the song (YouTube for now: any kind of YouTube link works). Its audio is downloaded, then the vocals are taken out.",
+                                         juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor ("link", isVideoLink (clipboard) ? clipboard : juce::String(), "Link");
+        w->addButton ("Get song", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int result)
+        {
+            auto link = w->getTextEditorContents ("link").trim();
+
+            if (safe == nullptr || result != 1 || safe->session == nullptr)
                 return;
 
-            if (! result.ok)
+            if (! isVideoLink (link))
             {
-                if (result.error != "Stopped.")
-                    safe->banner.show ("Karaoke: " + result.error);
+                safe->banner.show ("Tracksmith can't get a song from that link yet. YouTube links work.");
                 return;
             }
 
-            auto* s = safe->session.get();
-            auto yours = s->setUpKaraoke (backing, vocals, song.getFileNameWithoutExtension());
+            safe->separateForKaraoke (new KaraokeDialog (link, KaraokeView::karaokeDir().getChildFile ("Downloads"),
+                                                         safe->session->folder().audioDir()));
+        }), true);
+    };
 
-            if (yours < 0)
-            {
-                backing.deleteFile();
-                vocals.deleteFile();
-                safe->banner.show ("Karaoke: the separated tracks couldn't be added.");
-                return;
-            }
+    // The same one-time personal-use agreement as in Karaoke mode.
+    if (app.properties.getUserSettings()->getBoolValue ("youtubeAgreed"))
+        return ask();
 
-            // Colours: the backing in violet, the guide grey, your vocal pink.
-            if (auto* t = s->track (yours - 2)) t->setColour (colours::trackColour (0));
-            if (auto* t = s->track (yours - 1)) t->setColour (colours::faint);
-            if (auto* t = s->track (yours))     t->setColour (colours::trackColour (1));
+    auto* agree = new juce::AlertWindow ("Songs from YouTube",
+        juce::String::fromUTF8 ("Tracksmith can download a song's audio from a YouTube link so you can sing along to it. By clicking I agree you confirm that:\n\n"
+                                "\xe2\x80\xa2  you'll use downloaded songs for your own personal practice only;\n"
+                                "\xe2\x80\xa2  you won't publish, share, sell or monetize them, or anything you make with them;\n"
+                                "\xe2\x80\xa2  you're responsible for following YouTube's terms and the songs' copyright."),
+        juce::MessageBoxIconType::NoIcon);
+    agree->addButton ("I agree", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    agree->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    agree->enterModalState (true, juce::ModalCallbackFunction::create ([ask, safe = juce::Component::SafePointer<MainComponent> (this)] (int result)
+    {
+        if (safe == nullptr || result != 1)
+            return;
 
-            safe->selection.selectTrack (yours);
-            s->setPosition ({});
+        safe->app.properties.getUserSettings()->setValue ("youtubeAgreed", true);
+        safe->app.properties.saveIfNeeded();
+        ask();
+    }), true);
+}
 
-            juce::String message ("Karaoke ready: the click is off and the original vocal is muted (unmute it for a guide). ");
-            message << (! s->isArmed (yours) ? "Pick an input for Your vocal, then press R to sing."
-                       : s->liveMonitoring() ? "Press R to sing; you'll hear yourself in your headphones."
-                                             : "Press R to sing. Plug in headphones and turn on Hear yourself to hear your voice.");
-            safe->banner.show (message);
-        };
+void MainComponent::separateForKaraoke (KaraokeDialog* dialog)
+{
+    // Separation is heavy: the song stops while it runs, and the results go straight into its Audio folder.
+    session->stop();
+    auto* forSession = session.get();
+    auto safe = juce::Component::SafePointer<MainComponent> (this);
 
-        juce::DialogWindow::LaunchOptions o;
-        o.content.setOwned (dialog);
-        o.dialogTitle = "Karaoke";
-        o.dialogBackgroundColour = colours::panel;
-        o.useNativeTitleBar = true;
-        o.resizable = false;
-        o.escapeKeyTriggersCloseButton = false;
-        o.launchAsync();
-    });
+    dialog->onFinished = [safe, forSession] (const SeparationResult& result, const juce::File& song, const juce::File& backing, const juce::File& vocals)
+    {
+        // The song may have been closed or switched meanwhile: then the files are simply left unused.
+        if (safe == nullptr || safe->session.get() != forSession)
+            return;
+
+        if (! result.ok)
+        {
+            if (result.error != "Stopped.")
+                safe->banner.show ("Karaoke: " + result.error);
+            return;
+        }
+
+        auto* s = safe->session.get();
+        auto yours = s->setUpKaraoke (backing, vocals, song.getFileNameWithoutExtension());
+
+        if (yours < 0)
+        {
+            backing.deleteFile();
+            vocals.deleteFile();
+            safe->banner.show ("Karaoke: the separated tracks couldn't be added.");
+            return;
+        }
+
+        // Colours: the backing in violet, the guide grey, your vocal pink.
+        if (auto* t = s->track (yours - 2)) t->setColour (colours::trackColour (0));
+        if (auto* t = s->track (yours - 1)) t->setColour (colours::faint);
+        if (auto* t = s->track (yours))     t->setColour (colours::trackColour (1));
+
+        safe->selection.selectTrack (yours);
+        s->setPosition ({});
+
+        juce::String message ("Karaoke ready: the click is off and the original vocal is muted (unmute it for a guide). ");
+        message << (! s->isArmed (yours) ? "Pick an input for Your vocal, then press R to sing."
+                   : s->liveMonitoring() ? "Press R to sing; you'll hear yourself in your headphones."
+                                         : "Press R to sing. Plug in headphones and turn on Hear yourself to hear your voice.");
+        safe->banner.show (message);
+    };
+
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (dialog);
+    o.dialogTitle = "Karaoke";
+    o.dialogBackgroundColour = colours::panel;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.escapeKeyTriggersCloseButton = false;
+    o.launchAsync();
 }
 
 void MainComponent::showPluginManager()

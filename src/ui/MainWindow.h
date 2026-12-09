@@ -137,6 +137,9 @@ private:
     void addPlugin (const juce::String& identifier, int trackIndex, int position = -1);
     void showPluginManager();
     void startKaraoke();
+    void karaokeFromFile();
+    void karaokeFromLink();
+    void separateForKaraoke (KaraokeDialog*);
     juce::Component::SafePointer<juce::DialogWindow> pluginManagerWindow;
     juce::TooltipWindow tooltips { this, 600 };
     std::unique_ptr<juce::FileChooser> chooser;
