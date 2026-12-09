@@ -183,7 +183,7 @@ void TrackHeader::InputLightDot::paint (juce::Graphics& g)
 
 void TrackHeader::paint (juce::Graphics& g)
 {
-    auto selected = selection.selectedTrack() == index;
+    auto selected = selection.selectedTracks().contains (index);
     g.fillAll (selected ? colours::raised : colours::panel);
 
     if (auto* t = track())
@@ -222,7 +222,7 @@ void TrackHeader::ChildEvents::mouseExit (const juce::MouseEvent& e)  { if (e.ev
 void TrackHeader::ChildEvents::mouseDown (const juce::MouseEvent& e)
 {
     if (e.eventComponent == &header.nameLabel)
-        header.selection.selectTrack (header.index);
+        header.choose (e.mods);
 }
 
 void TrackHeader::ChildEvents::mouseUp (const juce::MouseEvent& e)
@@ -231,9 +231,20 @@ void TrackHeader::ChildEvents::mouseUp (const juce::MouseEvent& e)
         header.onMenuRequested (header.index);
 }
 
-void TrackHeader::mouseDown (const juce::MouseEvent&)
+void TrackHeader::mouseDown (const juce::MouseEvent& e)
 {
-    selection.selectTrack (index);
+    choose (e.mods);
+}
+
+void TrackHeader::choose (const juce::ModifierKeys& mods)
+{
+    // Cmd-click adds or removes a track; Shift-click takes every track from the one chosen to this one.
+    if (mods.isCommandDown())
+        selection.toggleTrack (index);
+    else if (mods.isShiftDown() && selection.hasTrack())
+        selection.selectTrackRun (selection.selectedTrack(), index);
+    else
+        selection.selectTrack (index);
 }
 
 void TrackHeader::resized()

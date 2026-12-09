@@ -6,7 +6,7 @@ juce::Array<juce::CommandID> all()
 {
     juce::Array<juce::CommandID> ids;
 
-    for (int i = newSong; i <= restartAudio; ++i)
+    for (int i = newSong; i <= silence; ++i)
         ids.add (i);
 
     return ids;
@@ -35,6 +35,8 @@ void describe (juce::CommandID id, juce::ApplicationCommandInfo& info)
         case renameSong:       set ("Rename Song...", "File"); break;
         case closeWindow:      set ("Close Window", "File", { KP ('w', cmd, 0) }); break;
         case restartAudio:     set ("Restart Audio", "Audio"); break;
+        case selectAll:        set ("Select All Tracks", "Edit", { KP ('a', cmd, 0) }); break;
+        case silence:          set ("Silence", "Edit", { KP ('l', cmd, 0) }); break;
         case revealSong:       set ("Show Song in Finder", "File"); break;
         case importAudio:      set ("Import Audio...", "File", { KP ('i', cmd, 0) }); break;
 

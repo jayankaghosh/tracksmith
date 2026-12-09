@@ -1453,7 +1453,12 @@ void KaraokeView::timerCallback()
 
     if (preparing != nullptr)
     {
-        prepareProgress = preparing->progress.load();
+        // The ring only moves when it's redrawn: redraw it whenever the progress changes.
+        if (auto p = (double) preparing->progress.load(); std::abs (p - prepareProgress) > 0.001)
+        {
+            prepareProgress = p;
+            repaint();
+        }
         return;
     }
 

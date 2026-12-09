@@ -120,6 +120,35 @@ struct ActiveSongTests : juce::UnitTest
             expect (! a->hasUnsavedChanges(), "showing the master meter isn't a change");
         }
 
+        beginTest ("opening another song, or the interface changing, never switches off the live song's Hear yourself");
+        {
+            auto monitoring = [&]
+            {
+                juce::StringArray modes;
+                for (auto* d : engine.getDeviceManager().getWaveInputDevices())
+                    modes.add (d->getMonitorMode() == te::InputDevice::MonitorMode::off ? "off" : "on");
+                return modes.joinIntoString (",");
+            };
+
+            auto karaoke = song ("Karaoke");
+            ActiveSong active;
+            active.focus (*karaoke);
+            karaoke->setLiveMonitoring (true);
+            auto heard = monitoring();
+            expect (heard.contains ("on") && ! heard.contains ("off"));
+
+            // Another song opens (Studio, or the next karaoke song) without being in front yet.
+            auto other = song ("Other");
+            pump();
+            expectEquals (monitoring(), heard, "a new song leaves the live song's monitoring alone");
+
+            other->setLive (false);
+            engine.getDeviceManager().sendSynchronousChangeMessage();   // the interface changed
+            pump();
+            expectEquals (monitoring(), heard, "a song in the background doesn't reset monitoring when the interface changes");
+            expect (karaoke->liveMonitoring());
+        }
+
         beginTest ("closing a song forgets it");
         {
             auto a = song ("A"), b = song ("B");

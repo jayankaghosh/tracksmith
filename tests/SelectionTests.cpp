@@ -93,6 +93,40 @@ struct SelectionTests : juce::UnitTest
             expectEquals (c.count, 2);
             s.removeChangeListener (&c);
         }
+
+        beginTest ("several tracks: chosen one by one, as a run, or all; the first is the one shown");
+        {
+            Selection s;
+            s.selectTrack (2);
+            s.toggleTrack (0);
+            s.toggleTrack (3);
+            expect (s.selectedTracks() == juce::Array<int> { 0, 2, 3 });
+            expectEquals (s.selectedTrack(), 0);
+            s.toggleTrack (2);
+            expect (s.selectedTracks() == juce::Array<int> { 0, 3 }, "a second click takes one back out");
+
+            s.selectTrackRun (1, 3);
+            expect (s.selectedTracks() == juce::Array<int> { 1, 2, 3 });
+            s.selectAllTracks (4);
+            expect (s.selectedTracks() == juce::Array<int> { 0, 1, 2, 3 });
+            expect (s.hasSeveralTracks());
+
+            s.selectTrack (1);
+            expect (s.selectedTracks() == juce::Array<int> { 1 } && ! s.hasSeveralTracks());
+        }
+
+        beginTest ("dragging across tracks chooses the same part of each");
+        {
+            Selection s;
+            auto part = te::TimeRange (te::TimePosition::fromSeconds (1.0), te::TimePosition::fromSeconds (3.0));
+            s.selectArea (3, 1, part);   // dragged upwards
+            expect (s.selectedTracks() == juce::Array<int> { 1, 2, 3 });
+            expect (s.hasRange() && s.selectedRange() == part);
+            expect (! s.hasClip(), "the part of several tracks, not one recording");
+
+            s.tracksChanged (3);
+            expect (s.selectedTracks() == juce::Array<int> { 1, 2 }, "tracks gone are dropped");
+        }
     }
 };
 

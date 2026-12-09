@@ -31,6 +31,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+    /** A click on the header: chooses this track, or adds it (Cmd) or a run up to it (Shift). */
+    void choose (const juce::ModifierKeys&);
     void mouseUp (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;

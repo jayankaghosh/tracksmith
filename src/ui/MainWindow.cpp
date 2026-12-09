@@ -644,7 +644,7 @@ void MainComponent::addPlugin (const juce::String& identifier, int trackIndex, i
 te::Plugin* MainComponent::addToTrackOrPart (int trackIndex, const std::function<te::Plugin* (Session::ChainRef)>& add)
 {
     // With part of a recording dragged across on this track, the effect goes on just that part.
-    if (selection.hasRange() && trackIndex == selection.selectedTrack())
+    if (selection.selectedTracks().contains (trackIndex) && (selection.hasRange() || selection.hasSeveralTracks()))
         return addToChosenChain (*session, selection, trackIndex, add);
 
     return add (trackIndex);
@@ -950,6 +950,46 @@ void MainComponent::deleteSelection()
     }
 }
 
+void MainComponent::silenceSelection()
+{
+    if (session == nullptr || isTyping() || session->isRecording())
+        return;
+
+    // An area silences that stretch of every selected track; a recording alone goes quiet whole.
+    auto range = selection.selectedRange();
+    auto tracks = selection.selectedTracks();
+
+    if (! selection.hasRange())
+    {
+        if (auto* clip = te::findClipForID (session->edit(), selection.selectedClip()))
+        {
+            range = clip->getPosition().time;
+            tracks = { selection.selectedTrack() };
+        }
+    }
+
+    if (range.isEmpty() || tracks.isEmpty())
+    {
+        banner.show ("Drag across a part of the song first, then Silence (Cmd+L).");
+        return;
+    }
+
+    session->beginGesture ("Silence");
+    auto any = false;
+    for (auto t : tracks)
+        any = session->silence (t, range) || any;
+
+    if (any)
+        session->endGesture();
+    else
+        session->cancelGesture();
+
+    if (! any)
+        banner.show ("Nothing to silence there.");
+    else if (selection.hasClip())
+        selection.selectTrack (selection.selectedTrack());
+}
+
 //==============================================================================
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
@@ -985,6 +1025,10 @@ void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommand
             info.setActive (hasSong && ! recording); break;
         case commands::deleteSelection:
             info.setActive (hasSong && ! recording && selection.hasTrack()); break;
+        case commands::selectAll:
+            info.setActive (hasSong && session->numTracks() > 0 && ! isTyping()); break;
+        case commands::silence:
+            info.setActive (hasSong && ! recording && (selection.hasRange() || selection.hasClip())); break;
         case commands::selectPrevTrack: case commands::selectNextTrack:
             info.setActive (hasSong && session->numTracks() > 0); break;
         case commands::muteTrack:
@@ -1060,6 +1104,8 @@ bool MainComponent::perform (const InvocationInfo& info)
                                                          : "Low-latency monitoring off: all effects stay on while you record.");
             break;
         case commands::deleteSelection:  deleteSelection(); break;
+        case commands::selectAll:        selection.selectAllTracks (session->numTracks()); break;
+        case commands::silence:          silenceSelection(); break;
         case commands::addTrack:         arrange->addTrack(); selection.selectTrack (session->numTracks() - 1); break;
         case commands::togglePlay:       session->togglePlay(); break;
         case commands::record:           record(); break;
@@ -1213,7 +1259,8 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
     {
         for (auto id : { commands::undo, commands::redo }) add (id);
         m.addSeparator();
-        for (auto id : { commands::splitAtPlayhead, commands::duplicate, commands::deleteSelection }) add (id);
+        for (auto id : { commands::splitAtPlayhead, commands::duplicate, commands::deleteSelection, commands::silence }) add (id);
+        add (commands::selectAll);
         m.addSeparator();
         for (auto id : { commands::nudgeLeft, commands::nudgeRight, commands::nudgeLeftFine, commands::nudgeRightFine, commands::moveBy }) add (id);
         m.addSeparator();

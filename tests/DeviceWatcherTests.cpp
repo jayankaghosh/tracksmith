@@ -66,6 +66,17 @@ struct DeviceWatcherTests : juce::UnitTest
 
         beginTest ("device closing entirely counts as lost when it is gone");
         expect (DeviceWatcher::wasDeviceLost ("Scarlett 2i2 USB", {}, builtInOnly));
+
+        beginTest ("switching to another mic or output gets a clean reopen once things settle; reopening itself doesn't");
+        {
+            using R = DeviceWatcher::Roles;
+            const R builtIn { "MacBook Pro Microphone", "MacBook Pro Speakers" };
+            expect (DeviceWatcher::needsSettledReopen (builtIn, { "Scarlett Solo USB", "MacBook Pro Speakers" }), "a new mic");
+            expect (DeviceWatcher::needsSettledReopen (builtIn, { "MacBook Pro Microphone", "AirPods Pro" }), "a new output");
+            expect (! DeviceWatcher::needsSettledReopen (builtIn, builtIn), "nothing changed");
+            expect (! DeviceWatcher::needsSettledReopen ({}, builtIn), "the first open, or the reopen itself");
+            expect (! DeviceWatcher::needsSettledReopen (builtIn, {}), "no device left: nothing to reopen");
+        }
     }
 };
 

@@ -99,6 +99,7 @@ private:
     void showExport();
     void record();
     void deleteSelection();
+    void silenceSelection();
     te::Clip* selectedClip() const;
     /** The selected recording, or the one under the playhead on the selected track. */
     te::Clip* clipForPlayheadEdit() const;

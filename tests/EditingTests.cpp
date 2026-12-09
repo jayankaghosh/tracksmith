@@ -276,6 +276,41 @@ struct EditingTests : juce::UnitTest
             s->undo();
             expectWithinAbsoluteError (start (first (*s)), 0.0, 1e-6);
         }
+
+        beginTest ("silence turns the chosen part of a track quiet, around and across recordings, as one undo step");
+        {
+            auto s = newSession();
+            s->importAudio (1, test::writeSineWav (test::tempDir().getChildFile ("c.wav"), 6.0, 440.0, 48000.0), {});
+            s->edit().getUndoManager().clearUndoHistory();
+            auto spans = [&] (int t)
+            {
+                juce::StringArray out;
+                for (auto* c : s->track (t)->getClips())
+                    out.add (juce::String (start (*c), 2) + "-" + juce::String (start (*c) + length (*c), 2));
+                out.sort (true);
+                return out.joinIntoString (" ");
+            };
+
+            // 1.5 s to 4.5 s: the end of the first recording, the gap, the start of the second.
+            auto part = te::TimeRange (at (1.5), at (4.5));
+            s->beginGesture ("Silence");
+            expect (s->silence (0, part));
+            expect (s->silence (1, part));
+            s->endGesture();
+
+            expectEquals (spans (0), juce::String ("0.00-1.50 4.50-6.00"));
+            expectEquals (spans (1), juce::String ("0.00-1.50 4.50-6.00"));
+
+            // What's left still plays the same audio at the same time as before.
+            auto* later = s->track (0)->getClips().getLast();
+            expectWithinAbsoluteError (later->getPosition().getOffset().inSeconds(), 0.5, 0.01);
+
+            expect (! s->silence (0, te::TimeRange (at (2.0), at (3.0))), "nothing there: nothing to do");
+
+            s->undo();
+            expectEquals (spans (0), juce::String ("0.00-2.00 4.00-6.00"));
+            expectEquals (spans (1), juce::String ("0.00-6.00"));
+        }
     }
 };
 

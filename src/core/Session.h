@@ -101,6 +101,9 @@ public:
     bool trimClipEnd (te::Clip&, te::TimePosition newEnd);
     /** Splits at a time strictly inside the clip; returns the right half. */
     te::Clip* splitClip (te::Clip&, te::TimePosition at);
+    /** Makes a part of a track silent: recordings are cut at its edges and what's inside goes.
+        One undo step (or part of the caller's gesture). False when there was nothing to silence. */
+    bool silence (int trackIndex, te::TimeRange);
     /** Copies the clip to just after itself on the same track. */
     te::Clip* duplicateClip (te::Clip&);
     /** Clip gain, clamped to -48..+12 dB. */

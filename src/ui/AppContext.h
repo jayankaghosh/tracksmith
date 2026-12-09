@@ -76,6 +76,7 @@ struct AppContext
 private:
     void watchDevices();
     std::unique_ptr<DeviceWatcher> deviceWatcher;
+    int reopenTicket = 0;   // the latest device switch waiting for its settled reopen
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 };
 }

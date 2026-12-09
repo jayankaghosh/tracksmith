@@ -34,6 +34,39 @@ EffectsRack::~EffectsRack()
 te::Plugin* addToChosenChain (Session& session, Selection& selection, Session::ChainRef fallback,
                               const std::function<te::Plugin* (Session::ChainRef)>& add)
 {
+    auto tracks = selection.selectedTracks();
+    auto onTrack = ! fallback.isSection() && fallback.track >= 0 && tracks.contains (fallback.track);
+
+    // Several tracks, or an area dragged across tracks: every one of them gets it, as one undo step.
+    if (onTrack && (tracks.size() > 1 || (selection.hasRange() && ! selection.hasClip())))
+    {
+        te::Plugin* first = nullptr;
+        auto keep = [&] (te::Plugin* p) { if (first == nullptr) first = p; return p != nullptr; };
+
+        session.beginGesture ("Effect on several tracks");
+
+        for (auto t : tracks)
+        {
+            if (! selection.hasRange())
+            {
+                keep (add (t));
+                continue;
+            }
+
+            juce::Array<te::Clip*> hit;
+            if (auto* track = session.track (t))
+                for (auto* c : track->getClips())
+                    if (c->getPosition().time.overlaps (selection.selectedRange()))
+                        hit.add (c);
+
+            for (auto* c : hit)
+                session.addToSection (*c, selection.selectedRange(), [&] (Session::ChainRef r) { return keep (add (r)); });
+        }
+
+        session.endGesture();
+        return first;
+    }
+
     if (selection.hasRange())
     {
         if (auto* clip = te::findClipForID (session.edit(), selection.selectedClip()))

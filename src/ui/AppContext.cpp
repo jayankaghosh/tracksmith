@@ -42,6 +42,17 @@ void AppContext::watchDevices()
             if (dm.setAudioDeviceSetup (setup, true).isEmpty() && notify)
                 notify ("Switched back to " + (back.input == back.output || back.input.isEmpty()
                                                    ? back.output : back.input + " and " + back.output) + ".");
+        },
+        [this]
+        {
+            // A mic or output chosen or plugged in: opened while macOS is still switching, it can hiss or
+            // crackle until opened again. So open it again once things have settled (the last switch wins).
+            auto ticket = ++reopenTicket;
+            juce::Timer::callAfterDelay (1500, [this, ticket, alive = std::weak_ptr<bool> (alive)]
+            {
+                if (! alive.expired() && ticket == reopenTicket)
+                    restartAudio();
+            });
         });
 }
 

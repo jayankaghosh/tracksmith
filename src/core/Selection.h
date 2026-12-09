@@ -17,6 +17,15 @@ public:
     void selectRange (te::EditItemID clip, int trackIndex, te::TimeRange);
     void clear();
 
+    // Several tracks (the first is the one shown in the effects rack).
+    void toggleTrack (int index);                         // Cmd-click: in or out
+    void selectTrackRun (int from, int to);               // Shift-click: every track between
+    void selectAllTracks (int numTracks);
+    /** The same part of every track from one to the other (a drag across tracks). */
+    void selectArea (int fromTrack, int toTrack, te::TimeRange);
+    juce::Array<int> selectedTracks() const { return tracks; }
+    bool hasSeveralTracks() const          { return tracks.size() > 1; }
+
     /** Drops a selection that points past the last track. */
     void tracksChanged (int numTracks);
 
@@ -29,8 +38,10 @@ public:
 
 private:
     void set (int newTrack, te::EditItemID newClip, te::TimeRange newRange = {});
+    void setTracks (juce::Array<int>, te::EditItemID, te::TimeRange = {});
 
     int track = -1;
+    juce::Array<int> tracks;
     te::EditItemID clip;
     te::TimeRange range;
 };
