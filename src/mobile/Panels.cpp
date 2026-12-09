@@ -67,11 +67,20 @@ namespace
             level.slider.onDragEnd = [this] { host.songChanged (false); };
 
             fx.onClick = [this] { host.showSheet (track().name + " effects", makeEffectsPanel (host, index)); };
+            fxOn.setToggleState (effectsOn (track().chain), juce::dontSendNotification);
+            fxOn.setEnabled (! track().chain.empty());
+            fxOn.onClick = [this]
+            {
+                setEffectsOn (track().chain, fxOn.getToggleState());
+                host.engine().setTrackChain (index, track().chain);
+                host.songChanged (false);
+                repaint();
+            };
             rename.onClick = [this] { askName(); };
             like.onClick = [this] { matchToRecord(); };
             remove.onClick = [this] { askDelete(); };
 
-            for (auto* c : std::initializer_list<juce::Component*> { &on, &level, &fx, &rename, &remove })
+            for (auto* c : std::initializer_list<juce::Component*> { &on, &fxOn, &level, &fx, &rename, &remove })
                 addAndMakeVisible (c);
 
             if (host.song().isKaraoke() && host.song().vocalsFile().existsAsFile())
@@ -90,7 +99,9 @@ namespace
         void resized() override
         {
             auto r = getLocalBounds().reduced (12, 8);
-            on.setBounds (r.removeFromTop (40));
+            auto top = r.removeFromTop (44);
+            fxOn.setBounds (top.removeFromRight (96));
+            on.setBounds (top);
             summary = r.removeFromTop (18).reduced (2, 0);
             level.setBounds (r.removeFromTop (54));
             r.removeFromTop (6);
@@ -185,7 +196,7 @@ namespace
         Host& host;
         int index;
         std::function<void()> onStructureChanged;
-        juce::ToggleButton on;
+        juce::ToggleButton on, fxOn { "FX" };   // fxOn: all of this take's effects on or off
         LevelRow level { "Level", -30.0, 12.0, (double) host.song().tracks[(size_t) index].volumeDb };
         PillButton fx { "Effects" }, like { "Like the record" }, rename { "Rename" }, remove { "Delete" };
         juce::Rectangle<int> summary;
@@ -215,6 +226,18 @@ namespace
             auto fx = std::make_unique<PillButton> ("Voice effects (" + juce::String ((int) s.voiceChain.size()) + ")");
             fx->onClick = [this] { host.showSheet ("Voice effects", makeEffectsPanel (host, -1)); };
             addOwned (std::move (fx), 50);
+
+            auto fxOn = std::make_unique<juce::ToggleButton> ("Effects on your voice");
+            fxOn->setToggleState (effectsOn (s.voiceChain), juce::dontSendNotification);
+            fxOn->setEnabled (! s.voiceChain.empty());
+            auto* f = fxOn.get();
+            fxOn->onClick = [this, f]
+            {
+                setEffectsOn (host.song().voiceChain, f->getToggleState());
+                host.engine().setVoiceChain (host.song().voiceChain);
+                host.songChanged (false);
+            };
+            addOwned (std::move (fxOn), 44);
             addOwned (std::make_unique<Note> ("Effects that would delay what you hear (pitch, auto-tune) are left out while you sing "
                                               "and put back on the take."), 40);
 
@@ -510,7 +533,7 @@ namespace
             addOwned (std::move (pair), 50);
 
             if (chain().empty())
-                addOwned (std::make_unique<Note> ("No effects yet. Add one, or start from a ready-made chain like Karaoke Voice."), 44);
+                addOwned (std::make_unique<Note> ("No effects yet. Add one, or start from a ready-made chain like Vocal."), 44);
 
             for (int i = 0; i < (int) chain().size(); ++i)
             {

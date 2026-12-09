@@ -99,6 +99,27 @@ void setTakeEffectsOn (Session& s, int track, bool on)
             p->setEnabled (on);
 }
 
+bool useStudioVoiceIfUntouched (Session& s, int track)
+{
+    if (track < 0 || s.track (track) == nullptr)
+        return false;
+
+    juce::StringArray types;
+
+    for (auto* p : s.effectsOn (track))
+        types.add (p->getPluginType().fromFirstOccurrenceOf (".", false, false));
+
+    if (types.joinIntoString (",") != "gate,compressor,deesser,eq,reverb,delay")
+        return false;
+
+    for (auto* p : s.effectsOn (track))
+        s.removeEffect (*p);
+
+    s.applyChain (track, "Vocal");
+    setTakeVolume (s, track, 0.0f);
+    return true;
+}
+
 void setTakeVolume (Session& s, int track, float db)
 {
     if (auto* t = s.track (track); t != nullptr && isTake (t->getName()))

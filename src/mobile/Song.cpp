@@ -45,6 +45,17 @@ Chain makeChain (const juce::String& chainName)
     return chain;
 }
 
+bool effectsOn (const Chain& chain)
+{
+    return chain.empty() || std::any_of (chain.begin(), chain.end(), [] (const ChainStep& s) { return ! s.bypassed; });
+}
+
+void setEffectsOn (Chain& chain, bool on)
+{
+    for (auto& step : chain)
+        step.bypassed = ! on;
+}
+
 VocalSettings toSettings (const Chain& chain, float volumeDb)
 {
     VocalSettings s;
@@ -225,6 +236,22 @@ std::optional<Song> Song::load (const juce::File& dir)
         tr.on = c.getProperty ("on", true);
         tr.chain = chainFromTree (c.getChildWithName ("Chain"));
         s.tracks.push_back (tr);
+    }
+
+    // Songs made before karaoke used Studio's chain: an untouched live voice gets Studio's now.
+    if (s.kind == Kind::karaoke)
+    {
+        auto same = [] (const Chain& a, const Chain& b)
+        {
+            return a.size() == b.size() && std::equal (a.begin(), a.end(), b.begin(), [] (const ChainStep& x, const ChainStep& y)
+                       { return x.effectId == y.effectId && x.presetName == y.presetName && x.values == y.values && x.bypassed == y.bypassed; });
+        };
+
+        if (same (s.voiceChain, makeChain ("Karaoke Voice")))
+        {
+            s.voiceChain = makeChain ("Vocal");
+            s.voiceDb = 0.0f;
+        }
     }
 
     // Never lose a take: a take the app was killed in the middle of is repaired and listed.
