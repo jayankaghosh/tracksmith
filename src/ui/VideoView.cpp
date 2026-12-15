@@ -343,8 +343,13 @@ VideoView::VideoView (AppContext& a, const juce::File& lib)
         addChildComponent (c);
 
     exportButton = std::make_unique<BigButton> ("Export video");
-    exportButton->onClick = [this] { if (onExport) onExport(); };
+    exportButton->onClick = [this] { startExport(); };
     addChildComponent (*exportButton);
+    cancelButton.onClick = [this] { cancelExport(); };
+    showButton.onClick = [this] { exported.revealToUser(); };
+    addChildComponent (progressBar);
+    addChildComponent (cancelButton);
+    addChildComponent (showButton);
 
     chooseButton.onClick = [this] { chooseVideo(); };
     installButton.onClick = [this] { if (app.openSetup) app.openSetup(); };
@@ -378,6 +383,11 @@ VideoView::VideoView (AppContext& a, const juce::File& lib)
 VideoView::~VideoView()
 {
     stopTimer();
+    cancelExport();
+
+    if (exporting != nullptr)
+        exporting->thread.join();   // ffmpeg is stopped and the partial file removed before the window goes
+
     frames = nullptr;
     controller.removeChangeListener (this);
 }
@@ -391,6 +401,12 @@ void VideoView::opened (juce::Result r)
     renderKey = {};
     picking = false;
     wasPlaying = false;
+
+    if (exporting == nullptr)
+    {
+        exportNote = {};
+        exported = juce::File();
+    }
 
     if (r.failed())
     {
@@ -453,6 +469,81 @@ void VideoView::useCameraSound()
 {
     if (controller.isOpen())
         controller.setSong ({});
+}
+
+//==============================================================================
+void VideoView::startExport()
+{
+    if (! controller.isOpen() || exporting != nullptr)
+        return;
+
+    if (controller.busy())
+    {
+        exportNote = "Export can start once this is done: " + controller.status();
+        repaint();
+        return;
+    }
+
+    controller.pause();
+    auto job = std::make_unique<ExportJob>();
+    job->work = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Tracksmith").getNonexistentChildFile ("export", {}, false);
+    job->plan = planExport (controller.project(), &controller.facePath(), job->work, exportDestination (controller.project()));
+    auto rendered = job->work.createDirectory() ? renderSong (*controller.songSession(), controller.project(), job->plan.songWav)
+                                                : juce::Result::fail ("Tracksmith couldn't make a work folder for the export. Check there's free disk space.");
+
+    if (rendered.failed())
+    {
+        job->work.deleteRecursively();
+        exportNote = rendered.getErrorMessage();
+        repaint();
+        return;
+    }
+
+    auto* j = job.get();
+    j->thread = std::thread ([j]
+    {
+        j->result = exportVideo (j->plan, [j] (float f) { j->progress = f; return ! j->stop.load(); });
+        j->work.deleteRecursively();
+        j->done = true;
+    });
+
+    exporting = std::move (job);
+    exportNote = {};
+    exportProgress = 0;
+    refresh();
+}
+
+void VideoView::cancelExport()
+{
+    if (exporting != nullptr)
+        exporting->stop = true;
+}
+
+void VideoView::exportTick()
+{
+    if (exporting == nullptr)
+        return;
+
+    exportProgress = exporting->progress;
+
+    if (! exporting->done)
+        return;
+
+    exporting->thread.join();
+    auto& r = exporting->result;
+
+    if (r.wasOk())
+    {
+        exported = exporting->plan.destination;
+        exportNote = "Saved as " + exported.getFileName();
+    }
+    else
+    {
+        exportNote = exporting->stop ? "Export stopped." : r.getErrorMessage();
+    }
+
+    exporting = nullptr;
+    refresh();
 }
 
 void VideoView::seek (double t)
@@ -537,9 +628,13 @@ void VideoView::refresh()
     auto& p = controller.project();
 
     for (auto* c : std::initializer_list<juce::Component*> { shape.get(), &formatBox, &zoom, playButton.get(), &toStartButton, &timeLabel,
-                                                             &beforeButton, exportButton.get(), &timeline, &lookPanel })
+                                                             &beforeButton, &timeline, &lookPanel })
         c->setVisible (open);
 
+    exportButton->setVisible (open && exporting == nullptr);
+    progressBar.setVisible (open && exporting != nullptr);
+    cancelButton.setVisible (open && exporting != nullptr);
+    showButton.setVisible (open && exporting == nullptr && exported.existsAsFile());
     chooseButton.setVisible (toolsReady() && ! controller.isOpen());
     installButton.setVisible (! toolsReady());
     preview->empty = ! toolsReady() ? "Video needs the video tools"
@@ -642,6 +737,8 @@ void VideoView::timerCallback()
         refresh();
         resized();
     }
+
+    exportTick();
 
     if (! controller.isOpen() || ! hasTools)
         return;
@@ -854,10 +951,15 @@ void VideoView::paint (juce::Graphics& g)
         g.drawText (following, followRow, juce::Justification::centredLeft, true);
 
         auto size = outputSize (p);
-        g.setColour (colours::faint);
+        auto line = exportButton->getBounds().translated (0, exportButton->getHeight() + 6).withHeight (18);
+        g.setColour (exportNote.isNotEmpty() ? colours::dim : colours::faint);
         g.setFont (fonts::ui (11.0f));
-        g.drawText ("MP4" + dot + juce::String (size.x) + times + juce::String (size.y) + dot + "to Music / Tracksmith Exports",
-                    exportButton->getBounds().translated (0, exportButton->getHeight() + 6).withHeight (18), juce::Justification::centred);
+
+        if (showButton.isVisible())
+            line.setRight (showButton.getX() - 8);
+
+        g.drawText (exportNote.isNotEmpty() ? exportNote : "MP4" + dot + juce::String (size.x) + times + juce::String (size.y) + dot + "to Music / Tracksmith Exports",
+                    line, exportNote.isNotEmpty() ? juce::Justification::centredLeft : juce::Justification::centred, true);
     }
 
     if (dragging)
@@ -918,7 +1020,11 @@ void VideoView::resized()
     lookPanel.setBounds (s.removeFromTop (lookPanel.idealHeight()));
 
     auto bottom = side.reduced (16).removeFromBottom (78);
-    exportButton->setBounds (bottom.removeFromTop (48));
+    auto row = bottom.removeFromTop (48);
+    exportButton->setBounds (row);
+    cancelButton.setBounds (row.removeFromRight (80).withSizeKeepingCentre (80, 30));
+    progressBar.setBounds (row.withTrimmedRight (10).withSizeKeepingCentre (row.getWidth() - 10, 22));
+    showButton.setBounds (bottom.withTrimmedTop (4).removeFromRight (120));
 }
 
 bool VideoView::keyPressed (const juce::KeyPress& key)

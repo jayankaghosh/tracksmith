@@ -5,6 +5,7 @@
 #include "VideoTimeline.h"
 #include "Widgets.h"
 #include "video/FrameSource.h"
+#include "video/VideoExport.h"
 
 namespace ts
 {
@@ -34,8 +35,8 @@ public:
     juce::File library() const { return libraryDir; }
 
     std::function<void()> onSwitchToStudio, onSwitchToKaraoke;
-    /** The Export button (Task 8 makes the file). */
-    std::function<void()> onExport;
+    /** The Export button: renders the song, then ffmpeg makes the MP4 in the background. */
+    void startExport();
 
     /** The window came to the front: the song gets the audio interface; the video tools are looked for again. */
     void windowActivated();
@@ -59,6 +60,8 @@ private:
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
+    void cancelExport();
+    void exportTick();
     void refresh();
     void refreshLook();
     void togglePlay();
@@ -99,6 +102,31 @@ private:
     std::vector<VideoFormat> shownFormats;
     juce::Rectangle<int> topBar, side, stage, transportBox, faceRow;
     std::unique_ptr<juce::FileChooser> chooser;
+
+    struct ExportJob
+    {
+        std::thread thread;
+        std::atomic<bool> stop { false }, done { false };
+        std::atomic<float> progress { 0 };
+        ExportPlan plan;
+        juce::File work;
+        juce::Result result = juce::Result::ok();
+    };
+
+    std::unique_ptr<ExportJob> exporting;
+    double exportProgress = 0;
+    juce::ProgressBar progressBar { exportProgress };
+    juce::TextButton cancelButton { "Cancel" }, showButton {
+       #if JUCE_MAC
+        "Show in Finder"
+       #elif JUCE_WINDOWS
+        "Show in Explorer"
+       #else
+        "Show in Files"
+       #endif
+    };
+    juce::String exportNote;   // what the last export did ("Saved as ..."), shown under the button
+    juce::File exported;
 };
 
 /** The Video mode window, with its own small menu. */

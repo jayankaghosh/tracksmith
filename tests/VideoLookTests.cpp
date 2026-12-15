@@ -124,7 +124,8 @@ struct VideoLookTests : juce::UnitTest
         beginTest ("writeCube writes a 33^3 table, red changing fastest");
         {
             auto f = dir.getChildFile ("look.cube");
-            writeCube (studio, f);
+            expect (writeCube (studio, f));
+            expect (! writeCube (studio, dir.getChildFile ("missing folder/look.cube")), "a failed write says so");
             juce::StringArray lines;
             lines.addLines (f.loadFileAsString());
             lines.removeEmptyStrings();
@@ -142,7 +143,7 @@ struct VideoLookTests : juce::UnitTest
         beginTest ("the HLG cube puts reference white where the script does");
         {
             auto f = dir.getChildFile ("hlg.cube");
-            writeHlgCube (f);
+            expect (writeHlgCube (f));
             juce::StringArray lines;
             lines.addLines (f.loadFileAsString());
             lines.removeEmptyStrings();

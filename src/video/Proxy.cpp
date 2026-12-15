@@ -23,9 +23,7 @@ juce::Result makeProxy (const juce::File& video, const VideoInfo& info, const ju
     if (info.transfer == "arib-std-b67")
     {
         auto cube = work.getChildFile ("hlg.cube");
-        writeHlgCube (cube);
-
-        if (cube.getSize() <= 0)
+        if (! writeHlgCube (cube))
             return juce::Result::fail ("Tracksmith couldn't write its colour file for this HDR video. Check there's free disk space.");
 
         // Resized first, so the 16-bit conversion and the LUT work on a proxy-sized picture, not 4K.

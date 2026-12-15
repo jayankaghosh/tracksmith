@@ -57,7 +57,7 @@ std::vector<float> lookTable (const LookParams& p, int size)
     return t;
 }
 
-void writeTable (const std::vector<float>& t, int size, const juce::File& file)
+bool writeTable (const std::vector<float>& t, int size, const juce::File& file)
 {
     juce::MemoryOutputStream s;
     s << "LUT_3D_SIZE " << size << "\n";
@@ -65,7 +65,7 @@ void writeTable (const std::vector<float>& t, int size, const juce::File& file)
     for (size_t i = 0; i < t.size(); i += 3)
         s << juce::String::formatted ("%.5f %.5f %.5f\n", t[i], t[i + 1], t[i + 2]);
 
-    file.replaceWithData (s.getData(), s.getDataSize());
+    return file.replaceWithData (s.getData(), s.getDataSize()) && file.getSize() == (juce::int64) s.getDataSize();
 }
 
 template <typename Pixel>
@@ -172,12 +172,12 @@ void gradePixel (const LookParams& p, const float rgbIn[3], float rgbOut[3])
     }
 }
 
-void writeCube (const LookParams& p, const juce::File& file, int size)
+bool writeCube (const LookParams& p, const juce::File& file, int size)
 {
-    writeTable (lookTable (p, size), size, file);
+    return writeTable (lookTable (p, size), size, file);
 }
 
-void writeHlgCube (const juce::File& file, int size)
+bool writeHlgCube (const juce::File& file, int size)
 {
     constexpr double a = 0.17883277, b = 0.28466892, c = 0.55991073;
     constexpr double toRec709[3][3] { { 1.6605, -0.5876, -0.0728 }, { -0.1246, 1.1329, -0.0083 }, { -0.0182, -0.1006, 1.1187 } };
@@ -211,7 +211,7 @@ void writeHlgCube (const juce::File& file, int size)
                 }
             }
 
-    writeTable (t, size, file);
+    return writeTable (t, size, file);
 }
 
 juce::Image vignetteMask (int outW, int outH, const LookParams& p)

@@ -67,6 +67,7 @@ set(TS_CORE_SOURCES
     src/video/Proxy.cpp
     src/video/FrameSource.cpp
     src/video/VideoController.cpp
+    src/video/VideoExport.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/video/FaceFinder_mac.mm>
     $<$<NOT:$<PLATFORM_ID:Darwin>>:${CMAKE_CURRENT_SOURCE_DIR}/src/video/FaceFinder_ort.cpp>
     src/effects/Effect.cpp

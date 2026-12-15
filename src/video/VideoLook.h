@@ -21,12 +21,12 @@ juce::StringArray presetNames();
 /** The colour look on RGB 0..1: the script's grade(), then warmth and tint. */
 void gradePixel (const LookParams&, const float rgbIn[3], float rgbOut[3]);
 
-/** The grade (no vignette) as a .cube for ffmpeg's lut3d: LUT_3D_SIZE `size`, red changing fastest. */
-void writeCube (const LookParams&, const juce::File&, int size = 33);
+/** The grade (no vignette) as a .cube file (false when it couldn't be written whole) for ffmpeg's lut3d: LUT_3D_SIZE `size`, red changing fastest. */
+bool writeCube (const LookParams&, const juce::File&, int size = 33);
 
 /** HLG (bt2020 RGB code values, as ffmpeg gives after a 16-bit conversion) to SDR Rec.709, the
     script's hlg_to_sdr: inverse OETF, OOTF 1.2, 203-nit white, BT.2020 to 709, soft knee at 0.8. */
-void writeHlgCube (const juce::File&, int size = 65);
+bool writeHlgCube (const juce::File&, int size = 65);
 
 /** The vignette at twice the output size (grey RGB, 255 = untouched), lit area at its centre.
     Each frame uses the outW x outH slice at vignetteCut. */
