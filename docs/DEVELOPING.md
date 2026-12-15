@@ -134,7 +134,7 @@ What the phone app does:
 
 ## Status
 
-Milestones 1 to 6 and karaoke mode are in place.
+Milestones 1 to 6, karaoke mode and Video mode are in place.
 
 **Recording**
 - Songs are folders (`My Song.tracksmith/`) holding `Song.tracksmithedit` and an `Audio/` folder with every take. Finder shows each as one document; double-click to open it.
@@ -199,6 +199,16 @@ Milestones 1 to 6 and karaoke mode are in place.
 - You get three tracks: the backing, the original vocal muted (unmute and turn it down to sing with a guide), and Your vocal, armed on your first free input with the Vocal chain and Hear yourself on. Press R to sing, then export as usual.
 - Works on both Apple Silicon and Intel Macs; lyrics by listening runs on the GPU (Metal) on Apple Silicon and on the CPU (AVX2, Accelerate) on Intel. The model and ONNX Runtime come from `tools/fetch-karaoke.sh` (both MIT licensed, checked against fixed checksums) and are built into the app.
 
+**Video mode**
+- A third start-screen card and its own window (from the start screen or the other modes' menus). Import a video (MOV, MP4, M4V; anything ffmpeg reads, including iPhone HEVC and HLG) and optionally a song; without one, the camera's sound is used.
+- Sync lines the song up with the camera's sound (Earlier/Later nudges, Sync again; no confident match leaves it at 0 and says so). Trim and one fade-in and fade-out on the timeline, for picture and sound together.
+- Shape: Landscape or Portrait, preselected from the source, each with format presets (YouTube 16:9, YouTube 4K when the source's 16:9 crop is at least 2160 tall, Cinematic 2.39:1, Square; Reels / Shorts / TikTok 9:16, Instagram post 4:5, Square). Zoom 1.0x to 2.0x; no crop when the output's shape matches the source's at 1.0x. Otherwise the crop follows the picked face (Pick face), smoothed over 0.6 s and never leaving the picture.
+- Look: Natural, Studio, Moody and Warm presets as starting points and eight sliders (Brightness, Contrast, Highlights, Shadows, Saturation, Warmth, Tint, Vignette). Preview and export share `VideoLook` and `FaceTrack`'s crops, so the preview is what export makes.
+- Export: one click to an H.264 (CRF 17) / AAC 256 kbps MP4 in Music > Tracksmith Exports, in the background with progress and Cancel; written as `name.partial.mp4`, then renamed.
+- Projects autosave as folders in Music > Tracksmith > Video (`video.json`, the face cache and a preview copy).
+- Platforms: all video work runs in ffmpeg and ffprobe child processes, never in the app (a bad file can't crash it). Faces are found with Apple's Vision on both Macs (no model to ship), and with OpenCV's YuNet on the shipped CPU ONNX Runtime on Windows and Linux. The YuNet model (`face_detection_yunet_2023mar.onnx`, pinned to an opencv_zoo commit and its SHA-256) is fetched by `tools/fetch-karaoke.ps1` and `tools/fetch-karaoke-linux.sh` into `third_party/models`, or by Setup's Video tools item. ffmpeg comes from Homebrew through Setup on the Mac, and from the command Setup shows on Windows (`winget install Gyan.FFmpeg`) and Linux (`sudo apt install ffmpeg`).
+- Known limits: PQ (HDR10) sources are only relabelled, not tone-mapped (HLG is converted properly); camera sound that starts later than the picture loses the gap; face follow has no appearance re-identification, so a stranger seen alone for a moment in a long gap can be taken for the singer; rendering the song before an export blocks the window briefly, with a message.
+
 **Export**
 - File > Export... (Cmd+E): WAV (16, 24 or 32-bit float), MP3 (128 to 320 kbps) or FLAC, at 44.1 or 48 kHz; the whole song, the loop region, and optionally one file per track (stems).
 - Presets: For video and Instagram, To send to people, Master, Lossless.
@@ -230,7 +240,7 @@ Next milestones: automation and packaging.
 
 To check CPU use on a Release build: `./build-rel/TracksmithTests_artefacts/Release/TracksmithTests Performance`. To check scanning against this Mac's Audio Units: `./build/TracksmithTests_artefacts/Debug/TracksmithTests PluginsLive`.
 
-To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png` (or `--demo` for a generated five-track song).
+To check the interface without launching the app: `./build/TracksmithSnapshot_artefacts/Debug/TracksmithSnapshot <song.tracksmith> out.png` (or `--demo` for a generated five-track song). The Video window: `TracksmithSnapshot --video <video file or project folder> out.png [song] [seconds] [portrait]`.
 
 ## Licence
 
