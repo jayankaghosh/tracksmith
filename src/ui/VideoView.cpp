@@ -470,7 +470,7 @@ VideoView::~VideoView()
     stills = nullptr;
     cancelExport();
 
-    if (exporting != nullptr)
+    if (exporting != nullptr && exporting->thread.joinable())
         exporting->thread.join();   // ffmpeg is stopped and the partial file removed before the window goes
 
     frames = nullptr;
@@ -575,18 +575,45 @@ void VideoView::startExport()
     auto job = std::make_unique<ExportJob>();
     job->work = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Tracksmith").getNonexistentChildFile ("export", {}, false);
     job->plan = planExport (controller.project(), &controller.facePath(), job->work, exportDestination (controller.project()));
-    auto rendered = job->work.createDirectory() ? renderSong (*controller.songSession(), controller.project(), job->plan.songWav)
-                                                : juce::Result::fail ("Tracksmith couldn't make a work folder for the export. Check there's free disk space.");
+    exporting = std::move (job);
+    exportNote = "Preparing the sound...";
+    exportProgress = 0;
+    progressBar.setTextToDisplay (exportNote);
+    refresh();
+
+    // The song renders on the message thread (as Studio's export does): the window shows that first.
+    if (auto* peer = getPeer())
+        peer->performAnyPendingRepaintsNow();
+
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<VideoView> (this)]
+    {
+        if (safe != nullptr)
+            safe->renderAndEncode();
+    });
+}
+
+void VideoView::renderAndEncode()
+{
+    auto* j = exporting.get();
+
+    if (j == nullptr)
+        return;
+
+    auto rendered = j->stop ? juce::Result::fail ("Export stopped.")
+                  : j->work.createDirectory() ? renderSong (*controller.songSession(), controller.project(), j->plan.songWav)
+                  : juce::Result::fail ("Tracksmith couldn't make a work folder for the export. Check there's free disk space.");
+
+    progressBar.setTextToDisplay ({});
 
     if (rendered.failed())
     {
-        job->work.deleteRecursively();
+        j->work.deleteRecursively();
         exportNote = rendered.getErrorMessage();
-        repaint();
+        exporting = nullptr;
+        refresh();
         return;
     }
 
-    auto* j = job.get();
     j->thread = std::thread ([j]
     {
         j->result = exportVideo (j->plan, [j] (float f) { j->progress = f; return ! j->stop.load(); });
@@ -594,9 +621,7 @@ void VideoView::startExport()
         j->done = true;
     });
 
-    exporting = std::move (job);
     exportNote = {};
-    exportProgress = 0;
     refresh();
 }
 

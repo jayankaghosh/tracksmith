@@ -61,6 +61,8 @@ private:
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
+    /** The second half of startExport, after the window has shown "Preparing the sound...". */
+    void renderAndEncode();
     void cancelExport();
     void exportTick();
     void refresh();

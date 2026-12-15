@@ -18,6 +18,13 @@ juce::File freeName (const juce::File& dir, const juce::String& name)
     return file;
 }
 
+/** The project's export name: its video's name, made safe for a file name. */
+juce::String exportName (const VideoProject& p)
+{
+    auto name = ProjectFolder::sanitiseName (p.video.getFileNameWithoutExtension());
+    return name.isEmpty() ? juce::String ("Video") : name;
+}
+
 bool writeText (const juce::File& f, const juce::String& text)
 {
     return f.replaceWithText (text, false, false, "\n") && f.getSize() == (juce::int64) text.getNumBytesAsUTF8();
@@ -40,6 +47,7 @@ ExportPlan planExport (const VideoProject& p, const FacePath* facePath, const ju
     plan.vignetteCommands = workDir.getChildFile ("vignette.cmd");
     plan.songWav = workDir.getChildFile ("song.wav");
     plan.destination = destination;
+    plan.name = exportName (p);
     plan.partial = destination.getSiblingFile (destination.getFileNameWithoutExtension() + ".partial.mp4");
     plan.look = paramsFor (p.look);
     plan.width = out.x;
@@ -88,7 +96,8 @@ ExportPlan planExport (const VideoProject& p, const FacePath* facePath, const ju
 
     picture << ",format=gbrp[p]";
 
-    auto mask = "[2:v]sendcmd=f=" + filterPath (plan.vignetteCommands) + ",format=gbrp,crop@vig=" + juce::String (out.x) + ":" + juce::String (out.y)
+    // The mask is read and converted once, then repeated.
+    auto mask = "[2:v]format=gbrp,loop=loop=-1:size=1:start=0,sendcmd=f=" + filterPath (plan.vignetteCommands) + ",crop@vig=" + juce::String (out.x) + ":" + juce::String (out.y)
               + ":" + juce::String (vig0.x) + ":" + juce::String (vig0.y) + "[m]";
 
     auto [fadeIn, fadeOut] = p.effectiveFades();
@@ -103,7 +112,7 @@ ExportPlan planExport (const VideoProject& p, const FacePath* facePath, const ju
     plan.args.addArray ({ "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:1",
                           "-ss", juce::String (p.trimStart, 6), "-i", p.video.getFullPathName(),
                           "-i", plan.songWav.getFullPathName(),
-                          "-framerate", rate, "-loop", "1", "-i", plan.mask.getFullPathName(),
+                          "-framerate", rate, "-i", plan.mask.getFullPathName(),
                           "-filter_complex", picture + ";" + mask + ";" + graded,
                           "-map", "[v]", "-map", "1:a", "-t", juce::String (plan.length, 6),
                           "-c:v", "libx264", "-crf", "17", "-preset", "fast",
@@ -114,8 +123,7 @@ ExportPlan planExport (const VideoProject& p, const FacePath* facePath, const ju
 
 juce::File exportDestination (const VideoProject& p, const juce::File& dir)
 {
-    auto name = ProjectFolder::sanitiseName (p.video.getFileNameWithoutExtension());
-    return freeName (dir, name.isEmpty() ? juce::String ("Video") : name);
+    return freeName (dir, exportName (p));
 }
 
 juce::Result renderSong (Session& session, const VideoProject& p, const juce::File& wav)
@@ -199,11 +207,15 @@ juce::Result exportVideo (ExportPlan& plan, std::function<bool (float)> progress
 
     auto ok = ! cancelled && job.finishedOk() && ended && plan.partial.getSize() > 0;
 
+    // A cancel during ffmpeg's last step (moving the index to the front) comes after its last progress line.
+    if (ok && progress && ! progress (1.0f))
+        ok = false, cancelled = true;
+
     if (ok)
     {
         // Something may have appeared under the name since the plan was made: never replace it.
         if (plan.destination.exists())
-            plan.destination = freeName (plan.destination.getParentDirectory(), plan.destination.getFileNameWithoutExtension());
+            plan.destination = freeName (plan.destination.getParentDirectory(), plan.name);
 
         ok = plan.partial.moveFileTo (plan.destination);
 
@@ -218,9 +230,6 @@ juce::Result exportVideo (ExportPlan& plan, std::function<bool (float)> progress
         plan.partial.deleteFile();
         return juce::Result::fail (cancelled ? "Stopped." : "The video couldn't be exported" + (errors.isEmpty() ? juce::String (".") : ": " + errors));
     }
-
-    if (progress)
-        progress (1.0f);
 
     return juce::Result::ok();
 }

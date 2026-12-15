@@ -13,6 +13,8 @@ struct ExportPlan
     juce::File cube, hlgCube, mask, cropCommands, vignetteCommands, songWav, partial, destination;
     /** crop.cmd (picture crop; empty when the whole frame is used) and vignette.cmd: one line per output frame. */
     juce::String cropText, vignetteText;
+    /** The project's export name ("Clip"), from which another free name is picked if the destination is taken at the end. */
+    juce::String name;
     LookParams look;
     int width = 0, height = 0;
     double length = 0;
@@ -28,8 +30,8 @@ juce::File exportDestination (const VideoProject&, const juce::File& dir = defau
 /** The trimmed song (with its fades) as plan.songWav, 48 kHz; silence where there is nothing. Message thread. */
 juce::Result renderSong (Session&, const VideoProject&, const juce::File& wav);
 
-/** Writes the work files and runs ffmpeg (blocks: call it on a background thread). `progress` gets 0..1;
-    returning false cancels. Cancelled or failed, nothing is left under either name. On success
+/** Writes the work files and runs ffmpeg (blocks: call it on a background thread). `progress` gets 0..1 (1 just before
+    the file is saved); returning false cancels. Cancelled or failed, nothing is left under either name. On success
     plan.destination is the file made (another free name if one appeared there meanwhile). */
 juce::Result exportVideo (ExportPlan&, std::function<bool (float)> progress);
 }

@@ -166,7 +166,7 @@ struct VideoExportTests : juce::UnitTest
             p.fadeOut = 2;
         }
 
-        beginTest ("landscape at 1.0x has no picture crop; HLG converts first");
+        beginTest ("landscape at 1.0x has no picture crop; HLG converts after the crop and scale");
         {
             auto flat = p;
             flat.orientation = Orientation::landscape;
@@ -191,6 +191,7 @@ struct VideoExportTests : juce::UnitTest
             expect (exportDestination (p, dir) == dir.getChildFile ("Clip 2.mp4"));
             auto plan = planExport (p, &path, work, dir.getChildFile ("Clip 2.mp4"));
             expect (plan.partial == dir.getChildFile ("Clip 2.partial.mp4"));
+            expectEquals (plan.name, juce::String ("Clip"));
         }
 
         live();
@@ -331,6 +332,28 @@ struct VideoExportTests : juce::UnitTest
             expect (! plan.destination.exists(), "no destination");
             expectEquals (plan.destination.getFileName(), juce::String ("face clip 2.mp4"));
             expectEquals (ffmpegChildren(), juce::String());
+        }
+
+        beginTest ("live: a cancel after the last progress line (while the file is finished) still stops it");
+        {
+            ExportPlan plan;
+            auto r = run ([] (float f) { return f < 1.0f; }, plan);
+            expect (r.failed());
+            expect (! plan.partial.exists(), "no partial");
+            expect (! plan.destination.exists(), "no destination");
+        }
+
+        beginTest ("live: a name taken during the export: the next free one, from the project's name");
+        {
+            ExportPlan plan;
+            juce::File planned;
+            auto r = run ([&] (float) { if (planned == juce::File()) { planned = plan.destination; planned.create(); } return true; }, plan);
+            expect (r.wasOk(), r.getErrorMessage());
+            expect (planned.existsAsFile() && planned.getSize() == 0, "the file that appeared is kept");
+            expect (plan.destination != planned && plan.destination.getSize() > 0);
+            // "face clip 3", not "face clip 2 2"
+            expect (plan.destination.getFileName() == "face clip " + juce::String (planned.getFileNameWithoutExtension().getTrailingIntValue() + 1) + ".mp4",
+                    planned.getFileName() + " -> " + plan.destination.getFileName());
         }
     }
 };
