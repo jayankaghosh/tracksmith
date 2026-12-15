@@ -1,5 +1,8 @@
 #include "Ffmpeg.h"
 #include "karaoke/SongDownload.h"
+#include <atomic>
+#include <chrono>
+#include <thread>
 
 namespace ts
 {
@@ -104,12 +107,41 @@ std::optional<VideoInfo> probeVideo (const juce::File& file, juce::String& error
         return std::nullopt;
     }
 
+    // A stuck ffprobe (say, a network drive that went away) is killed after 30 s instead of hanging the caller.
+    std::atomic<bool> finished { false }, timedOut { false };
+    std::thread watchdog ([&]
+    {
+        for (int i = 0; i < 300 && ! finished; ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (100));
+
+        if (! finished)
+        {
+            timedOut = true;
+            process.kill();
+        }
+    });
+
     auto output = process.readAllProcessOutput();
+    finished = true;
+    watchdog.join();
+
+    if (timedOut)
+    {
+        error = "Reading that video took too long. Check that the file is on this computer and try again.";
+        return std::nullopt;
+    }
+
     auto info = parseProbe (juce::JSON::parse (output));
 
     if (info.width <= 0 || info.height <= 0)
     {
         error = "That doesn't look like a video Tracksmith can read.";
+        return std::nullopt;
+    }
+
+    if (info.fps <= 0.0)
+    {
+        error = "Tracksmith couldn't tell this video's frame rate, so it can't use it.";
         return std::nullopt;
     }
 

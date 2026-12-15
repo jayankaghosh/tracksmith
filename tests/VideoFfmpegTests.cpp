@@ -69,6 +69,13 @@ struct VideoFfmpegTests : juce::UnitTest
             expectWithinAbsoluteError (parseProbe (json (probe (vfr, aac))).fps, 25.0, 0.001);
         }
 
+        beginTest ("a video with no usable frame rate reads as 0 fps, which probeVideo refuses");
+        {
+            auto none = R"({"codec_type":"video","width":1280,"height":720,"avg_frame_rate":"0/0","r_frame_rate":"0/0"})";
+            expectEquals (parseProbe (json (probe (none, aac))).fps, 0.0);
+            expectEquals (parseProbe (json (probe (R"({"codec_type":"video","width":1280,"height":720})", aac))).fps, 0.0);
+        }
+
         beginTest ("the length falls back to the container's when the picture has none");
         {
             auto v = R"({"codec_type":"video","width":1280,"height":720,"avg_frame_rate":"25/1"})";
