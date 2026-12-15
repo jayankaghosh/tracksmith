@@ -63,6 +63,7 @@ set(TS_CORE_SOURCES
     src/video/AudioSync.cpp
     src/video/FaceFinder.cpp
     src/video/FaceTrack.cpp
+    src/video/VideoLook.cpp
     $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/video/FaceFinder_mac.mm>
     $<$<NOT:$<PLATFORM_ID:Darwin>>:${CMAKE_CURRENT_SOURCE_DIR}/src/video/FaceFinder_ort.cpp>
     src/effects/Effect.cpp
