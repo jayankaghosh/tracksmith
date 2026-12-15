@@ -140,14 +140,48 @@ struct FaceTrackTests : juce::UnitTest
                 expectWithinAbsoluteError (path.cy[250], 500.0f, 1.0f);
             }
 
-            // When the followed face comes back somewhere else with the other person still there, the path holds.
+            // The other person missed by the detector on the last frame before the gap (99, or 175 walking
+            // back from a mark after it), or on the marked frame itself: still never taken.
+            for (auto missed : { std::vector<size_t> { 99, 175 }, std::vector<size_t> { 25, 250 } })
+            {
+                auto holes = faces;
+
+                for (auto i : missed)
+                    holes[i].pop_back();
+
+                for (auto mark : { FaceMark { 1.0, 505, 495 }, FaceMark { 10.0, 500, 500 } })
+                {
+                    auto path = followFace (holes, mark, fps, W, H);
+
+                    for (size_t i = 0; i < path.cx.size(); ++i)
+                        expect (std::abs (path.cx[i] - 500) < 1.0f, "missed at " + juce::String ((int) missed[0]) + ", frame "
+                                                                        + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+                }
+            }
+
+            // The followed face comes back 350 px away, nearer its old place than the other person: it is
+            // followed there, and the path never heads past it towards the other person.
             auto moved = faces;
 
             for (size_t i = 175; i < moved.size(); ++i)
-                moved[i][0].cx = 900;
+                moved[i][0].cx = 850;
 
             auto path = followFace (moved, { 1.0, 500, 500 }, fps, W, H, 0.0);
-            expect (path.cx[250] < 950 && path.cx[250] >= 500, "went to " + juce::String (path.cx[250]));
+            expectWithinAbsoluteError (path.cx[250], 850.0f, 1.0f);
+
+            for (size_t i = 0; i < path.cx.size(); ++i)
+                expect (path.cx[i] >= 499.0f && path.cx[i] <= 851.0f, "frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+        }
+
+        beginTest ("a singer who walks out and comes back alone on the other side is followed again");
+        {
+            auto faces = line (300, 400, 500, 400, 500);
+
+            for (size_t i = 100; i < 150; ++i) faces[i].clear();
+            for (size_t i = 150; i < 300; ++i) faces[i][0].cx = 1500;
+
+            auto path = followFace (faces, { 1.0, 400, 500 }, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[250], 1500.0f, 1.0f);
         }
 
         beginTest ("a face missing at the start and end holds its first and last place");

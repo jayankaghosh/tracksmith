@@ -91,9 +91,10 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
         return path;
     }
 
-    // Walk away from the start both ways, keeping to the same face. Other people seen beside it are
-    // remembered as rivals and never taken, so while the followed face is gone the path holds rather
-    // than moving to someone else.
+    // Walk away from the start both ways, keeping to the same face. Other people are remembered as
+    // rivals (at their last place, for 5 s after they were last seen, even when the detector misses
+    // them) and never taken, so while the followed face is gone the path holds rather than moving to
+    // someone else.
     std::vector<const Face*> kept ((size_t) n, nullptr);
     kept[(size_t) start] = &first;
     auto window = (size_t) juce::jmax (1, (int) std::lround (5 * fps));   // sizes of the last 5 s: a singer may step closer
@@ -115,8 +116,28 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
     for (int step : { 1, -1 })
     {
         std::vector<float> sizes { first.size };
-        auto rivals = othersIn (start, &first);
+        std::vector<std::pair<Face, int>> rivals;   // last place, frame last seen
         auto last = start;
+
+        // Each face moves the nearest rival within `near` there, or becomes a new rival; old ones go.
+        auto noteRivals = [&] (const std::vector<Face>& others, int f, float near)
+        {
+            for (auto& face : others)
+            {
+                auto r = std::min_element (rivals.begin(), rivals.end(), [&] (auto& a, auto& b)
+                                           { return distance (face, a.first.cx, a.first.cy) < distance (face, b.first.cx, b.first.cy); });
+
+                if (r != rivals.end() && distance (face, r->first.cx, r->first.cy) <= near)
+                    *r = { face, f };
+                else
+                    rivals.push_back ({ face, f });
+            }
+
+            rivals.erase (std::remove_if (rivals.begin(), rivals.end(), [&] (auto& r) { return (size_t) std::abs (f - r.second) > window; }),
+                          rivals.end());
+        };
+
+        noteRivals (othersIn (start, &first), start, 0);
 
         for (int f = start + step; f >= 0 && f < n; f += step)
         {
@@ -126,8 +147,8 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
             auto similar = [&] (const Face& face) { return face.size >= 0.6f * typical && face.size <= 1.6f * typical; };
             auto isRival = [&] (const Face& face)
             {
-                return std::any_of (rivals.begin(), rivals.end(), [&] (const Face& r)
-                                    { return distance (face, r.cx, r.cy) < distance (face, prev.cx, prev.cy); });
+                return std::any_of (rivals.begin(), rivals.end(), [&] (auto& r)
+                                    { return distance (face, r.first.cx, r.first.cy) < distance (face, prev.cx, prev.cy); });
             };
 
             const Face* best = nullptr;
@@ -162,20 +183,20 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
             {
                 kept[(size_t) f] = best;
                 sizes.push_back (best->size);
-                rivals = othersIn (f, best);
+                noteRivals (othersIn (f, best), f, reach);
                 last = f;
             }
             else
             {
-                // Follow the rivals as they move; keep the last places of any not seen now.
+                // Follow the rivals as they move, and add any face too far away to be the followed one
+                // by now (one the detector missed beside it).
                 std::vector<Face> seen;
 
                 for (auto& face : faces[(size_t) f])
-                    if (isRival (face))
+                    if (isRival (face) || distance (face, prev.cx, prev.cy) > typical + speed * (float) std::abs (f - last) / (float) fps)
                         seen.push_back (face);
 
-                if (! seen.empty())
-                    rivals = seen;
+                noteRivals (seen, f, reach);
             }
         }
     }
