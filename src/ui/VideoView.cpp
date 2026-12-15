@@ -564,6 +564,13 @@ void VideoView::startExport()
     if (! controller.isOpen() || exporting != nullptr)
         return;
 
+    if (auto& video = controller.project().video; ! video.existsAsFile())
+    {
+        exportNote = "Tracksmith can't find " + video.getFileName() + ". Put it back to export.";
+        repaint();
+        return;
+    }
+
     if (controller.busy())
     {
         exportNote = "Export can start once this is done: " + controller.status();
@@ -573,6 +580,7 @@ void VideoView::startExport()
 
     controller.pause();
     auto job = std::make_unique<ExportJob>();
+    job->project = controller.project().folder;
     job->work = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Tracksmith").getNonexistentChildFile ("export", {}, false);
     job->plan = planExport (controller.project(), &controller.facePath(), job->work, exportDestination (controller.project()));
     exporting = std::move (job);
@@ -599,7 +607,9 @@ void VideoView::renderAndEncode()
     if (j == nullptr)
         return;
 
-    auto rendered = j->stop ? juce::Result::fail ("Export stopped.")
+    // A New or Open queued before this ran leaves no song (or another one) to render.
+    auto moved = ! controller.isOpen() || controller.project().folder != j->project;
+    auto rendered = j->stop || moved ? juce::Result::fail ("Export stopped.")
                   : j->work.createDirectory() ? renderSong (*controller.songSession(), controller.project(), j->plan.songWav)
                   : juce::Result::fail ("Tracksmith couldn't make a work folder for the export. Check there's free disk space.");
 
@@ -948,7 +958,7 @@ void VideoView::stillsArrived()
             thumbWaiting = false;
             timeline.setThumbnail (p.time, p.image);
         }
-        else if (p.image.isValid() && ! controller.isPlaying())
+        else if (p.image.isValid() && ! controller.isPlaying() && juce::exactlyEqual (p.time, stillTime))
         {
             showFrame (p.image, p.time);
         }

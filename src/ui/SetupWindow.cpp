@@ -389,7 +389,11 @@ SetupPanel::SetupPanel()
                 return;
             }
 
-            temp.moveFileTo (target);
+            if (! temp.moveFileTo (target))
+            {
+                temp.deleteFile();
+                pr.fail ("Tracksmith couldn't save the face finder. Try again.");
+            }
            #endif
         });
     };

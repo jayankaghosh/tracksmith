@@ -5,7 +5,7 @@ namespace ts
 {
 namespace
 {
-constexpr size_t ringSize = 8, stillsKept = 30;
+constexpr size_t ringSize = 8, stillsKept = 8;
 }
 
 FrameSource::FrameSource (const juce::File& p, int previewHeight) : proxy (p)
@@ -65,7 +65,6 @@ void FrameSource::playFrom (double seconds)
     {
         std::lock_guard<std::mutex> l (lock);
         ring.clear();
-        asked = -1.0e9;
         stopping = false;
     }
 
@@ -138,10 +137,8 @@ bool FrameSource::isDecoding()
 juce::Image FrameSource::frameAt (double seconds)
 {
     std::lock_guard<std::mutex> l (lock);
-    asked = seconds;
-
     // Frames older than the newest one due are never shown again: their space goes to the decoder.
-    while (ring.size() >= 2 && ring[1].time <= asked + 1.0e-6)
+    while (ring.size() >= 2 && ring[1].time <= seconds + 1.0e-6)
     {
         if (ring.front().image.getReferenceCount() == 1)   // nobody outside holds it, so it can be written over
             spare.push_back (ring.front().image);

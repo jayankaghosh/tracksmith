@@ -99,7 +99,13 @@ juce::Result VideoController::start()
     if (songClip() == nullptr)
         addSound();
 
-    if (! proxyFile().existsAsFile() || (faces.empty() && FaceFinder::available()))
+    // A moved or deleted source keeps the project usable from its preview copy; only export needs it.
+    auto missing = ! proj.video.existsAsFile();
+
+    if (missing)
+        note = "Tracksmith can't find " + proj.video.getFileName() + ". Put it back to export.";
+
+    if (proxyFile().existsAsFile() ? faces.empty() && FaceFinder::available() : ! missing)
         startHeavyJob();
 
     startTimerHz (20);
@@ -217,7 +223,7 @@ void VideoController::addSound()
         return;
     }
 
-    if (! proj.info.hasAudio)
+    if (! proj.info.hasAudio || ! proj.video.existsAsFile())
         return;
 
     light = run (cameraStage, [video = proj.video, wav = cameraWav(), partial = proj.folder.getChildFile ("camera.partial.wav")] (Job& j)
@@ -256,7 +262,8 @@ void VideoController::heavyDone (Job& j)
     if (j.result.failed())
         note = j.result.getErrorMessage();
     else if (! FaceFinder::available())
-        note = "Face follow needs the vocal remover's runtime";
+        note = TS_HAVE_ONNXRUNTIME ? "Face follow needs the face finder: open Setup and install Video tools"
+                                   : "Face follow needs the vocal remover's runtime";
 
     if (j.faces)
     {

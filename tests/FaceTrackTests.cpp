@@ -258,6 +258,32 @@ struct FaceTrackTests : juce::UnitTest
             }
         }
 
+        beginTest ("a close-up singer and a smaller partner lost in turn are never swapped, whichever way the sizes compare");
+        {
+            struct Case { float partnerSize; int partnerLost, partnerBack, singerLost, singerBack; };
+
+            for (auto partnerX : { 800.0f, 1200.0f })
+                for (auto c : { Case { 200, 100, 151, 140, 170 }, Case { 185, 100, 151, 140, 170 },
+                                Case { 200, 100, 161, 140, 190 }, Case { 185, 100, 161, 140, 190 },
+                                Case { 185, 100, 125, 110, 140 } })
+                {
+                    auto faces = line (400, 500, 500, 500, 500, 300);
+
+                    for (size_t i = 0; i < faces.size(); ++i)
+                    {
+                        if (i >= (size_t) c.singerLost && i < (size_t) c.singerBack) faces[i].clear();
+                        if (i < (size_t) c.partnerLost || i >= (size_t) c.partnerBack) faces[i].push_back ({ partnerX, 500, c.partnerSize, 0.95f });
+                    }
+
+                    auto path = followFace (faces, { 1.0, 500, 500 }, fps, W, H, 0.0);
+                    auto what = juce::String (c.partnerSize) + " px at " + juce::String (partnerX) + ", partner back " + juce::String (c.partnerBack)
+                              + ", singer " + juce::String (c.singerBack);
+
+                    for (size_t i = 0; i < path.cx.size(); ++i)
+                        expect (std::abs (path.cx[i] - 500) < 1.0f, what + ": frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+                }
+        }
+
         beginTest ("a singer who walks away from the start keeps being followed when someone enters where they began");
         {
             auto faces = line (101, 500, 500, 1200, 500);

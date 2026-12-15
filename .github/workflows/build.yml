@@ -44,9 +44,13 @@ jobs:
         shell: pwsh
         run: tools\fetch-karaoke.ps1
 
-      - name: Install Ninja (macOS)
+      - name: Install Ninja and ffmpeg (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja
+        run: brew install ninja ffmpeg
+
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
 
       - name: Configure (macOS)
         if: runner.os == 'macOS'

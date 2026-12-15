@@ -15,7 +15,12 @@ std::optional<juce::File> findTool (const juce::String& name)
     auto exe = name + ".exe";
     auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
     places = { toolsDir().getChildFile (exe), juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Microsoft/WinGet/Links/" + exe),
-               home.getChildFile ("scoop/shims/" + exe) };
+               home.getChildFile ("scoop/shims/" + exe),
+               juce::File (juce::SystemStats::getEnvironmentVariable ("ProgramFiles", "C:\\Program Files")).getChildFile ("WinGet/Links/" + exe) };
+
+    for (auto& entry : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("PATH", {}), ";", "\""))
+        if (auto dir = entry.trim().unquoted(); juce::File::isAbsolutePath (dir))
+            places.add (juce::File (dir).getChildFile (exe));
    #else
     places = { juce::File ("/opt/homebrew/bin/" + name), juce::File ("/usr/local/bin/" + name), toolsDir().getChildFile (name) };
     #if JUCE_LINUX

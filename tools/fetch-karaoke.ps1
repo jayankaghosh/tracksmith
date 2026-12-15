@@ -15,7 +15,7 @@ $RuntimeUrl = 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1
 $RuntimeSha = '6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a'
 $ModelUrl   = 'https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/main/htdemucs_ft_vocals_fp16weights.onnx'
 $ModelSha   = '0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce'
-$FacesUrl   = 'https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx'
+$FacesUrl   = 'https://github.com/opencv/opencv_zoo/raw/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/face_detection_yunet_2023mar.onnx'
 $FacesSha   = '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'
 
 function Get-Checked([string] $url, [string] $sha, [string] $path) {

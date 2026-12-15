@@ -44,7 +44,6 @@ private:
     std::condition_variable wake;
     std::deque<Frame> ring;
     std::vector<juce::Image> spare;   // frames nobody holds any more, written over instead of allocating
-    double asked = -1.0e9;
     bool stopping = false;
 
     std::map<int, juce::Image> stills;

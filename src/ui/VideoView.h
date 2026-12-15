@@ -115,7 +115,7 @@ private:
         std::atomic<bool> stop { false }, done { false };
         std::atomic<float> progress { 0 };
         ExportPlan plan;
-        juce::File work;
+        juce::File work, project;   // project: the folder it was started for
         juce::Result result = juce::Result::ok();
     };
 

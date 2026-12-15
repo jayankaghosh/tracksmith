@@ -162,7 +162,8 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
             auto gap = (float) (tracks[(size_t) b].firstFrame - from.lastFrame);
             auto d = distance (q, p.cx, p.cy);
 
-            if (q.size >= 0.6f * p.size && q.size <= 1.6f * p.size && d <= p.size + std::min (0.25f * longSide, speed * gap))
+            // Symmetric: a link either way between two faces is judged the same, whichever was lost first.
+            if (auto r = q.size / p.size; r >= 1.0f / 1.6f && r <= 1.6f && d <= std::max (p.size, q.size) + std::min (0.25f * longSide, speed * gap))
                 links.emplace_back (d + speed * gap, (int) a, (int) b);
         }
     }

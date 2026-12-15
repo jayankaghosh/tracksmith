@@ -202,6 +202,19 @@ struct VideoViewTests : juce::UnitTest
             expect (c.open (folder).wasOk());
             expect (clipOf (c) != nullptr && clipOf (c)->getOriginalFile().getFileName() == "camera.wav");
             expect (waitFor ([&] { return ! c.busy(); }, 120000));
+
+            beginTest ("a project whose video was moved away still opens, plays its sound and says what's missing");
+            {
+                c.close();
+                auto away = dir.getChildFile ("bars moved.mp4");
+                expect (bars.moveFileTo (away));
+                expect (c.open (folder).wasOk());
+                expect (c.isOpen() && ! c.busy());
+                expectEquals (c.status(), juce::String ("Tracksmith can't find bars.mp4. Put it back to export."));
+                expect (clipOf (c) != nullptr && clipOf (c)->getOriginalFile().getFileName() == "camera.wav");
+                c.close();
+                expect (away.moveFileTo (bars));
+            }
         }
 
         {

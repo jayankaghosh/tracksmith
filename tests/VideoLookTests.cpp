@@ -39,7 +39,7 @@ struct VideoLookTests : juce::UnitTest
 
         beginTest ("Studio grades as the approved script does");
         {
-            // Expected values: grade() of .claude/video-reference/studio_look.py (option A constants).
+            // Expected values: the approved reference script's grade() (option A constants).
             expectRgb (grade (studio, 0.5f, 0.5f, 0.5f).data(), { 0.467957f, 0.469319f, 0.470157f }, step, "grey");
             expectRgb (grade (studio, 0.605f, 0.472f, 0.349f).data(), { 0.556075f, 0.445682f, 0.34319f }, step, "wall");
             expectRgb (grade (studio, 0.234f, 0.125f, 0.074f).data(), { 0.15907f, 0.101724f, 0.086154f }, step, "face");
@@ -174,7 +174,7 @@ struct VideoLookTests : juce::UnitTest
             auto mask = vignetteMask (ow, oh, studio);
             expectEquals (mask.getWidth(), 2 * ow);
             expectEquals (mask.getHeight(), 2 * oh);
-            // Values from studio_look.Framer(1920, 1080, 1080, 1920, 200).mask
+            // Values from the approved reference script's Framer(1920, 1080, 1080, 1920, 200).mask
             expectEquals ((int) mask.getPixelAt (ow, oh).getRed(), 255);
             expectEquals ((int) mask.getPixelAt (0, 0).getRed(), 180);
             expectEquals ((int) mask.getPixelAt (100, 200).getRed(), 182);
