@@ -235,6 +235,29 @@ struct FaceTrackTests : juce::UnitTest
             }
         }
 
+        beginTest ("in a duet where the partner is lost first and back first, the singer looking down a little later is not swapped for them");
+        {
+            // Partner lost on frames 100..(partnerBack - 1), singer lost on 110..(singerBack - 1).
+            for (auto [partnerBack, singerBack] : { std::pair { 125, 140 },     // the partner back 0.6 s first
+                                                    std::pair { 115, 140 },     // the partner back 1 s first
+                                                    std::pair { 125, 150 } })   // only the partner back for 1 s, then the singer beside them
+            {
+                auto faces = line (400, 500, 500, 500, 500);
+
+                for (size_t i = 0; i < faces.size(); ++i)
+                {
+                    if (i >= 110 && i < (size_t) singerBack) faces[i].clear();
+                    if (i < 100 || i >= (size_t) partnerBack) faces[i].push_back ({ 800, 500, 200, 0.95f });
+                }
+
+                auto path = followFace (faces, { 1.0, 500, 500 }, fps, W, H, 0.0);
+
+                for (size_t i = 0; i < path.cx.size(); ++i)
+                    expect (std::abs (path.cx[i] - 500) < 1.0f, "partner back " + juce::String (partnerBack) + ", singer " + juce::String (singerBack)
+                                                                    + ": frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+            }
+        }
+
         beginTest ("a singer who walks away from the start keeps being followed when someone enters where they began");
         {
             auto faces = line (101, 500, 500, 1200, 500);

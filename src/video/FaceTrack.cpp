@@ -1,6 +1,7 @@
 #include "FaceTrack.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <tuple>
 
 namespace ts
@@ -144,7 +145,7 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
     }
 
     // 2. Identities: a tracklet that starts after another ended, near where it could have got to and
-    // of a similar size, continues it. Cheapest links first; the cost is the distance plus how long the
+    // of a similar size, continues it. The cost is the distance plus how long the
     // face was lost (in `speed` units), so the most recently lost face is preferred, and when every lost
     // face finds a new tracklet the times cancel out and distance decides. Tracklets are in start order.
     std::vector<std::tuple<float, int, int>> links;   // cost, from, to
@@ -167,10 +168,45 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
     }
 
     std::sort (links.begin(), links.end());
+    std::map<std::pair<int, int>, float> costOf;
+    std::vector<std::pair<int, int>> chosen;
 
     for (auto [c, a, b] : links)
+    {
+        costOf[{ a, b }] = c;
+
         if (tracks[(size_t) a].next < 0 && tracks[(size_t) b].prev < 0)
+        {
             tracks[(size_t) a].next = b, tracks[(size_t) b].prev = a;
+            chosen.push_back ({ a, b });
+        }
+    }
+
+    // Cheapest-first alone can hand the singer's lost face the partner's return when the partner was lost
+    // earlier; trading the ends of two links whenever that lowers their total lets distance decide when
+    // both come back. Links only trade with ones whose lost face went within `window` of theirs.
+    std::sort (chosen.begin(), chosen.end(), [&] (auto& x, auto& y) { return tracks[(size_t) x.first].lastFrame < tracks[(size_t) y.first].lastFrame; });
+
+    for (auto better = true; better;)
+    {
+        better = false;
+
+        for (size_t i = 0; i < chosen.size(); ++i)
+            for (size_t j = i + 1; j < chosen.size() && tracks[(size_t) chosen[j].first].lastFrame - tracks[(size_t) chosen[i].first].lastFrame <= window; ++j)
+            {
+                auto [a, b] = chosen[i];
+                auto [c, d] = chosen[j];
+                auto ad = costOf.find ({ a, d }), cb = costOf.find ({ c, b });
+
+                if (ad != costOf.end() && cb != costOf.end() && ad->second + cb->second < costOf[{ a, b }] + costOf[{ c, d }] - 0.01f)
+                {
+                    chosen[i].second = d, chosen[j].second = b;
+                    tracks[(size_t) a].next = d, tracks[(size_t) d].prev = a;
+                    tracks[(size_t) c].next = b, tracks[(size_t) b].prev = c;
+                    better = true;
+                }
+            }
+    }
 
     std::vector<int> identity (tracks.size());
 
