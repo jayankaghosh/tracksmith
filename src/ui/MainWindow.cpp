@@ -1318,6 +1318,7 @@ juce::PopupMenu MainComponent::getMenuForIndex (int index, const juce::String& n
         m.addSeparator();
         m.addItem ("Setup...", [this] { if (app.openSetup) app.openSetup(); });
         m.addItem ("Open Karaoke", app.switchToKaraoke != nullptr, false, [this] { if (app.switchToKaraoke) app.switchToKaraoke(); });
+        m.addItem ("Open Video", app.switchToVideo != nullptr, false, [this] { if (app.switchToVideo) app.switchToVideo(); });
         m.addSeparator();
         add (commands::closeWindow);
         m.addSeparator();

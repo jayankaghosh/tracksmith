@@ -1970,6 +1970,7 @@ juce::PopupMenu KaraokeWindow::getMenuForIndex (int, const juce::String&)
     m.addItem ("Restart Audio", [this] { app.restartAudio(); });
     m.addItem ("Setup...", [this] { if (app.openSetup) app.openSetup(); });
     m.addItem ("Open Studio", [this] { if (onSwitchToStudio) onSwitchToStudio(); });
+    m.addItem ("Open Video", app.switchToVideo != nullptr, false, [this] { if (app.switchToVideo) app.switchToVideo(); });
     return m;
 }
 }

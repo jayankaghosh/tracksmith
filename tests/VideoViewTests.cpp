@@ -161,6 +161,8 @@ struct VideoViewTests : juce::UnitTest
             {
                 c.seek (1.25);
                 expectWithinAbsoluteError (c.position(), 1.25, 0.001);
+                waitFor ([] { return false; }, 1500);   // and stays there (the autosave and the engine leave it)
+                expectWithinAbsoluteError (c.position(), 1.25, 0.001);
             }
         }
 

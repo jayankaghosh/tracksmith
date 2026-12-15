@@ -143,10 +143,10 @@ void SongWindows::close (MainComponent& content)
         return;
     }
 
-    // The last window closing quits (unless Karaoke is open), which keeps it in the list to reopen next time.
+    // The last window closing quits (unless Karaoke or Video is open), which keeps it in the list to reopen next time.
     auto last = size() == 1 && ! closingAll;
 
-    if (last && ! (app.karaokeOpen && app.karaokeOpen()))
+    if (last && ! (app.karaokeOpen && app.karaokeOpen()) && ! (app.videoOpen && app.videoOpen()))
     {
         juce::JUCEApplication::getInstance()->systemRequestedQuit();
         return;

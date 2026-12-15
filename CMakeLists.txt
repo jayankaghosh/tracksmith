@@ -115,6 +115,9 @@ set(TS_UI_SOURCES
     src/ui/KaraokeView.cpp
     src/ui/Stage.cpp
     src/ui/SetupWindow.cpp
+    src/ui/VideoView.cpp
+    src/ui/VideoTimeline.cpp
+    src/ui/VideoLookPanel.cpp
 )
 
 set(TS_DEFINITIONS

@@ -29,19 +29,21 @@ void StartScreen::Card::paintButton (juce::Graphics& g, bool over, bool down)
 
     g.setColour (colours::dim);
     g.setFont (fonts::ui (15.0f));
-    g.drawFittedText (text, area.removeFromTop (90), juce::Justification::topLeft, 4, 1.0f);
+    g.drawFittedText (text, area.removeFromTop (130), juce::Justification::topLeft, 6, 1.0f);
 }
 
 StartScreen::StartScreen()
 {
     studio.onClick = [this] { if (onChoose) onChoose (Mode::studio); };
     karaoke.onClick = [this] { if (onChoose) onChoose (Mode::karaoke); };
+    video.onClick = [this] { if (onChoose) onChoose (Mode::video); };
     addAndMakeVisible (studio);
     addAndMakeVisible (karaoke);
+    addAndMakeVisible (video);
     setupLink.setColour (juce::HyperlinkButton::textColourId, colours::dim);
     setupLink.onClick = [this] { if (onSetup) onSetup(); };
     addAndMakeVisible (setupLink);
-    setSize (860, 520);
+    setSize (1080, 520);
 }
 
 void StartScreen::paint (juce::Graphics& g)
@@ -68,10 +70,12 @@ void StartScreen::resized()
     setupLink.setBounds (getLocalBounds().removeFromBottom (40).withSizeKeepingCentre (120, 24));
     auto r = getLocalBounds().withTrimmedTop (190).reduced (48, 0).withTrimmedBottom (48);
     auto gap = 24;
-    auto w = (r.getWidth() - gap) / 2;
+    auto w = (r.getWidth() - 2 * gap) / 3;
     studio.setBounds (r.removeFromLeft (w));
     r.removeFromLeft (gap);
-    karaoke.setBounds (r);
+    karaoke.setBounds (r.removeFromLeft (w));
+    r.removeFromLeft (gap);
+    video.setBounds (r);
 }
 
 StartWindow::StartWindow (std::function<void (StartScreen::Mode)> onChoose, std::function<void()> onSetup)
