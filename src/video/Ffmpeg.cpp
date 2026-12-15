@@ -1,0 +1,171 @@
+#include "Ffmpeg.h"
+#include "karaoke/SongDownload.h"
+
+namespace ts
+{
+namespace
+{
+std::optional<juce::File> findTool (const juce::String& name)
+{
+    juce::Array<juce::File> places;
+   #if JUCE_WINDOWS
+    auto exe = name + ".exe";
+    auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    places = { toolsDir().getChildFile (exe), juce::File::getSpecialLocation (juce::File::windowsLocalAppData).getChildFile ("Microsoft/WinGet/Links/" + exe),
+               home.getChildFile ("scoop/shims/" + exe) };
+   #else
+    places = { juce::File ("/opt/homebrew/bin/" + name), juce::File ("/usr/local/bin/" + name), toolsDir().getChildFile (name) };
+    #if JUCE_LINUX
+    places.add (juce::File ("/usr/bin/" + name));
+    #endif
+   #endif
+
+    for (auto& f : places)
+        if (f.existsAsFile() && f.hasReadAccess())
+            return f;
+
+    return std::nullopt;
+}
+
+double ratio (const juce::var& v)
+{
+    auto text = v.toString();
+    auto num = text.upToFirstOccurrenceOf ("/", false, false).getDoubleValue();
+    auto den = text.contains ("/") ? text.fromFirstOccurrenceOf ("/", false, false).getDoubleValue() : 1.0;
+    return den > 0.0 ? num / den : 0.0;
+}
+}
+
+std::optional<juce::File> findFfmpeg()  { return findTool ("ffmpeg"); }
+std::optional<juce::File> findFfprobe() { return findTool ("ffprobe"); }
+
+VideoInfo parseProbe (const juce::var& json)
+{
+    VideoInfo info;
+    juce::var video;
+
+    if (auto* streams = json["streams"].getArray())
+        for (auto& s : *streams)
+        {
+            auto type = s["codec_type"].toString();
+
+            if (type == "video" && video.isVoid() && s["disposition"]["attached_pic"] != juce::var (1))
+                video = s;
+            else if (type == "audio")
+                info.hasAudio = true;
+        }
+
+    if (video.isVoid())
+        return info;
+
+    info.width = (int) video["width"];
+    info.height = (int) video["height"];
+    info.transfer = video["color_transfer"].toString();
+    info.fps = ratio (video["avg_frame_rate"]);
+
+    if (info.fps <= 0.0)
+        info.fps = ratio (video["r_frame_rate"]);
+
+    info.duration = video["duration"].toString().getDoubleValue();
+
+    if (info.duration <= 0.0)
+        info.duration = json["format"]["duration"].toString().getDoubleValue();
+
+    // Phones store the picture sideways and add a rotation: either as display-matrix side data or an old "rotate" tag.
+    double rotation = video["tags"]["rotate"].toString().getDoubleValue();
+
+    if (auto* side = video["side_data_list"].getArray())
+        for (auto& d : *side)
+            if (d.hasProperty ("rotation"))
+                rotation = (double) d["rotation"];
+
+    if (((int) std::abs (std::round (rotation)) % 180) == 90)
+        std::swap (info.width, info.height);
+
+    return info;
+}
+
+std::optional<VideoInfo> probeVideo (const juce::File& file, juce::String& error)
+{
+    auto tool = findFfprobe();
+
+    if (! tool)
+    {
+        error = "Video tools aren't installed. Open Tracksmith > Setup to install them.";
+        return std::nullopt;
+    }
+
+    juce::ChildProcess process;
+
+    if (! process.start (juce::StringArray { tool->getFullPathName(), "-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+                                             file.getFullPathName() }, juce::ChildProcess::wantStdOut))
+    {
+        error = "Tracksmith couldn't start the video tools.";
+        return std::nullopt;
+    }
+
+    auto output = process.readAllProcessOutput();
+    auto info = parseProbe (juce::JSON::parse (output));
+
+    if (info.width <= 0 || info.height <= 0)
+    {
+        error = "That doesn't look like a video Tracksmith can read.";
+        return std::nullopt;
+    }
+
+    return info;
+}
+
+juce::String filterPath (const juce::File& file)
+{
+    // shortcut: a backslash in a Linux file name is read as a separator, fine for any real path.
+    auto path = file.getFullPathName().replaceCharacter ('\\', '/');
+
+    auto escape = [] (const juce::String& s, const juce::String& special)
+    {
+        juce::String out;
+
+        for (auto c : s)
+        {
+            if (special.containsChar (c)) out << '\\';
+            out << juce::String::charToString (c);
+        }
+
+        return out;
+    };
+
+    // Once for the option value (`\ ' :`), once for the filtergraph around it (`\ ' , ; [ ]` and spaces).
+    return escape (escape (path, "\\':"), "\\',;[] ");
+}
+
+bool FfmpegJob::start (juce::StringArray args, bool frames)
+{
+    auto tool = findFfmpeg();
+
+    if (! tool)
+        return false;
+
+    args.insert (0, tool->getFullPathName());
+    return process.start (args, frames ? juce::ChildProcess::wantStdOut : juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr);
+}
+
+int FfmpegJob::readSome (void* dest, int bytes)
+{
+    return process.readProcessOutput (dest, bytes);
+}
+
+std::optional<double> FfmpegJob::progressSeconds (const juce::String& line)
+{
+    auto t = line.trim();
+
+    if (! t.startsWith ("out_time_us="))
+        return std::nullopt;
+
+    auto value = t.fromFirstOccurrenceOf ("=", false, false);
+
+    if (! value.containsOnly ("-0123456789") || value.isEmpty())
+        return std::nullopt;
+
+    return (double) value.getLargeIntValue() / 1.0e6;
+}
+}

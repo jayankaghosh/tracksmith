@@ -2,6 +2,7 @@
 #include "Stage.h"
 #include "core/Permissions.h"
 #include "karaoke/SongDownload.h"
+#include "video/Ffmpeg.h"
 #include "karaoke/VocalSeparator.h"
 #include "karaoke/Transcriber.h"
 #include "core/LinuxAudio.h"
@@ -328,7 +329,45 @@ SetupPanel::SetupPanel()
         });
     };
 
-    // 4. Lyrics by listening: Whisper's multilingual model, for songs whose lyrics aren't online.
+    // 4. Video tools: ffmpeg and ffprobe, through Homebrew on the Mac; Linux and Windows have their own one-line installs.
+    auto* ffmpegItem = items.add (new Item ("Video tools (ffmpeg)", "Lets Video mode read, cut and export your videos.", "Install", "download"));
+    ffmpegItem->ready = [] { return findFfmpeg().has_value() && findFfprobe().has_value(); };
+   #if JUCE_LINUX
+    ffmpegItem->blocked = [] { return juce::String ("Run: sudo apt install ffmpeg"); };
+   #elif JUCE_WINDOWS
+    ffmpegItem->blocked = [] { return juce::String ("Run: winget install Gyan.FFmpeg"); };
+   #endif
+    ffmpegItem->install = [] (std::shared_ptr<Progress> p)
+    {
+        runInBackground (p, [] (Progress& pr)
+        {
+           #if JUCE_MAC
+            for (auto brew : { "/opt/homebrew/bin/brew", "/usr/local/bin/brew" })
+                if (juce::File (brew).existsAsFile())
+                {
+                    pr.say ("Installing with Homebrew (this can take a few minutes)...");
+                    juce::ChildProcess process;
+
+                    if (process.start (juce::StringArray { brew, "install", "ffmpeg" }, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
+                    {
+                        auto output = process.readAllProcessOutput();
+
+                        if (findFfmpeg() && findFfprobe())
+                            return;
+
+                        pr.fail ("Homebrew couldn't install it: " + juce::StringArray::fromLines (output.trim()).joinIntoString (" ").getLastCharacters (160));
+                        return;
+                    }
+                }
+
+            pr.fail ("Installing needs Homebrew (brew.sh). Install Homebrew, then press Install again.");
+           #else
+            pr.fail ("This computer installs ffmpeg itself: see the line above.");
+           #endif
+        });
+    };
+
+    // 5. Lyrics by listening: Whisper's multilingual model, for songs whose lyrics aren't online.
     auto* whisper = items.add (new Item ("Lyrics by listening (Whisper)",
                                          "Writes down the words for songs whose lyrics aren't online, such as Bengali songs. About 1.6 GB.", "Install", "lyrics"));
     whisper->ready = [] { return Transcriber::installedModel().existsAsFile(); };

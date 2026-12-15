@@ -173,6 +173,22 @@ Keyboard shortcuts for the common actions (space = play/stop, R = record, S/M = 
 - Offline render tests: build a small project in code, render it, check the output (length, silence where expected, peak and LUFS levels).
 - A manual checklist run with the real Focusrite: latency feel, recording alignment, unplugging mid-session, a crashing plugin.
 
+### 7.15 Video
+
+Put your song and your camera together: synced, trimmed, faded, vertical for Reels, and graded. Video is a third card on the start screen, in its own window with its own menu, like Karaoke; Studio, Karaoke and Video can all be open.
+
+- Import: drop or choose a video (MOV, MP4 or M4V; anything ffmpeg reads, including iPhone HEVC and HLG) and a song (any audio file Tracksmith reads, or a Studio export). The song is optional: without one, the camera's own sound is used.
+- Sync: the song is lined up with the camera's sound automatically. The offset is shown ("Song starts 2.48 s into the video") with Earlier and Later nudges (10 ms, Shift for one frame) and a Sync again button. If no confident match is found, it says so and leaves the song at 0.
+- Trim: drag the start and end of the clip on the timeline; the song is cut to the same range. A time readout shows the length.
+- Fades: handles on the clip's top corners, like Studio's clips; one fade-in and one fade-out, applied to picture (to black) and sound together. Defaults: 1.0 s in, 2.0 s out.
+- Shape: Landscape (source shape, at most 1920 on the long side) or Vertical 9:16 (1080x1920). Vertical follows the face.
+- Face follow: after import, a background pass finds faces ("Finding your face... 40%"). In Vertical, clicking a face in the preview (a Pick face button, or just click while paused) marks whose face to follow; with one face it is picked automatically. A Framing slider (Wide to Close) sets how much of the frame the face fills. The crop pans smoothly (0.6 s) and never leaves the picture.
+- Look: presets Natural (no change), Studio (the default), Moody and Warm, plus seven sliders: Brightness, Contrast, Highlights, Shadows, Saturation, Warmth and Vignette. Moving a slider switches the preset label to "Custom". The preview shows exactly what export makes, and a Before/After hold button compares.
+- Export: one button. MP4, H.264 (CRF 17), AAC 256 kbps, to `~/Music/Tracksmith Exports/<video name>.mp4`, never overwriting ("name 2.mp4"), with a progress bar and Cancel and "Show in Finder" when done. It runs in the background and the window stays usable.
+- Saved: each video project autosaves as a folder in `~/Music/Tracksmith/Video/<name>/` (`video.json`, the face path cache and a proxy). New video and Open recent are in the window menu; the last one reopens with the window.
+- Setup: a Video tools (ffmpeg) item, checked and installed with one click like yt-dlp. Until it is installed the Video window shows an "Install video tools" button that opens Setup.
+- All video work happens in ffmpeg and ffprobe child processes, never inside the app, so a bad file can't crash Tracksmith; they are stopped when a job is cancelled or the window closes. Frames are streamed, never collected, so memory stays flat for any file size.
+
 ## 8. Build order for phase 1
 
 1. Engine skeleton: app window, audio device settings, play a file, record one track and play it back.
