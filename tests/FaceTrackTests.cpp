@@ -141,22 +141,28 @@ struct FaceTrackTests : juce::UnitTest
             }
 
             // The other person missed by the detector on the last frame before the gap (99, or 175 walking
-            // back from a mark after it), or on the marked frame itself: still never taken.
-            for (auto missed : { std::vector<size_t> { 99, 175 }, std::vector<size_t> { 25, 250 } })
+            // back from a mark after it): still never taken.
+            auto holes = faces;
+            holes[99].pop_back();
+            holes[175].pop_back();
+
+            for (auto mark : { FaceMark { 1.0, 505, 495 }, FaceMark { 10.0, 500, 500 } })
             {
-                auto holes = faces;
+                auto path = followFace (holes, mark, fps, W, H);
 
-                for (auto i : missed)
-                    holes[i].pop_back();
+                for (size_t i = 0; i < path.cx.size(); ++i)
+                    expect (std::abs (path.cx[i] - 500) < 1.0f, "missed before the gap, frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+            }
 
-                for (auto mark : { FaceMark { 1.0, 505, 495 }, FaceMark { 10.0, 500, 500 } })
-                {
-                    auto path = followFace (holes, mark, fps, W, H);
+            // Marked on that very frame (the walk starts beside the gap with the other person unseen).
+            for (auto [mark, missed] : { std::pair { FaceMark { 3.96, 500, 500 }, 99 }, { FaceMark { 7.0, 500, 500 }, 175 } })
+            {
+                auto marked = faces;
+                marked[(size_t) missed].pop_back();
+                auto path = followFace (marked, mark, fps, W, H);
 
-                    for (size_t i = 0; i < path.cx.size(); ++i)
-                        expect (std::abs (path.cx[i] - 500) < 1.0f, "missed at " + juce::String ((int) missed[0]) + ", frame "
-                                                                        + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
-                }
+                for (size_t i = 0; i < path.cx.size(); ++i)
+                    expect (std::abs (path.cx[i] - 500) < 1.0f, "marked at " + juce::String (missed) + ", frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
             }
 
             // The followed face comes back 350 px away, nearer its old place than the other person: it is
@@ -182,6 +188,31 @@ struct FaceTrackTests : juce::UnitTest
 
             auto path = followFace (faces, { 1.0, 400, 500 }, fps, W, H, 0.0);
             expectWithinAbsoluteError (path.cx[250], 1500.0f, 1.0f);
+        }
+
+        beginTest ("the singer reappearing where another person was last seen is followed, not held off");
+        {
+            auto faces = line (300, 500, 500, 500, 500);
+
+            for (size_t i = 0; i <= 100; ++i) faces[i].push_back ({ 800, 500, 200, 0.95f });   // gone after frame 100
+            for (size_t i = 110; i < 120; ++i) faces[i].clear();
+            for (size_t i = 120; i < 300; ++i) faces[i][0].cx = 770;
+
+            auto path = followFace (faces, { 1.0, 500, 500 }, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[200], 770.0f, 1.0f);
+            expectWithinAbsoluteError (path.cx[299], 770.0f, 1.0f);
+        }
+
+        beginTest ("a singer who jumps far and flickers once is picked up again when alone");
+        {
+            auto faces = line (300, 400, 500, 400, 500);
+
+            for (size_t i = 100; i < 102; ++i) faces[i].clear();
+            for (size_t i = 102; i < 300; ++i) faces[i][0].cx = 1700;
+            faces[105].clear();
+
+            auto path = followFace (faces, { 1.0, 400, 500 }, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[200], 1700.0f, 1.0f);
         }
 
         beginTest ("a face missing at the start and end holds its first and last place");

@@ -94,7 +94,7 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
     // Walk away from the start both ways, keeping to the same face. Other people are remembered as
     // rivals (at their last place, for 5 s after they were last seen, even when the detector misses
     // them) and never taken, so while the followed face is gone the path holds rather than moving to
-    // someone else.
+    // someone else. A rival unseen for over `settle` no longer holds off a face the followed one could be.
     std::vector<const Face*> kept ((size_t) n, nullptr);
     kept[(size_t) start] = &first;
     auto window = (size_t) juce::jmax (1, (int) std::lround (5 * fps));   // sizes of the last 5 s: a singer may step closer
@@ -113,31 +113,46 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
         return others;
     };
 
+    std::vector<std::pair<Face, int>> rivals;   // last place, frame last seen
+
+    // Each face moves the nearest rival within `near` there, or becomes a new rival; old ones go.
+    auto noteRivals = [&] (const std::vector<Face>& others, int f, float near)
+    {
+        for (auto& face : others)
+        {
+            auto r = std::min_element (rivals.begin(), rivals.end(), [&] (auto& a, auto& b)
+                                       { return distance (face, a.first.cx, a.first.cy) < distance (face, b.first.cx, b.first.cy); });
+
+            if (r != rivals.end() && distance (face, r->first.cx, r->first.cy) <= near)
+                *r = { face, f };
+            else
+                rivals.push_back ({ face, f });
+        }
+
+        rivals.erase (std::remove_if (rivals.begin(), rivals.end(), [&] (auto& r) { return (size_t) std::abs (f - r.second) > window; }),
+                      rivals.end());
+    };
+
+    // Both walks start knowing the people beside the start face, also from the nearest frame either
+    // side that shows more than one face (the start frame may have missed someone).
+    for (int step : { -1, 1 })
+        for (int g = start + step; g >= 0 && g < n && (size_t) std::abs (g - start) <= window; g += step)
+            if (faces[(size_t) g].size() > 1)
+            {
+                auto& near = *std::min_element (faces[(size_t) g].begin(), faces[(size_t) g].end(), [&] (auto& a, auto& b)
+                                                { return distance (a, first.cx, first.cy) < distance (b, first.cx, first.cy); });
+                noteRivals (othersIn (g, &near), g, first.size);
+                break;
+            }
+
+    noteRivals (othersIn (start, &first), start, first.size);
+    auto startRivals = rivals;
+
     for (int step : { 1, -1 })
     {
         std::vector<float> sizes { first.size };
-        std::vector<std::pair<Face, int>> rivals;   // last place, frame last seen
+        rivals = startRivals;
         auto last = start;
-
-        // Each face moves the nearest rival within `near` there, or becomes a new rival; old ones go.
-        auto noteRivals = [&] (const std::vector<Face>& others, int f, float near)
-        {
-            for (auto& face : others)
-            {
-                auto r = std::min_element (rivals.begin(), rivals.end(), [&] (auto& a, auto& b)
-                                           { return distance (face, a.first.cx, a.first.cy) < distance (face, b.first.cx, b.first.cy); });
-
-                if (r != rivals.end() && distance (face, r->first.cx, r->first.cy) <= near)
-                    *r = { face, f };
-                else
-                    rivals.push_back ({ face, f });
-            }
-
-            rivals.erase (std::remove_if (rivals.begin(), rivals.end(), [&] (auto& r) { return (size_t) std::abs (f - r.second) > window; }),
-                          rivals.end());
-        };
-
-        noteRivals (othersIn (start, &first), start, 0);
 
         for (int f = start + step; f >= 0 && f < n; f += step)
         {
@@ -147,8 +162,11 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
             auto similar = [&] (const Face& face) { return face.size >= 0.6f * typical && face.size <= 1.6f * typical; };
             auto isRival = [&] (const Face& face)
             {
+                auto d = distance (face, prev.cx, prev.cy);
+                auto couldBeIt = similar (face) && d <= reach;
+
                 return std::any_of (rivals.begin(), rivals.end(), [&] (auto& r)
-                                    { return distance (face, r.first.cx, r.first.cy) < distance (face, prev.cx, prev.cy); });
+                                    { return distance (face, r.first.cx, r.first.cy) < d && (! couldBeIt || std::abs (f - r.second) <= settle); });
             };
 
             const Face* best = nullptr;
@@ -188,12 +206,11 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
             }
             else
             {
-                // Follow the rivals as they move, and add any face too far away to be the followed one
-                // by now (one the detector missed beside it).
+                // Follow the rivals as they move.
                 std::vector<Face> seen;
 
                 for (auto& face : faces[(size_t) f])
-                    if (isRival (face) || distance (face, prev.cx, prev.cy) > typical + speed * (float) std::abs (f - last) / (float) fps)
+                    if (isRival (face))
                         seen.push_back (face);
 
                 noteRivals (seen, f, reach);
