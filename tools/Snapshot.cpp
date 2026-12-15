@@ -3,7 +3,8 @@
 // Also: --start <out.png> (the start screen), and --karaoke <karaoke song folder, or -> <out.png> [seconds]
 // (karaoke mode on that song, at that moment, after its lyrics have been looked up), and
 // --video <video project folder, a video file, or -> <out.png> [song|-] [seconds] [portrait] (the Video window;
-// a video file is imported into a scratch library first, with the song if given).
+// a video file is imported into a scratch library first, with the song if given). After those, "small": the window
+// at its smallest size; "new": New Video after loading, back to the empty window).
 
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
@@ -155,6 +156,16 @@ int main (int argc, char** argv)
                 view.seek (arg (5).isNotEmpty() ? arg (5).getDoubleValue() : view.videoController().project().info.duration * 0.4);
 
             wait (100);
+
+            if (arg (7) == "small")
+                view.setSize (1040, 680);
+
+            if (arg (7) == "new")
+            {
+                view.newVideo();
+                wait (200);
+            }
+
             write (view, juce::File::getCurrentWorkingDirectory().getChildFile (arg (3)));
         }
 

@@ -102,34 +102,49 @@ void VideoTimeline::setPosition (double t)
     if (juce::exactlyEqual (t, position))
         return;
 
+    // Only the strips under the old and the new playhead (its triangle is 12 px wide).
+    auto strip = [this] { return juce::Rectangle<int> (juce::roundToInt (xOf (position)) - 8, 0, 16, getHeight()); };
+    repaint (strip());
     position = t;
-    repaint();
+    repaint (strip());
 }
 
-bool VideoTimeline::fillThumbnail()
+double VideoTimeline::tileTime (size_t i) const
+{
+    auto tile = (double) videoLane.getWidth() / (double) thumbs.size();
+    return timeAt (xOf (0) + (float) (((double) i + 0.5) * tile));
+}
+
+double VideoTimeline::missingThumbnail() const
+{
+    for (size_t i = 0; i < thumbs.size(); ++i)
+        if (! thumbs[i].isValid())
+            return tileTime (i);
+
+    return -1.0;
+}
+
+void VideoTimeline::setThumbnail (double time, const juce::Image& still)
 {
     for (size_t i = 0; i < thumbs.size(); ++i)
     {
-        if (thumbs[i].isValid())
+        if (thumbs[i].isValid() || ! juce::exactlyEqual (tileTime (i), time))
             continue;
 
-        auto tile = (double) videoLane.getWidth() / (double) thumbs.size();
-        auto still = stillAt != nullptr ? stillAt (timeAt (xOf (0) + (float) (((double) i + 0.5) * tile))) : juce::Image();
-
-        if (! still.isValid())
-            return false;
-
         // A small copy, cut to the tile's shape from the middle of the picture.
-        auto w = juce::roundToInt (tile), h = videoLane.getHeight();
+        auto w = juce::roundToInt ((double) videoLane.getWidth() / (double) thumbs.size()), h = videoLane.getHeight();
         juce::Image small (juce::Image::RGB, juce::jmax (1, w), juce::jmax (1, h), false);
         juce::Graphics g (small);
-        g.drawImageWithin (still, 0, 0, small.getWidth(), small.getHeight(), juce::RectanglePlacement::fillDestination);
+
+        if (still.isValid())
+            g.drawImageWithin (still, 0, 0, small.getWidth(), small.getHeight(), juce::RectanglePlacement::fillDestination);
+        else
+            g.fillAll (colours::raised2);   // couldn't be decoded: not asked for again
+
         thumbs[i] = small;
         repaint (videoLane);
-        return true;
+        return;
     }
-
-    return false;
 }
 
 void VideoTimeline::resized()

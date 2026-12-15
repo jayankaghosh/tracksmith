@@ -18,10 +18,10 @@ public:
     void refresh();
     void setPosition (double videoSeconds);
 
-    /** A picture of the video at a time (empty while there is none yet). */
-    std::function<juce::Image (double)> stillAt;
-    /** Fetches one missing picture for the video lane; false when all are there. */
-    bool fillThumbnail();
+    /** The time of the next video-lane tile still without a picture, or -1 when all have one. */
+    double missingThumbnail() const;
+    /** The picture for the tile at `time` (from missingThumbnail); an empty one leaves the tile plain. */
+    void setThumbnail (double time, const juce::Image&);
 
     std::function<void (double)> onSeek;
     std::function<void()> onChooseSong;
@@ -39,6 +39,7 @@ private:
     double duration() const { return controller.project().info.duration; }
     double trimEnd() const;
     float xOf (double t) const;
+    double tileTime (size_t) const;
     double timeAt (float x) const;
     Grab grabAt (juce::Point<float>) const;
     te::WaveAudioClip* songClip() const;

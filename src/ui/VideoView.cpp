@@ -146,6 +146,91 @@ public:
 };
 
 //==============================================================================
+/** Pictures for while paused, decoded one at a time on a background thread with its own FrameSource (so
+    nothing of it is shared with the message thread). The newest preview request wins over older ones and
+    over timeline tiles; finished pictures are handed back by value. */
+class VideoView::Stills
+{
+public:
+    struct Picture { double time = 0; juce::Image image; bool tile = false; };
+
+    /** `ready` is called on the background thread after each picture. */
+    Stills (const juce::File& proxy, std::function<void()> ready)
+    {
+        thread = std::thread ([this, proxy, ready] { run (proxy, ready); });
+    }
+
+    ~Stills()
+    {
+        {
+            std::lock_guard<std::mutex> l (lock);
+            quit = true;
+        }
+
+        wake.notify_all();
+        thread.join();   // at most the one picture being decoded
+    }
+
+    void want (double time, bool tile)
+    {
+        {
+            std::lock_guard<std::mutex> l (lock);
+            (tile ? tileWanted : wanted) = time;
+        }
+
+        wake.notify_all();
+    }
+
+    /** The pictures finished since the last call, oldest first. */
+    std::vector<Picture> take()
+    {
+        std::lock_guard<std::mutex> l (lock);
+        return std::exchange (done, {});
+    }
+
+private:
+    void run (const juce::File& proxy, const std::function<void()>& ready)
+    {
+        std::unique_ptr<FrameSource> decoder;
+
+        for (;;)
+        {
+            Picture p;
+            {
+                std::unique_lock<std::mutex> l (lock);
+                wake.wait (l, [this] { return quit || wanted || tileWanted; });
+
+                if (quit)
+                    return;
+
+                p.tile = ! wanted.has_value();
+                auto& slot = p.tile ? tileWanted : wanted;
+                p.time = *slot;
+                slot.reset();
+            }
+
+            if (decoder == nullptr)
+                decoder = std::make_unique<FrameSource> (proxy);   // reads the proxy's size here, off the message thread
+
+            p.image = decoder->stillAt (p.time);
+            {
+                std::lock_guard<std::mutex> l (lock);
+                done.push_back (std::move (p));
+            }
+
+            ready();
+        }
+    }
+
+    std::mutex lock;
+    std::condition_variable wake;
+    std::optional<double> wanted, tileWanted;
+    std::vector<Picture> done;
+    bool quit = false;
+    std::thread thread;
+};
+
+//==============================================================================
 /** The picture as export makes it, centred in its well; with the tag, the status line and the face ring. */
 class VideoView::Preview : public juce::Component
 {
@@ -262,7 +347,8 @@ public:
 
         if (status.isNotEmpty())
         {
-            auto line = juce::Rectangle<float> (16.0f, (float) getHeight() - 34.0f, (float) getWidth() * 0.5f - 200.0f, 20.0f);
+            auto right = pill.isEmpty() ? (float) getWidth() * 0.5f : (float) pill.getX() - 12.0f;   // all the room left of the transport
+            auto line = juce::Rectangle<float> (16.0f, (float) getHeight() - 34.0f, right - 16.0f, 20.0f);
             g.setColour (statusColour);
             g.fillEllipse (line.getX(), line.getCentreY() - 3.5f, 7.0f, 7.0f);
             g.setColour (colours::dim);
@@ -356,7 +442,6 @@ VideoView::VideoView (AppContext& a, const juce::File& lib)
     addChildComponent (chooseButton);
     addChildComponent (installButton);
 
-    timeline.stillAt = [this] (double t) { return frames != nullptr ? frames->stillAt (t) : juce::Image(); };
     timeline.onSeek = [this] (double t) { seek (t); };
     timeline.onChooseSong = [this] { chooseSong(); };
     addChildComponent (timeline);
@@ -377,12 +462,12 @@ VideoView::VideoView (AppContext& a, const juce::File& lib)
     noFocus (*this);
 
     refresh();
-    startTimerHz (30);
 }
 
 VideoView::~VideoView()
 {
     stopTimer();
+    stills = nullptr;
     cancelExport();
 
     if (exporting != nullptr)
@@ -396,6 +481,7 @@ VideoView::~VideoView()
 void VideoView::opened (juce::Result r)
 {
     frames = nullptr;
+    stills = nullptr;
     source = {};
     sourceTime = stillTime = -1;
     renderKey = {};
@@ -434,6 +520,7 @@ void VideoView::open (const juce::File& folder)
 void VideoView::newVideo()
 {
     frames = nullptr;
+    stills = nullptr;
     controller.close();
     app.properties.getUserSettings()->removeValue (lastProjectKey);
     refresh();
@@ -643,6 +730,16 @@ void VideoView::refresh()
                          : "Drop a video here, with its song if you like, or choose one. "
                            "The song is lined up with the camera's sound, then trim, fade, frame and grade.";
 
+    // Before anything else: the song's session may be gone, and the waveform must let go of it.
+    timeline.refresh();
+
+    // 30 Hz with a project open, 2 Hz (the export and the tools check) without; not restarted when unchanged.
+    if (auto ms = open ? 1000 / 30 : 1000 / 2; getTimerInterval() != ms)
+        startTimer (ms);
+
+    if (! open || ! cropsFrame (p))
+        setPicking (false);   // Pick face is hidden: no picking without it
+
     if (! open)
     {
         pickButton.setVisible (false);
@@ -691,7 +788,6 @@ void VideoView::refresh()
                + (controller.facesFound() ? dot + "Face found" : juce::String());
 
     preview->status = status;
-    timeline.refresh();
     refreshLook();
     render();
     repaint();
@@ -728,23 +824,35 @@ void VideoView::refreshLook()
 //==============================================================================
 void VideoView::timerCallback()
 {
-    ++ticks;
-
-    // The video tools may have been installed from Setup meanwhile.
-    if (! hasTools && ticks % 60 == 0 && findFfmpeg() && findFfprobe())
-    {
-        hasTools = true;
-        refresh();
-        resized();
-    }
-
     exportTick();
 
-    if (! controller.isOpen() || ! hasTools)
+    // The video tools may have been installed from Setup meanwhile (the timer runs at 2 Hz without them).
+    if (! hasTools)
+    {
+        if (++ticks % 4 == 0 && findFfmpeg() && findFfprobe())
+        {
+            hasTools = true;
+            refresh();
+            resized();
+        }
+
+        return;
+    }
+
+    if (! controller.isOpen())
         return;
 
-    if (frames == nullptr && controller.proxyFile().existsAsFile())   // written whole, then moved into place
+    // The preview copy is written whole, then moved into place: looked for twice a second.
+    if (frames == nullptr && ++ticks % 15 == 0 && controller.proxyFile().existsAsFile())
+    {
         frames = std::make_unique<FrameSource> (controller.proxyFile());
+        stills = std::make_unique<Stills> (controller.proxyFile(), [safe = juce::Component::SafePointer<VideoView> (this)]
+        {
+            juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->stillsArrived(); });
+        });
+        thumbWaiting = false;
+        stillTime = -1;
+    }
 
     auto playing = controller.isPlaying();
     auto pos = controller.position();
@@ -759,6 +867,12 @@ void VideoView::timerCallback()
         stillTime = -1;
     }
 
+    if (playButton->playing != playing)   // togglePlay already set wasPlaying, so this is checked on its own
+    {
+        playButton->playing = playing;
+        playButton->repaint();
+    }
+
     if (frames != nullptr)
     {
         if (playing)
@@ -771,13 +885,11 @@ void VideoView::timerCallback()
         else if (! juce::exactlyEqual (pos, stillTime))
         {
             stillTime = pos;
-
-            if (auto f = frames->stillAt (pos); f.isValid())
-                showFrame (f, pos);
+            stills->want (pos, false);   // the picture shown stays until this one arrives
         }
-        else if (ticks % 3 == 0)
+        else
         {
-            timeline.fillThumbnail();   // one picture at a time while paused
+            askThumbnail();
         }
     }
 
@@ -787,8 +899,6 @@ void VideoView::timerCallback()
         render();
     }
 
-    playButton->playing = playing;
-    playButton->repaint();
     timeLabel.setText (clock (pos) + " / " + clock (controller.project().info.duration), juce::dontSendNotification);
     timeline.setPosition (pos);
 
@@ -798,6 +908,40 @@ void VideoView::timerCallback()
             preview->ringUntil = 0;
 
         preview->repaint();
+    }
+}
+
+void VideoView::stillsArrived()
+{
+    if (stills == nullptr)
+        return;
+
+    for (auto& p : stills->take())
+    {
+        if (p.tile)
+        {
+            thumbWaiting = false;
+            timeline.setThumbnail (p.time, p.image);
+        }
+        else if (p.image.isValid() && ! controller.isPlaying())
+        {
+            showFrame (p.image, p.time);
+        }
+    }
+
+    askThumbnail();
+}
+
+void VideoView::askThumbnail()
+{
+    // One tile at a time, only while paused: the stream and the preview's picture come first.
+    if (stills == nullptr || thumbWaiting || controller.isPlaying())
+        return;
+
+    if (auto t = timeline.missingThumbnail(); t >= 0)
+    {
+        thumbWaiting = true;
+        stills->want (t, true);
     }
 }
 

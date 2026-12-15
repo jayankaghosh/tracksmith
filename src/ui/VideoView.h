@@ -57,6 +57,7 @@ private:
     class Segmented;
     class PlayButton;
     class BigButton;
+    class Stills;
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
@@ -66,6 +67,8 @@ private:
     void refreshLook();
     void togglePlay();
     void showFrame (const juce::Image& source, double time);
+    void stillsArrived();
+    void askThumbnail();
     void render();
     void opened (juce::Result);
     void setPicking (bool);
@@ -75,7 +78,8 @@ private:
     AppContext& app;
     juce::File libraryDir;
     VideoController controller;
-    std::unique_ptr<FrameSource> frames;
+    std::unique_ptr<FrameSource> frames;   // streams while playing
+    std::unique_ptr<Stills> stills;        // pictures while paused, off the message thread
     LookPreview look;
     LookParams shownParams;
     bool lookPending = false;
@@ -84,7 +88,7 @@ private:
     juce::Image source;          // the latest decoded frame (proxy size) and its time
     double sourceTime = -1, stillTime = -1;
     juce::String renderKey;
-    bool wasPlaying = false, before = false, picking = false, hasTools = false, dragging = false;
+    bool wasPlaying = false, before = false, picking = false, hasTools = false, dragging = false, thumbWaiting = false;
     int ticks = 0;
 
     std::unique_ptr<Preview> preview;
