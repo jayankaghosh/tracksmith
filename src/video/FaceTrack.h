@@ -29,4 +29,17 @@ struct CropRect
     0.12 + 0.16 * framing of its height, 0.30 from the top, never zoomed past 2x, always inside the
     source. Same-shape output (landscape) shows the whole frame at framing 0. */
 CropRect cropAt (const FacePath&, int frame, int srcW, int srcH, int outW, int outH, float framing);
+
+/** The exported picture's size: Vertical 1080x1920; Keep original the source's shape, at most 1920 on
+    its long side, even sizes. */
+juce::Point<int> outputSize (const VideoProject&);
+
+/** False in Keep original at zoom 1.0x (framing 0): the whole picture, no crop and no face follow. */
+bool cropsFrame (const VideoProject&);
+
+/** The crop preview and export both use on `frame` (the whole source when !cropsFrame). */
+CropRect projectCrop (const VideoProject&, const FacePath&, int frame);
+
+/** How far the crop zooms in, for the Zoom readout: the tallest crop of the output's shape over the crop's height. */
+float zoomOf (const VideoProject&, const FacePath&);
 }

@@ -53,6 +53,7 @@ juce::var VideoProject::toVar() const
     l->setProperty ("saturation", look.saturation);
     l->setProperty ("warmth", look.warmth);
     l->setProperty ("vignette", look.vignette);
+    l->setProperty ("tint", look.tint);
     o->setProperty ("look", juce::var (l));
     return juce::var (o);
 }
@@ -104,6 +105,7 @@ std::optional<VideoProject> VideoProject::fromVar (const juce::var& v, const juc
     p.look.saturation = (float) num (l, "saturation", 0);
     p.look.warmth = (float) num (l, "warmth", 0);
     p.look.vignette = (float) num (l, "vignette", 0);
+    p.look.tint = (float) num (l, "tint", 0);
     return p;
 }
 

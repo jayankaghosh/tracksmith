@@ -22,7 +22,7 @@ struct VideoProjectTests : juce::UnitTest
         p.shape = Shape::landscape;
         p.framing = 0.8f;
         p.face = { 12.5, 540.0f, 700.0f };
-        p.look = { "Custom", 0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f };
+        p.look = { "Custom", 0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f, -0.8f };
         return p;
     }
 
@@ -54,6 +54,7 @@ struct VideoProjectTests : juce::UnitTest
         expectEquals (a.look.saturation, b.look.saturation);
         expectEquals (a.look.warmth, b.look.warmth);
         expectEquals (a.look.vignette, b.look.vignette);
+        expectEquals (a.look.tint, b.look.tint);
     }
 
     void runTest() override
@@ -95,6 +96,7 @@ struct VideoProjectTests : juce::UnitTest
                 expectEquals (p->face.time, -1.0);
                 expectEquals (p->look.preset, juce::String ("Studio"));
                 expectEquals (p->look.vignette, 0.0f);
+                expectEquals (p->look.tint, 0.0f);
             }
         }
 

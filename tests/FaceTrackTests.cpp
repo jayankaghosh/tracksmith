@@ -304,6 +304,48 @@ struct FaceTrackTests : juce::UnitTest
                 }
             }
         }
+
+        beginTest ("the shapes' output sizes: Vertical 1080x1920, Keep original the source's shape up to 1920");
+        {
+            VideoProject p;
+            p.info.width = 3840; p.info.height = 2160;
+            p.shape = Shape::vertical;
+            expect (outputSize (p) == juce::Point<int> (1080, 1920));
+            p.shape = Shape::landscape;
+            expect (outputSize (p) == juce::Point<int> (1920, 1080));
+            p.info.width = 1080; p.info.height = 1920;
+            expect (outputSize (p) == juce::Point<int> (1080, 1920));
+            p.info.width = 641; p.info.height = 361;
+            expect (outputSize (p) == juce::Point<int> (640, 360), "small sources keep their size, made even");
+        }
+
+        beginTest ("Keep original at 1.0x is the whole picture; above it the crop keeps the shape and follows the face");
+        {
+            VideoProject p;
+            p.info.width = W; p.info.height = H;
+            p.shape = Shape::landscape;
+            p.framing = 0;
+            auto path = followFace (line (10, 1200, 400, 1200, 400, 150), {}, fps, W, H);
+            expect (! cropsFrame (p));
+            auto whole = projectCrop (p, path, 3);
+            expect (whole.x == 0 && whole.y == 0 && whole.w == (float) W && whole.h == (float) H);
+            expectWithinAbsoluteError (zoomOf (p, path), 1.0f, 0.001f);
+
+            p.framing = 1;
+            expect (cropsFrame (p));
+            auto r = projectCrop (p, path, 3);
+            expectWithinAbsoluteError (r.w / r.h, (float) W / H, 0.001f);
+            expect (r.h < H - 1.0f, "zoomed in");
+            expectWithinAbsoluteError (r.x + r.w / 2, 1200.0f, 0.5f);
+            expectInside (r, W, H, "keep original zoomed");
+            expectWithinAbsoluteError (zoomOf (p, path), H / r.h, 0.001f);
+            expect (zoomOf (p, path) <= 2.0f + 0.001f);
+
+            p.shape = Shape::vertical;
+            p.framing = 0;
+            expect (cropsFrame (p), "Vertical always crops");
+            expectWithinAbsoluteError (projectCrop (p, path, 3).w / projectCrop (p, path, 3).h, 1080.0f / 1920.0f, 0.001f);
+        }
     }
 };
 

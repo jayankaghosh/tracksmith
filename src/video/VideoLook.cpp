@@ -141,6 +141,7 @@ LookParams paramsFor (const LookSettings& s)
     p.shadows += (s.shadows > 0 ? 0.06f : 0.04f) * s.shadows;   // below 0 lifts the blacks
     p.saturation *= 1 + 0.5f * s.saturation;
     p.warmth += s.warmth;
+    p.tint = s.tint;
     p.vignette = s.vignette < 0 ? p.vignette * (1 + s.vignette) : p.vignette + (0.8f - p.vignette) * s.vignette;
     return p;
 }
@@ -161,7 +162,7 @@ void gradePixel (const LookParams& p, const float rgbIn[3], float rgbOut[3])
 
     constexpr float teal[3] { -0.02f, 0.004f, 0.03f }, warm[3] { 0.03f, 0.005f, -0.025f };
     auto dark = (1 - t) * (1 - t), bright = t * t;
-    float balance[3] { 1 + 0.06f * p.warmth, 1, 1 - 0.06f * p.warmth };
+    float balance[3] { (1 + 0.06f * p.warmth) * (1 + 0.03f * p.tint), 1 - 0.06f * p.tint, (1 - 0.06f * p.warmth) * (1 + 0.03f * p.tint) };
 
     for (int c = 0; c < 3; ++c)
     {

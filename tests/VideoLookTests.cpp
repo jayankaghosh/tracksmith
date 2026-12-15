@@ -98,6 +98,26 @@ struct VideoLookTests : juce::UnitTest
             expect (warm[0] / warm[2] > plain[0] / plain[2] * 1.1f);
         }
 
+        beginTest ("tint +1 moves towards magenta (green down against red and blue); 0 changes nothing");
+        {
+            LookSettings s;
+            expectEquals (paramsFor (s).tint, 0.0f);
+            auto plain = grade (studio, 0.5f, 0.5f, 0.5f);
+            auto same = grade (paramsFor (s), 0.5f, 0.5f, 0.5f);
+            expectRgb (same.data(), { plain[0], plain[1], plain[2] }, 0, "tint 0");
+
+            s.tint = 1;
+            expectEquals (paramsFor (s).tint, 1.0f);
+            auto magenta = grade (paramsFor (s), 0.5f, 0.5f, 0.5f);
+            expectWithinAbsoluteError (magenta[1], plain[1] * 0.94f, 1e-4f);
+            expectWithinAbsoluteError (magenta[0], plain[0] * 1.03f, 1e-4f);
+            expectWithinAbsoluteError (magenta[2], plain[2] * 1.03f, 1e-4f);
+
+            s.tint = -1;
+            auto green = grade (paramsFor (s), 0.5f, 0.5f, 0.5f);
+            expect (green[1] / green[0] > plain[1] / plain[0] * 1.05f);
+        }
+
         auto dir = juce::File::createTempFile ("look");
         dir.createDirectory();
 

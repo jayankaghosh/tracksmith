@@ -277,4 +277,38 @@ CropRect cropAt (const FacePath& path, int frame, int srcW, int srcH, int outW, 
 
     return { juce::jlimit (0.0f, std::max (0.0f, sw - w), cx - w / 2), juce::jlimit (0.0f, std::max (0.0f, sh - h), cy - 0.30f * h), w, h };
 }
+
+juce::Point<int> outputSize (const VideoProject& p)
+{
+    if (p.shape == Shape::vertical)
+        return { 1080, 1920 };
+
+    auto k = std::min (1.0, 1920.0 / std::max (1, std::max (p.info.width, p.info.height)));
+    return { (int) (p.info.width * k) / 2 * 2, (int) (p.info.height * k) / 2 * 2 };
+}
+
+bool cropsFrame (const VideoProject& p)
+{
+    return p.shape == Shape::vertical || p.framing > 0;
+}
+
+CropRect projectCrop (const VideoProject& p, const FacePath& path, int frame)
+{
+    if (! cropsFrame (p))
+        return { 0, 0, (float) p.info.width, (float) p.info.height };
+
+    auto out = outputSize (p);
+    return cropAt (path, frame, p.info.width, p.info.height, out.x, out.y, p.framing);
+}
+
+float zoomOf (const VideoProject& p, const FacePath& path)
+{
+    if (! cropsFrame (p))
+        return 1.0f;
+
+    auto out = outputSize (p);
+    auto crop = projectCrop (p, path, 0);   // one face size for the clip: the same zoom on every frame
+    auto fullH = std::min ((float) p.info.height, (float) p.info.width * (float) out.y / (float) out.x);
+    return crop.h > 0 ? fullH / crop.h : 1.0f;
+}
 }

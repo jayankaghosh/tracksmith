@@ -8,7 +8,7 @@ namespace ts
 struct LookParams
 {
     float exposure = 1, midtones = 1, highlights = 0, shadows = 0, contrast = 1, saturation = 1,
-          splitTone = 0, warmth = 0, vignette = 0, vignetteSize = 0.55f;
+          splitTone = 0, warmth = 0, tint = 0, vignette = 0, vignetteSize = 0.55f;
 };
 
 /** The preset's values moved by the sliders. An unknown preset name counts as Studio. */
@@ -18,7 +18,7 @@ LookParams paramsFor (const LookSettings&);
 LookSettings presetSettings (const juce::String& name);
 juce::StringArray presetNames();
 
-/** The colour look on RGB 0..1: the script's grade(), then warmth. */
+/** The colour look on RGB 0..1: the script's grade(), then warmth and tint. */
 void gradePixel (const LookParams&, const float rgbIn[3], float rgbOut[3]);
 
 /** The grade (no vignette) as a .cube for ffmpeg's lut3d: LUT_3D_SIZE `size`, red changing fastest. */

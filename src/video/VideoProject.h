@@ -10,6 +10,7 @@ struct LookSettings
 {
     juce::String preset = "Studio";
     float brightness = 0, contrast = 0, highlights = 0, shadows = 0, saturation = 0, warmth = 0, vignette = 0;
+    float tint = 0;   // green (-1) .. magenta (+1)
 };
 
 /** Whose face to follow: a spot in the source picture (as displayed) at `time` seconds. time < 0 = not marked. */
