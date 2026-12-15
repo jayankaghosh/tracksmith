@@ -38,8 +38,7 @@ public:
     void setFades (double in, double out);
     /** Landscape or Portrait, with that orientation's default format. */
     void setOrientation (Orientation);
-    /** A VideoFormat id from formatsFor (project().orientation, project().info). Each format starts at its
-        own zoom: 1.0x (no crop) when it has the source's aspect, 1.5x otherwise. */
+    /** A VideoFormat id from formatsFor (project().orientation, project().info). Another format starts at 1.0x. */
     void setFormat (const juce::String& id);
     void setFraming (float);
     /** Whose face to follow: a point in the source picture at `time`. Follows again from the faces found. */
@@ -95,7 +94,6 @@ private:
     void placeSong();
     void refollow();
     void changed();
-    void resetFraming();
     void save();
     double trimEnd() const { return proj.trimEnd < 0 ? proj.info.duration : proj.trimEnd; }
     juce::File cameraWav() const;

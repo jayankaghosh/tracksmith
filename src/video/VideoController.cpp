@@ -7,6 +7,7 @@ namespace ts
 namespace
 {
     enum Stage { proxyStage, faceStage, syncStage, cameraStage };
+    const juce::String refusedNote = "Another song is recording. Stop it there first.";
 }
 
 VideoController::VideoController (te::Engine& e, ActiveSong& a, const juce::File& lib)
@@ -38,7 +39,6 @@ juce::Result VideoController::importVideo (const juce::File& video, const juce::
     proj.info = *info;
     proj.orientation = info->width >= info->height ? Orientation::landscape : Orientation::portrait;
     proj.format = formatsFor (proj.orientation, proj.info).front().id;
-    resetFraming();
     proj.folder = newProjectFolder (video.getFileNameWithoutExtension(), library);
 
     if (auto r = saveProject (proj); r.failed())
@@ -78,9 +78,14 @@ juce::Result VideoController::start()
     session->canStart = [this]
     {
         if (session != nullptr && activeSong.requestStart (*session))
-            return true;
+        {
+            if (note == refusedNote)
+                note = {};
 
-        note = "Another song is recording. Stop it there first.";
+            return true;
+        }
+
+        note = refusedNote;
         sendChangeMessage();
         return false;
     };
@@ -443,18 +448,13 @@ void VideoController::setOrientation (Orientation o)
 
 void VideoController::setFormat (const juce::String& id)
 {
+    if (id == proj.format)
+        return;
+
     proj.format = id;
     proj.format = proj.outputFormat().id;   // one this orientation offers
-    resetFraming();
+    proj.framing = 0;                       // every format starts at 1.0x
     changed();
-}
-
-void VideoController::resetFraming()
-{
-    proj.framing = 0;
-
-    if (cropsFrame (proj))   // another aspect than the source's: a little closer, like the script's framing
-        proj.framing = 0.5f;
 }
 
 void VideoController::setFraming (float framing)

@@ -181,6 +181,7 @@ struct VideoViewTests : juce::UnitTest
             c.syncAgain();
             expectEquals (c.status(), juce::String ("Lining up your song..."));
             c.setSongOffset (0.3);
+            expectEquals (ffmpegChildren(), juce::String(), "the sync's ffmpeg is stopped");
             expect (waitFor ([&] { return ! c.busy(); }, 120000));
             expectEquals (c.project().songOffset, 0.3);
         }
@@ -214,17 +215,22 @@ struct VideoViewTests : juce::UnitTest
                 expect (r.x == 0 && r.y == 0 && r.w == 1280 && r.h == 720);
             }
 
-            beginTest ("Portrait gives Reels 9:16 at 1.5x, centred while no faces are found yet");
+            beginTest ("Portrait gives Reels 9:16 at 1.0x, centred while no faces are found yet");
             {
                 c.setOrientation (Orientation::portrait);
                 expectEquals (c.project().format, juce::String ("reels"));
-                expectEquals (c.zoom(), 1.5f);
+                expectEquals (c.zoom(), 1.0f);
+                expect (cropsFrame (c.project()), "another aspect crops even at 1.0x");
                 expect (! c.facesFound());
                 auto r = c.cropAt (0.5);
                 expectWithinAbsoluteError (r.x + r.w / 2, 640.0f, 0.5f);
                 expectWithinAbsoluteError (r.w / r.h, 1080.0f / 1920.0f, 0.001f);
 
+                c.setFraming (0.4f);
+                c.setFormat ("reels");   // the same format again keeps the zoom
+                expectWithinAbsoluteError (c.zoom(), 1.4f, 0.0001f);
                 c.setFormat ("square");
+                expectEquals (c.zoom(), 1.0f);
                 expectWithinAbsoluteError (c.cropAt (0.5).w / c.cropAt (0.5).h, 1.0f, 0.001f);
                 c.setFormat ("youtube");   // not a portrait format: the default instead
                 expectEquals (c.project().format, juce::String ("reels"));
@@ -295,10 +301,14 @@ struct VideoViewTests : juce::UnitTest
                 c.play();
                 expect (! c.isPlaying());
                 expectEquals (c.status(), juce::String ("Another song is recording. Stop it there first."));
-            }
 
-            other->toggleRecord();
-            waitFor ([&] { return ! other->isRecording(); }, 2000);
+                other->toggleRecord();
+                waitFor ([&] { return ! other->isRecording(); }, 2000);
+                c.play();
+                expect (c.isPlaying(), "plays once the recording stopped");
+                expectEquals (c.status(), juce::String(), "the refusal is cleared");
+                c.pause();
+            }
         }
     }
 };

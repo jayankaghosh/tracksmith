@@ -120,7 +120,7 @@ struct VideoProjectTests : juce::UnitTest
             expectEquals (landscape.format, juce::String ("youtube"));
         }
 
-        beginTest ("each orientation's formats, the default first; YouTube 4K only for sources at least 2160 tall");
+        beginTest ("each orientation's formats, the default first; YouTube 4K only when a 16:9 crop of the source is 2160 tall");
         {
             auto names = [] (Orientation o, int height)
             {
@@ -143,8 +143,10 @@ struct VideoProjectTests : juce::UnitTest
             p.info = { 1920, 1080, 25, 10, false, {} };
             p.format = "youtube4k";
             expectEquals (p.outputFormat().id, juce::String ("youtube"), "4K isn't offered for a 1080p source");
-            p.info.height = 2160;
+            p.info.width = 3840; p.info.height = 2160;
             expectEquals (p.outputFormat().width, 3840);
+            p.info.width = 2160; p.info.height = 3840;   // a portrait 4K phone video: its 16:9 crop is 1215 tall
+            expectEquals (p.outputFormat().id, juce::String ("youtube"), "4K only when the 16:9 crop is 4K tall");
         }
 
         beginTest ("corrupt or missing JSON gives nothing");

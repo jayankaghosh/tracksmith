@@ -29,7 +29,7 @@ struct VideoFormat
     int width = 0, height = 0;
 };
 
-/** The formats offered for `orientation`, the default first. YouTube 4K only when the source is at least 2160 tall. */
+/** The formats offered for `orientation`, the default first. YouTube 4K only when a 16:9 crop of the source is at least 2160 tall. */
 std::vector<VideoFormat> formatsFor (Orientation, const VideoInfo& source);
 
 struct VideoProject

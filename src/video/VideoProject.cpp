@@ -12,7 +12,8 @@ std::vector<VideoFormat> formatsFor (Orientation o, const VideoInfo& source)
 
     std::vector<VideoFormat> list { { "youtube", "YouTube 16:9", 1920, 1080 } };
 
-    if (source.height >= 2160)
+    // Only when the largest 16:9 crop of the source is 4K tall (a portrait 4K source's is not).
+    if (juce::jmin (source.height, source.width * 9 / 16) >= 2160)
         list.push_back ({ "youtube4k", "YouTube 4K 16:9", 3840, 2160 });
 
     list.push_back ({ "cinematic", "Cinematic 2.39:1", 1920, 804 });
