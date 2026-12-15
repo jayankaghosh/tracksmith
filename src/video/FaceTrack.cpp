@@ -91,38 +91,91 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
         return path;
     }
 
-    // Walk away from the start both ways, keeping to the same face.
+    // Walk away from the start both ways, keeping to the same face. Other people seen beside it are
+    // remembered as rivals and never taken, so while the followed face is gone the path holds rather
+    // than moving to someone else.
     std::vector<const Face*> kept ((size_t) n, nullptr);
     kept[(size_t) start] = &first;
     auto window = (size_t) juce::jmax (1, (int) std::lround (5 * fps));   // sizes of the last 5 s: a singer may step closer
-    auto speed = 0.5f * (float) juce::jmax (width, height);              // how far a face can move per second
+    auto longSide = (float) juce::jmax (width, height);
+    auto speed = 0.5f * longSide;                                         // how far a face can move per second
+    auto settle = juce::jmax (1, (int) std::lround (0.5 * fps));         // a face far away must stay this long, alone
+
+    auto othersIn = [&] (int f, const Face* followed)
+    {
+        std::vector<Face> others;
+
+        for (auto& face : faces[(size_t) f])
+            if (&face != followed && distance (face, followed->cx, followed->cy) > 0.5f * followed->size)
+                others.push_back (face);
+
+        return others;
+    };
 
     for (int step : { 1, -1 })
     {
         std::vector<float> sizes { first.size };
+        auto rivals = othersIn (start, &first);
         auto last = start;
 
         for (int f = start + step; f >= 0 && f < n; f += step)
         {
             auto& prev = *kept[(size_t) last];
             auto typical = median (std::vector<float> (sizes.end() - (std::ptrdiff_t) std::min (sizes.size(), window), sizes.end()));
-            auto reach = typical + speed * (float) std::abs (f - last) / (float) fps;
+            auto reach = typical + std::min (0.25f * longSide, speed * (float) std::abs (f - last) / (float) fps);
+            auto similar = [&] (const Face& face) { return face.size >= 0.6f * typical && face.size <= 1.6f * typical; };
+            auto isRival = [&] (const Face& face)
+            {
+                return std::any_of (rivals.begin(), rivals.end(), [&] (const Face& r)
+                                    { return distance (face, r.cx, r.cy) < distance (face, prev.cx, prev.cy); });
+            };
+
             const Face* best = nullptr;
 
             for (auto& face : faces[(size_t) f])
             {
                 auto d = distance (face, prev.cx, prev.cy);
 
-                if (face.size >= 0.6f * typical && face.size <= 1.6f * typical && d <= reach
+                if (similar (face) && d <= reach && ! isRival (face)
                     && (best == nullptr || d < distance (*best, prev.cx, prev.cy)))
                     best = &face;
+            }
+
+            // Out of reach: picked up again only when it's the one face in the picture, for half a second.
+            if (best == nullptr && faces[(size_t) f].size() == 1 && similar (faces[(size_t) f][0]) && ! isRival (faces[(size_t) f][0]))
+            {
+                auto* lone = &faces[(size_t) f][0];
+                auto stays = true;
+
+                for (int g = f + step, k = 1; k < settle && stays; g += step, ++k)
+                {
+                    stays = g >= 0 && g < n && faces[(size_t) g].size() == 1
+                            && distance (faces[(size_t) g][0], lone->cx, lone->cy) <= typical;
+                    lone = stays ? &faces[(size_t) g][0] : lone;
+                }
+
+                if (stays)
+                    best = &faces[(size_t) f][0];
             }
 
             if (best != nullptr)
             {
                 kept[(size_t) f] = best;
                 sizes.push_back (best->size);
+                rivals = othersIn (f, best);
                 last = f;
+            }
+            else
+            {
+                // Follow the rivals as they move; keep the last places of any not seen now.
+                std::vector<Face> seen;
+
+                for (auto& face : faces[(size_t) f])
+                    if (isRival (face))
+                        seen.push_back (face);
+
+                if (! seen.empty())
+                    rivals = seen;
             }
         }
     }

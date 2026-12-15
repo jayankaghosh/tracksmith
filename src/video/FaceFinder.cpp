@@ -1,10 +1,16 @@
 #include "FaceFinder.h"
+#include "karaoke/SongDownload.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
 namespace ts
 {
+juce::File installedFaceModel()
+{
+    return toolsDir().getSiblingFile ("Models").getChildFile ("face_detection_yunet_2023mar.onnx");
+}
+
 std::vector<Face> decodeYunet (const float* const cls[3], const float* const obj[3], const float* const bbox[3],
                                int padW, int padH, float threshold, float nms)
 {
@@ -131,7 +137,8 @@ std::optional<std::vector<std::vector<Face>>> findFacesInVideo (const juce::File
         }
     }
 
-    if (faces.empty())
+    // ffmpeg gave up part way (a damaged file): a short list would misplace the crop for the rest.
+    if (faces.empty() || (double) faces.size() < 0.9 * expected)
         return std::nullopt;
 
     if (keepGoing)

@@ -120,6 +120,36 @@ struct FaceTrackTests : juce::UnitTest
             expectWithinAbsoluteError (path.cx[270], 1500.0f, 1.0f);
         }
 
+        beginTest ("a second person in view never takes over while the followed face is gone for 3 s");
+        {
+            auto faces = line (300, 500, 500, 500, 500);
+
+            for (size_t i = 100; i < 175; ++i)   // 3 s at 25 fps without the followed face
+                faces[i].clear();
+
+            for (auto& f : faces)
+                f.push_back ({ 1300, 500, 200, 0.95f });   // same size, 800 px away, the whole time
+
+            for (auto mark : { FaceMark { 1.0, 505, 495 }, FaceMark { 10.0, 500, 500 } })   // marked before or after the gap
+            {
+                auto path = followFace (faces, mark, fps, W, H);
+
+                for (size_t i = 0; i < path.cx.size(); ++i)
+                    expect (std::abs (path.cx[i] - 500) < 1.0f, "frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+
+                expectWithinAbsoluteError (path.cy[250], 500.0f, 1.0f);
+            }
+
+            // When the followed face comes back somewhere else with the other person still there, the path holds.
+            auto moved = faces;
+
+            for (size_t i = 175; i < moved.size(); ++i)
+                moved[i][0].cx = 900;
+
+            auto path = followFace (moved, { 1.0, 500, 500 }, fps, W, H, 0.0);
+            expect (path.cx[250] < 950 && path.cx[250] >= 500, "went to " + juce::String (path.cx[250]));
+        }
+
         beginTest ("a face missing at the start and end holds its first and last place");
         {
             auto faces = line (100, 700, 400, 700, 400);

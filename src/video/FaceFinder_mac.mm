@@ -28,6 +28,7 @@ FaceFinder::FaceFinder (int width, int height) : impl (std::make_unique<Impl>())
     impl->height = height;
     CVPixelBufferCreate (kCFAllocatorDefault, (size_t) width, (size_t) height, kCVPixelFormatType_32BGRA, nullptr, &impl->pixels);
     impl->request = [[VNDetectFaceRectanglesRequest alloc] init];
+    impl->request.revision = VNDetectFaceRectanglesRequestRevision3;   // the one the constants above were measured with
 }
 
 FaceFinder::~FaceFinder()

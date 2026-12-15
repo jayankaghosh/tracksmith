@@ -1,5 +1,4 @@
 #include "FaceFinder.h"
-#include "karaoke/VocalSeparator.h"
 
 #if TS_HAVE_ONNXRUNTIME
  #include <onnxruntime_cxx_api.h>
@@ -13,8 +12,23 @@ namespace
 {
 constexpr int side = 640;   // the model takes a fixed 640x640 picture; smaller ones are padded with black
 
-// Installed beside the vocals model (tools/fetch-karaoke.ps1 and fetch-karaoke-linux.sh).
-juce::File yunetModel() { return VocalSeparator::modelFile().getSiblingFile ("face_detection_yunet_2023mar.onnx"); }
+/** Each place the model can be, looked at on its own: shipped with the app, installed by Setup, or
+    fetched for development into third_party/models (tools/fetch-karaoke.ps1, fetch-karaoke-linux.sh). */
+juce::File yunetModel()
+{
+    auto setup = installedFaceModel();
+    auto name = setup.getFileName();
+    auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+
+    for (auto& f : { exe.getParentDirectory().getSiblingFile ("share").getChildFile ("tracksmith/Models").getChildFile (name),   // AppImage
+                     exe.getSiblingFile ("Models").getChildFile (name),                                                     // Windows
+                     setup,
+                     juce::File (TS_KARAOKE_MODEL_PATH).getSiblingFile (name) })
+        if (f.existsAsFile())
+            return f;
+
+    return setup;
+}
 }
 
 struct FaceFinder::Impl

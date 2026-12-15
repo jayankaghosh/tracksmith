@@ -3,6 +3,7 @@
 #include "core/Permissions.h"
 #include "karaoke/SongDownload.h"
 #include "video/Ffmpeg.h"
+#include "video/FaceFinder.h"
 #include "karaoke/VocalSeparator.h"
 #include "karaoke/Transcriber.h"
 #include "core/LinuxAudio.h"
@@ -331,11 +332,22 @@ SetupPanel::SetupPanel()
 
     // 4. Video tools: ffmpeg and ffprobe, through Homebrew on the Mac; Linux and Windows have their own one-line installs.
     auto* ffmpegItem = items.add (new Item ("Video tools (ffmpeg)", "Lets Video mode read, cut and export your videos.", "Install", "download"));
+   #if JUCE_MAC
     ffmpegItem->ready = [] { return findFfmpeg().has_value() && findFfprobe().has_value(); };
-   #if JUCE_LINUX
-    ffmpegItem->blocked = [] { return juce::String ("Run: sudo apt install ffmpeg"); };
-   #elif JUCE_WINDOWS
-    ffmpegItem->blocked = [] { return juce::String ("Run: winget install Gyan.FFmpeg"); };
+   #else
+    // Windows and Linux also need the face finder's model for Vertical's face follow (the Mac uses Vision).
+    ffmpegItem->ready = [] { return findFfmpeg().has_value() && findFfprobe().has_value() && (FaceFinder::available() || ! TS_HAVE_ONNXRUNTIME); };
+    ffmpegItem->blocked = [] () -> juce::String
+    {
+        if (findFfmpeg() && findFfprobe())
+            return {};
+
+       #if JUCE_LINUX
+        return "Run: sudo apt install ffmpeg";
+       #else
+        return "Run: winget install Gyan.FFmpeg";
+       #endif
+    };
    #endif
     ffmpegItem->install = [] (std::shared_ptr<Progress> p)
     {
@@ -362,7 +374,22 @@ SetupPanel::SetupPanel()
 
             pr.fail ("Installing needs Homebrew (brew.sh). Install Homebrew, then press Install again.");
            #else
-            pr.fail ("This computer installs ffmpeg itself: see the line above.");
+            // ffmpeg itself is installed with the line shown until it's there; this fetches the face model.
+            pr.say ("Downloading the face finder from OpenCV...");
+            auto target = installedFaceModel();
+            auto temp = target.getSiblingFile ("download-faces.onnx");
+
+            if (! download (faceModelUrl, temp, pr))
+                return;
+
+            if (sha256Of (temp) != faceModelSha256)
+            {
+                temp.deleteFile();
+                pr.fail ("The download didn't match the published file, so it was thrown away. Try again.");
+                return;
+            }
+
+            temp.moveFileTo (target);
            #endif
         });
     };

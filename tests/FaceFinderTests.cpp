@@ -202,6 +202,10 @@ struct FaceFinderTests : juce::UnitTest
 
                 expectWithinAbsoluteError (last, 1.0f, 0.0f);
                 expect (! findFacesInVideo (clip, *info, [] (float) { return false; }).has_value(), "a stopped pass gives nothing");
+
+                auto cutShort = *info;   // ffmpeg ending at half the frames the file says it has
+                cutShort.duration *= 2;
+                expect (! findFacesInVideo (clip, cutShort, {}).has_value(), "a pass that ends early gives nothing");
             }
         }
     }
