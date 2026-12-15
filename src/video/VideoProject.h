@@ -20,7 +20,17 @@ struct FaceMark
     float x = 0, y = 0;
 };
 
-enum class Shape { landscape, vertical };
+enum class Orientation { landscape, portrait };
+
+/** An output picture to choose from: its aspect is the crop's. */
+struct VideoFormat
+{
+    juce::String id, name;
+    int width = 0, height = 0;
+};
+
+/** The formats offered for `orientation`, the default first. YouTube 4K only when the source is at least 2160 tall. */
+std::vector<VideoFormat> formatsFor (Orientation, const VideoInfo& source);
 
 struct VideoProject
 {
@@ -29,12 +39,16 @@ struct VideoProject
     double songOffset = 0;                   // seconds: song time 0 plays at this video time (may be negative)
     double trimStart = 0, trimEnd = -1;      // video seconds; trimEnd < 0 = end of video
     double fadeIn = 1.0, fadeOut = 2.0;
-    Shape shape = Shape::vertical;
-    float framing = 0.5f;                    // 0 wide .. 1 close; 0.5 = face fraction 0.20
+    Orientation orientation = Orientation::landscape;
+    juce::String format = "youtube";         // a VideoFormat id from formatsFor (orientation)
+    float framing = 0;                       // zoom 1 + framing: 0 = 1.0x .. 1 = 2.0x
     FaceMark face;
     LookSettings look;
 
     double trimmedLength() const;
+
+    /** The chosen format; the orientation's default when `format` isn't offered for it (e.g. 4K of a small source). */
+    VideoFormat outputFormat() const;
 
     /** The fades picture and sound actually use: never negative, each at most half the trimmed length
         (the rule of Session::setClipFades). */

@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "video/VideoController.h"
+#include <tracktion_engine/testing/tracktion_EnginePlayer.h>
 
 namespace te = tracktion;
 
@@ -117,6 +118,7 @@ struct VideoViewTests : juce::UnitTest
                 expect (waitFor ([&] { return ! c.busy(); }, 120000), "the jobs finish");
                 expect (c.proxyFile().existsAsFile(), "preview copy made");
                 expect (! FaceFinder::available() || c.facesFile().existsAsFile(), "faces looked for");
+                expect (! c.facesFound(), "test bars have no face");
             }
 
             beginTest ("changing the trim moves the song's clip, and the project saves a second later");
@@ -162,6 +164,27 @@ struct VideoViewTests : juce::UnitTest
             }
         }
 
+        beginTest ("a matching song is lined up; nudging the offset while it is being lined up keeps the nudge");
+        {
+            auto noise = dir.getChildFile ("noise.wav"), sung = dir.getChildFile ("sung.mp4");
+            expect (make ({ "-f", "lavfi", "-i", "anoisesrc=d=12:c=pink:r=48000:a=0.3",
+                            "-af", "volume=eval=frame:volume='gt(sin(t*5.3)+sin(t*2.1)+sin(t*0.77),0.8)'", noise.getFullPathName() }));
+            expect (make ({ "-f", "lavfi", "-i", "color=c=black:s=160x120:r=25:d=16", "-i", noise.getFullPathName(),
+                            "-filter_complex", "[1:a]adelay=1000,apad[a]", "-map", "0:v", "-map", "[a]", "-t", "16",
+                            "-pix_fmt", "yuv420p", "-c:a", "aac", sung.getFullPathName() }));
+
+            VideoController c (engine, active, library);
+            expect (c.importVideo (sung, noise).wasOk());
+            expect (waitFor ([&] { return ! c.busy(); }, 120000));
+            expectWithinAbsoluteError (c.project().songOffset, 1.0, 0.05);
+
+            c.syncAgain();
+            expectEquals (c.status(), juce::String ("Lining up your song..."));
+            c.setSongOffset (0.3);
+            expect (waitFor ([&] { return ! c.busy(); }, 120000));
+            expectEquals (c.project().songOffset, 0.3);
+        }
+
         beginTest ("a project without a song plays the camera's sound, also when opened again");
         {
             VideoController c (engine, active, library);
@@ -182,24 +205,32 @@ struct VideoViewTests : juce::UnitTest
             VideoController c (engine, active, library);
             expect (c.importVideo (face).wasOk());
 
-            beginTest ("Vertical with no faces found yet centres the crop");
+            beginTest ("a landscape video starts in Landscape, YouTube 16:9, at 1.0x: the whole picture");
             {
-                c.setShape (Shape::vertical);
+                expect (c.project().orientation == Orientation::landscape);
+                expectEquals (c.project().format, juce::String ("youtube"));
+                expectEquals (c.zoom(), 1.0f);
+                auto r = c.cropAt (0.5);
+                expect (r.x == 0 && r.y == 0 && r.w == 1280 && r.h == 720);
+            }
+
+            beginTest ("Portrait gives Reels 9:16 at 1.5x, centred while no faces are found yet");
+            {
+                c.setOrientation (Orientation::portrait);
+                expectEquals (c.project().format, juce::String ("reels"));
+                expectEquals (c.zoom(), 1.5f);
                 expect (! c.facesFound());
                 auto r = c.cropAt (0.5);
                 expectWithinAbsoluteError (r.x + r.w / 2, 640.0f, 0.5f);
                 expectWithinAbsoluteError (r.w / r.h, 1080.0f / 1920.0f, 0.001f);
-            }
 
-            beginTest ("Keep original starts at 1.0x (the whole picture); Vertical at the default zoom");
-            {
-                c.setShape (Shape::landscape);
-                expectEquals (c.project().framing, 0.0f);
-                expectWithinAbsoluteError (c.zoom(), 1.0f, 0.001f);
-                auto r = c.cropAt (0.5);
-                expect (r.x == 0 && r.y == 0 && r.w == 1280 && r.h == 720);
-                c.setShape (Shape::vertical);
-                expectEquals (c.project().framing, 0.5f);
+                c.setFormat ("square");
+                expectWithinAbsoluteError (c.cropAt (0.5).w / c.cropAt (0.5).h, 1.0f, 0.001f);
+                c.setFormat ("youtube");   // not a portrait format: the default instead
+                expectEquals (c.project().format, juce::String ("reels"));
+                c.setOrientation (Orientation::landscape);
+                expectEquals (c.zoom(), 1.0f);
+                c.setOrientation (Orientation::portrait);
             }
 
             if (FaceFinder::available())
@@ -220,7 +251,7 @@ struct VideoViewTests : juce::UnitTest
                     auto before = c.zoom();
                     c.setFraming (1);
                     expect (c.zoom() > before, "closer");
-                    expect (c.zoom() <= 2.001f);
+                    expectEquals (c.zoom(), 2.0f);
                 }
             }
         }
@@ -239,6 +270,35 @@ struct VideoViewTests : juce::UnitTest
                 expect (juce::Time::getMillisecondCounter() - started < 5000, "closes promptly");
                 expectEquals (ffmpegChildren(), juce::String());
             }
+        }
+
+        beginTest ("while another song records, play is refused and the controller says why");
+        {
+            te::test_utilities::EnginePlayer player (engine, { .sampleRate = 48000.0, .blockSize = 256,
+                                                               .inputChannels = 2, .outputChannels = 2,
+                                                               .inputNames = {}, .outputNames = {} });
+            ProjectFolder folder;
+            ProjectFolder::create (dir, "Recording", folder);
+            auto other = Session::open (engine, folder);
+            other->canStart = [&] { return active.requestStart (*other); };
+            active.focus (*other);
+            other->addTrack ("Vocal");
+            other->setTrackInput (0, other->availableInputs()[0]);
+            other->setArmed (0, true);
+            other->toggleRecord();
+            expect (other->isRecording());
+
+            {
+                VideoController c (engine, active, library);
+                expect (c.importVideo (bars).wasOk());
+                expect (waitFor ([&] { return ! c.busy(); }, 120000));
+                c.play();
+                expect (! c.isPlaying());
+                expectEquals (c.status(), juce::String ("Another song is recording. Stop it there first."));
+            }
+
+            other->toggleRecord();
+            waitFor ([&] { return ! other->isRecording(); }, 2000);
         }
     }
 };

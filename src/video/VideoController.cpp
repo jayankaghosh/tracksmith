@@ -36,9 +36,9 @@ juce::Result VideoController::importVideo (const juce::File& video, const juce::
     proj.video = video;
     proj.song = song.existsAsFile() ? song : juce::File();
     proj.info = *info;
-    // A portrait video already has the phone's shape: kept as it is. A landscape one starts vertical.
-    proj.shape = info->height > info->width ? Shape::landscape : Shape::vertical;
-    proj.framing = proj.shape == Shape::landscape ? 0.0f : 0.5f;
+    proj.orientation = info->width >= info->height ? Orientation::landscape : Orientation::portrait;
+    proj.format = formatsFor (proj.orientation, proj.info).front().id;
+    resetFraming();
     proj.folder = newProjectFolder (video.getFileNameWithoutExtension(), library);
 
     if (auto r = saveProject (proj); r.failed())
@@ -75,7 +75,15 @@ juce::Result VideoController::start()
     if (session->numTracks() == 0)
         session->addTrack ("Song");
 
-    session->canStart = [this] { return session != nullptr && activeSong.requestStart (*session); };
+    session->canStart = [this]
+    {
+        if (session != nullptr && activeSong.requestStart (*session))
+            return true;
+
+        note = "Another song is recording. Stop it there first.";
+        sendChangeMessage();
+        return false;
+    };
     activeSong.focus (*session);
 
     if (auto found = loadFaces (facesFile()))
@@ -387,6 +395,9 @@ void VideoController::setSong (const juce::File& song)
 
 void VideoController::setSongOffset (double seconds)
 {
+    if (light != nullptr && light->stage == syncStage)
+        finish (light);   // the user's nudge wins over a sync still running
+
     proj.songOffset = seconds;
     placeSong();
     changed();
@@ -421,14 +432,29 @@ void VideoController::setFades (double in, double out)
     changed();
 }
 
-void VideoController::setShape (Shape shape)
+void VideoController::setOrientation (Orientation o)
 {
-    if (proj.shape == shape)
+    if (proj.orientation == o)
         return;
 
-    proj.shape = shape;
-    proj.framing = shape == Shape::landscape ? 0.0f : 0.5f;
+    proj.orientation = o;
+    setFormat (formatsFor (o, proj.info).front().id);
+}
+
+void VideoController::setFormat (const juce::String& id)
+{
+    proj.format = id;
+    proj.format = proj.outputFormat().id;   // one this orientation offers
+    resetFraming();
     changed();
+}
+
+void VideoController::resetFraming()
+{
+    proj.framing = 0;
+
+    if (cropsFrame (proj))   // another aspect than the source's: a little closer, like the script's framing
+        proj.framing = 0.5f;
 }
 
 void VideoController::setFraming (float framing)

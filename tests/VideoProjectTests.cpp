@@ -19,7 +19,8 @@ struct VideoProjectTests : juce::UnitTest
         p.trimEnd = 40.0;
         p.fadeIn = 0.5;
         p.fadeOut = 1.5;
-        p.shape = Shape::landscape;
+        p.orientation = Orientation::portrait;
+        p.format = "instagram";
         p.framing = 0.8f;
         p.face = { 12.5, 540.0f, 700.0f };
         p.look = { "Custom", 0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f, -0.8f };
@@ -41,7 +42,8 @@ struct VideoProjectTests : juce::UnitTest
         expectEquals (a.trimEnd, b.trimEnd);
         expectEquals (a.fadeIn, b.fadeIn);
         expectEquals (a.fadeOut, b.fadeOut);
-        expect (a.shape == b.shape);
+        expect (a.orientation == b.orientation);
+        expectEquals (a.format, b.format);
         expectEquals (a.framing, b.framing);
         expectEquals (a.face.time, b.face.time);
         expectEquals (a.face.x, b.face.x);
@@ -91,13 +93,58 @@ struct VideoProjectTests : juce::UnitTest
                 expectEquals (p->trimEnd, -1.0);
                 expectEquals (p->fadeIn, 1.0);
                 expectEquals (p->fadeOut, 2.0);
-                expect (p->shape == Shape::vertical);
-                expectEquals (p->framing, 0.5f);
+                expect (p->orientation == Orientation::landscape);
+                expectEquals (p->format, juce::String ("youtube"));
+                expectEquals (p->framing, 0.0f);
                 expectEquals (p->face.time, -1.0);
                 expectEquals (p->look.preset, juce::String ("Studio"));
                 expectEquals (p->look.vignette, 0.0f);
                 expectEquals (p->look.tint, 0.0f);
             }
+        }
+
+        beginTest ("older projects: vertical is Portrait Reels 9:16, landscape is Landscape YouTube 16:9, none goes by the source");
+        {
+            auto load = [&] (const char* json) { return *VideoProject::fromVar (juce::JSON::parse (json), library); };
+            auto v = load (R"({"shape":"vertical","info":{"width":1920,"height":1080}})");
+            expect (v.orientation == Orientation::portrait);
+            expectEquals (v.outputFormat().name, juce::String ("Reels / Shorts / TikTok 9:16"));
+            auto l = load (R"({"shape":"landscape","info":{"width":1080,"height":1920}})");
+            expect (l.orientation == Orientation::landscape);
+            expectEquals (l.outputFormat().name, juce::String ("YouTube 16:9"));
+            auto portrait = load (R"({"info":{"width":1080,"height":1920}})");
+            expect (portrait.orientation == Orientation::portrait);
+            expectEquals (portrait.format, juce::String ("reels"));
+            auto landscape = load (R"({"info":{"width":1920,"height":1080}})");
+            expect (landscape.orientation == Orientation::landscape);
+            expectEquals (landscape.format, juce::String ("youtube"));
+        }
+
+        beginTest ("each orientation's formats, the default first; YouTube 4K only for sources at least 2160 tall");
+        {
+            auto names = [] (Orientation o, int height)
+            {
+                juce::StringArray s;
+                VideoInfo info;
+                info.width = height * 16 / 9;
+                info.height = height;
+                for (auto& f : formatsFor (o, info))
+                    s.add (f.name + " " + juce::String (f.width) + "x" + juce::String (f.height));
+                return s.joinIntoString (", ");
+            };
+            expectEquals (names (Orientation::landscape, 1080),
+                          juce::String ("YouTube 16:9 1920x1080, Cinematic 2.39:1 1920x804, Square 1:1 1080x1080"));
+            expectEquals (names (Orientation::landscape, 2160),
+                          juce::String ("YouTube 16:9 1920x1080, YouTube 4K 16:9 3840x2160, Cinematic 2.39:1 1920x804, Square 1:1 1080x1080"));
+            expectEquals (names (Orientation::portrait, 2160),
+                          juce::String ("Reels / Shorts / TikTok 9:16 1080x1920, Instagram post 4:5 1080x1350, Square 1:1 1080x1080"));
+
+            VideoProject p;
+            p.info = { 1920, 1080, 25, 10, false, {} };
+            p.format = "youtube4k";
+            expectEquals (p.outputFormat().id, juce::String ("youtube"), "4K isn't offered for a 1080p source");
+            p.info.height = 2160;
+            expectEquals (p.outputFormat().width, 3840);
         }
 
         beginTest ("corrupt or missing JSON gives nothing");

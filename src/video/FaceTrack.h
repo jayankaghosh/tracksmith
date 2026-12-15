@@ -26,21 +26,21 @@ struct CropRect
     float x, y, w, h;
 };
 
-/** The part of the source shown on `frame` for an outW x outH picture: the face fills
-    0.12 + 0.16 * framing of its height, 0.30 from the top, never zoomed past 2x, always inside the
-    source. Same-shape output (landscape) shows the whole frame at framing 0. */
+/** The part of the source shown on `frame` for an outW x outH picture: the largest crop of that aspect
+    that fits the source, zoomed in by 1 + framing (1.0x .. 2.0x), the face 0.30 from its top, always
+    inside the source. Same-aspect output shows the whole frame at framing 0. */
 CropRect cropAt (const FacePath&, int frame, int srcW, int srcH, int outW, int outH, float framing);
 
-/** The exported picture's size: Vertical 1080x1920; Keep original the source's shape, at most 1920 on
-    its long side, even sizes. */
+/** The exported picture's size: the chosen format's. */
 juce::Point<int> outputSize (const VideoProject&);
 
-/** False in Keep original at zoom 1.0x (framing 0): the whole picture, no crop and no face follow. */
+/** False when the output has the source's aspect and the zoom is 1.0x: the whole picture, no crop and no
+    face follow. True means the crop moves with the face (and Pick face is offered). */
 bool cropsFrame (const VideoProject&);
 
-/** The crop preview and export both use on `frame` (the whole source when !cropsFrame). */
+/** The crop preview and export both use on `frame`, scaled to outputSize: the whole source when !cropsFrame. */
 CropRect projectCrop (const VideoProject&, const FacePath&, int frame);
 
-/** How far the crop zooms in, for the Zoom readout: the tallest crop of the output's shape over the crop's height. */
+/** The Zoom readout ("1.4x"): 1 + framing, relative to the largest crop of the output's aspect that fits the source. */
 float zoomOf (const VideoProject&, const FacePath&);
 }

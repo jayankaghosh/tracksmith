@@ -31,12 +31,16 @@ public:
 
     /** The song to use instead (empty: the camera's sound); it is lined up again. */
     void setSong (const juce::File&);
+    /** Stops a sync still running, so this value is kept. */
     void setSongOffset (double seconds);
     void syncAgain();
     void setTrim (double start, double end);
     void setFades (double in, double out);
-    /** Each shape starts at its own zoom: Keep original at 1.0x (no crop), Vertical at framing 0.5. */
-    void setShape (Shape);
+    /** Landscape or Portrait, with that orientation's default format. */
+    void setOrientation (Orientation);
+    /** A VideoFormat id from formatsFor (project().orientation, project().info). Each format starts at its
+        own zoom: 1.0x (no crop) when it has the source's aspect, 1.5x otherwise. */
+    void setFormat (const juce::String& id);
     void setFraming (float);
     /** Whose face to follow: a point in the source picture at `time`. Follows again from the faces found. */
     void markFace (double time, float x, float y);
@@ -52,7 +56,7 @@ public:
 
     /** The followed face (centred until the face pass has run). */
     const FacePath& facePath() const { return path; }
-    bool facesFound() const { return ! faces.empty(); }
+    bool facesFound() const { return std::any_of (faces.begin(), faces.end(), [] (auto& f) { return ! f.empty(); }); }
     /** The part of the source shown at `videoSeconds`, as export will cut it. */
     CropRect cropAt (double videoSeconds) const;
     /** The zoom the Zoom readout shows ("1.4x"). */
@@ -91,6 +95,7 @@ private:
     void placeSong();
     void refollow();
     void changed();
+    void resetFraming();
     void save();
     double trimEnd() const { return proj.trimEnd < 0 ? proj.info.duration : proj.trimEnd; }
     juce::File cameraWav() const;

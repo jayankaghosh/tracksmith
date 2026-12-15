@@ -3,6 +3,34 @@
 
 namespace ts
 {
+std::vector<VideoFormat> formatsFor (Orientation o, const VideoInfo& source)
+{
+    if (o == Orientation::portrait)
+        return { { "reels", "Reels / Shorts / TikTok 9:16", 1080, 1920 },
+                 { "instagram", "Instagram post 4:5", 1080, 1350 },
+                 { "square", "Square 1:1", 1080, 1080 } };
+
+    std::vector<VideoFormat> list { { "youtube", "YouTube 16:9", 1920, 1080 } };
+
+    if (source.height >= 2160)
+        list.push_back ({ "youtube4k", "YouTube 4K 16:9", 3840, 2160 });
+
+    list.push_back ({ "cinematic", "Cinematic 2.39:1", 1920, 804 });
+    list.push_back ({ "square", "Square 1:1", 1080, 1080 });
+    return list;
+}
+
+VideoFormat VideoProject::outputFormat() const
+{
+    auto list = formatsFor (orientation, info);
+
+    for (auto& f : list)
+        if (f.id == format)
+            return f;
+
+    return list.front();
+}
+
 double VideoProject::trimmedLength() const
 {
     auto end = trimEnd < 0 ? info.duration : trimEnd;
@@ -35,7 +63,8 @@ juce::var VideoProject::toVar() const
     o->setProperty ("trimEnd", trimEnd);
     o->setProperty ("fadeIn", fadeIn);
     o->setProperty ("fadeOut", fadeOut);
-    o->setProperty ("shape", shape == Shape::vertical ? "vertical" : "landscape");
+    o->setProperty ("orientation", orientation == Orientation::portrait ? "portrait" : "landscape");
+    o->setProperty ("format", format);
     o->setProperty ("framing", framing);
 
     auto* f = new juce::DynamicObject();
@@ -87,7 +116,13 @@ std::optional<VideoProject> VideoProject::fromVar (const juce::var& v, const juc
     p.trimEnd = num (v, "trimEnd", p.trimEnd);
     p.fadeIn = num (v, "fadeIn", p.fadeIn);
     p.fadeOut = num (v, "fadeOut", p.fadeOut);
-    p.shape = v.getProperty ("shape", {}).toString() == "landscape" ? Shape::landscape : Shape::vertical;
+    // Older projects had a shape: vertical is Reels 9:16, landscape YouTube 16:9. Neither: the source's own shape.
+    auto shape = v.getProperty ("shape", {}).toString();
+    auto orientation = v.getProperty ("orientation", shape == "vertical" ? "portrait"
+                                                   : shape == "landscape" ? "landscape"
+                                                   : p.info.width >= p.info.height ? "landscape" : "portrait").toString();
+    p.orientation = orientation == "portrait" ? Orientation::portrait : Orientation::landscape;
+    p.format = v.getProperty ("format", formatsFor (p.orientation, p.info).front().id).toString();
     p.framing = (float) num (v, "framing", p.framing);
 
     auto f = v.getProperty ("face", {});

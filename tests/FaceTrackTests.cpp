@@ -326,11 +326,11 @@ struct FaceTrackTests : juce::UnitTest
                     expect (r.h >= H / 2.0f - 0.01f, "zoomed past 2x");
                 }
 
-            // Face fraction 0.20 at framing 0.5: a 150 px face in a 750 px tall crop, 0.30 from the top.
+            // Framing 0.5 is 1.5x: a 720 px tall crop, the face 0.30 from the top.
             auto path = followFace (line (10, 960, 500, 960, 500, 150), {}, fps, W, H);
             auto r = cropAt (path, 3, W, H, 1080, 1920, 0.5f);
-            expectWithinAbsoluteError (r.h, 750.0f, 0.5f);
-            expectWithinAbsoluteError (r.y, 500.0f - 0.30f * 750.0f, 0.5f);
+            expectWithinAbsoluteError (r.h, 720.0f, 0.5f);
+            expectWithinAbsoluteError (r.y, 500.0f - 0.30f * 720.0f, 0.5f);
             expectWithinAbsoluteError (r.x + r.w / 2, 960.0f, 0.5f);
 
             // A huge face can't zoom out past the full height.
@@ -348,7 +348,7 @@ struct FaceTrackTests : juce::UnitTest
             expectWithinAbsoluteError (full.h, (float) H, 0.01f);
 
             auto close = cropAt (path, 0, W, H, 1920, 1080, 1.0f);
-            expectWithinAbsoluteError (close.h, H / 2.0f, 0.5f);   // 100 / 0.28 = 357 px, capped at 2x
+            expectWithinAbsoluteError (close.h, H / 2.0f, 0.5f);   // 2.0x
             expectWithinAbsoluteError (close.w / close.h, 1920.0f / 1080.0f, 0.001f);
             expectInside (close, W, H, "landscape close");
         }
@@ -372,46 +372,80 @@ struct FaceTrackTests : juce::UnitTest
             }
         }
 
-        beginTest ("the shapes' output sizes: Vertical 1080x1920, Keep original the source's shape up to 1920");
+        beginTest ("the output size is the format's");
         {
             VideoProject p;
             p.info.width = 3840; p.info.height = 2160;
-            p.shape = Shape::vertical;
+            p.orientation = Orientation::portrait; p.format = "reels";
             expect (outputSize (p) == juce::Point<int> (1080, 1920));
-            p.shape = Shape::landscape;
-            expect (outputSize (p) == juce::Point<int> (1920, 1080));
-            p.info.width = 1080; p.info.height = 1920;
-            expect (outputSize (p) == juce::Point<int> (1080, 1920));
-            p.info.width = 641; p.info.height = 361;
-            expect (outputSize (p) == juce::Point<int> (640, 360), "small sources keep their size, made even");
+            p.format = "instagram";
+            expect (outputSize (p) == juce::Point<int> (1080, 1350));
+            p.orientation = Orientation::landscape; p.format = "youtube4k";
+            expect (outputSize (p) == juce::Point<int> (3840, 2160));
+            p.format = "cinematic";
+            expect (outputSize (p) == juce::Point<int> (1920, 804));
         }
 
-        beginTest ("Keep original at 1.0x is the whole picture; above it the crop keeps the shape and follows the face");
+        beginTest ("zoom is 1 + framing in every format, from the largest crop of the output's aspect, even with a big face");
         {
             VideoProject p;
             p.info.width = W; p.info.height = H;
-            p.shape = Shape::landscape;
-            p.framing = 0;
+            auto big = followFace (line (10, 960, 540, 960, 540, 700), {}, fps, W, H);
+
+            for (auto o : { Orientation::landscape, Orientation::portrait })
+                for (auto& f : formatsFor (o, p.info))
+                {
+                    p.orientation = o;
+                    p.format = f.id;
+                    auto aspect = (float) f.width / (float) f.height;
+                    auto fullH = std::min ((float) H, W / aspect);
+                    float lastH = 1e9f, lastZoom = 0;
+
+                    for (auto framing : { 0.0f, 0.1f, 0.4f, 0.7f, 1.0f })
+                    {
+                        p.framing = framing;
+                        auto r = projectCrop (p, big, 5);
+                        expect (zoomOf (p, big) == 1.0f + framing, f.name + " zoom");
+                        expectWithinAbsoluteError (r.h, fullH / (1.0f + framing), 0.5f, f.name + " crop height");
+                        expectWithinAbsoluteError (r.w / r.h, aspect, 0.01f, f.name + " aspect");
+                        expectInside (r, W, H, f.name);
+                        expect (r.h < lastH && zoomOf (p, big) > lastZoom, f.name + " closer at every step");
+                        lastH = r.h;
+                        lastZoom = zoomOf (p, big);
+                    }
+                }
+
+            p.framing = 0.4f;
+            expectEquals (zoomOf (p, big), 1.4f);
+            p.framing = 1.0f;
+            expectEquals (zoomOf (p, big), 2.0f);
+        }
+
+        beginTest ("a 16:9 source in YouTube 16:9 at 1.0x is the whole frame; in Reels 9:16 a full-height crop on the face");
+        {
+            VideoProject p;
+            p.info.width = W; p.info.height = H;
+            p.orientation = Orientation::landscape; p.format = "youtube"; p.framing = 0;
             auto path = followFace (line (10, 1200, 400, 1200, 400, 150), {}, fps, W, H);
             expect (! cropsFrame (p));
             auto whole = projectCrop (p, path, 3);
             expect (whole.x == 0 && whole.y == 0 && whole.w == (float) W && whole.h == (float) H);
-            expectWithinAbsoluteError (zoomOf (p, path), 1.0f, 0.001f);
+            expectEquals (zoomOf (p, path), 1.0f);
 
-            p.framing = 1;
-            expect (cropsFrame (p));
+            p.framing = 0.5f;
+            expect (cropsFrame (p), "zoomed in, the crop follows the face");
+            expectWithinAbsoluteError (projectCrop (p, path, 3).x + projectCrop (p, path, 3).w / 2, 1200.0f, 0.5f);
+
+            p.orientation = Orientation::portrait; p.format = "reels"; p.framing = 0;
+            expect (cropsFrame (p), "another aspect always crops");
             auto r = projectCrop (p, path, 3);
-            expectWithinAbsoluteError (r.w / r.h, (float) W / H, 0.001f);
-            expect (r.h < H - 1.0f, "zoomed in");
+            expectWithinAbsoluteError (r.h, (float) H, 0.01f);
+            expectWithinAbsoluteError (r.w, H * 9.0f / 16.0f, 0.01f);
             expectWithinAbsoluteError (r.x + r.w / 2, 1200.0f, 0.5f);
-            expectInside (r, W, H, "keep original zoomed");
-            expectWithinAbsoluteError (zoomOf (p, path), H / r.h, 0.001f);
-            expect (zoomOf (p, path) <= 2.0f + 0.001f);
+            expectEquals (zoomOf (p, path), 1.0f);
 
-            p.shape = Shape::vertical;
-            p.framing = 0;
-            expect (cropsFrame (p), "Vertical always crops");
-            expectWithinAbsoluteError (projectCrop (p, path, 3).w / projectCrop (p, path, 3).h, 1080.0f / 1920.0f, 0.001f);
+            p.format = "square";   // the square crop follows too
+            expectWithinAbsoluteError (projectCrop (p, path, 3).x + projectCrop (p, path, 3).w / 2, 1200.0f, 0.5f);
         }
     }
 };
