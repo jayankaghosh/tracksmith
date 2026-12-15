@@ -1,0 +1,216 @@
+#include "TestHelpers.h"
+#include "video/FaceTrack.h"
+
+namespace ts
+{
+struct FaceTrackTests : juce::UnitTest
+{
+    FaceTrackTests() : juce::UnitTest ("FaceTrack", "Tracksmith") {}
+
+    using Frames = std::vector<std::vector<Face>>;
+    static constexpr int W = 1920, H = 1080;
+    static constexpr double fps = 25.0;
+
+    /** One face moving from (x0, y0) to (x1, y1) over n frames. */
+    static Frames line (int n, float x0, float y0, float x1, float y1, float size = 200)
+    {
+        Frames f ((size_t) n);
+
+        for (int i = 0; i < n; ++i)
+        {
+            auto t = n > 1 ? (float) i / (float) (n - 1) : 0.0f;
+            f[(size_t) i].push_back ({ x0 + t * (x1 - x0), y0 + t * (y1 - y0), size, 0.9f });
+        }
+
+        return f;
+    }
+
+    float biggestStep (const std::vector<float>& v)
+    {
+        float most = 0;
+
+        for (size_t i = 1; i < v.size(); ++i)
+            most = juce::jmax (most, std::abs (v[i] - v[i - 1]));
+
+        return most;
+    }
+
+    void expectInside (CropRect r, int srcW, int srcH, const juce::String& what)
+    {
+        expect (r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= (float) srcW + 0.01f && r.y + r.h <= (float) srcH + 0.01f,
+                what + ": " + juce::String (r.x) + "," + juce::String (r.y) + " " + juce::String (r.w) + "x" + juce::String (r.h));
+    }
+
+    void runTest() override
+    {
+        beginTest ("one face moving in a line gives a path through its positions, one point per frame");
+        {
+            auto faces = line (250, 400, 500, 1400, 600);
+            auto path = followFace (faces, {}, fps, W, H, 0.0);
+            expectEquals ((int) path.cx.size(), 250);
+            expectEquals ((int) path.cy.size(), 250);
+            expectWithinAbsoluteError (path.size, 200.0f, 0.01f);
+
+            for (int i : { 0, 60, 125, 200, 249 })
+            {
+                expectWithinAbsoluteError (path.cx[(size_t) i], faces[(size_t) i][0].cx, 1.0f);
+                expectWithinAbsoluteError (path.cy[(size_t) i], faces[(size_t) i][0].cy, 1.0f);
+            }
+
+            // Smoothing keeps a straight line straight (away from the ends).
+            auto smooth = followFace (faces, {}, fps, W, H);
+            expectWithinAbsoluteError (smooth.cx[125], faces[125][0].cx, 2.0f);
+        }
+
+        beginTest ("a larger face appearing halfway doesn't take over from the marked one");
+        {
+            auto faces = line (200, 500, 500, 600, 500);
+
+            for (size_t i = 100; i < faces.size(); ++i)
+                faces[i].push_back ({ 1500, 400, 260, 0.95f });
+
+            auto path = followFace (faces, { 1.0, 510, 500 }, fps, W, H);
+
+            for (size_t i = 0; i < path.cx.size(); ++i)
+                expect (path.cx[i] < 700, "frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+
+            expectWithinAbsoluteError (path.size, 200.0f, 0.01f);
+
+            // Marked on the second face, that one is followed instead.
+            auto other = followFace (faces, { 6.0, 1490, 410 }, fps, W, H);
+            expectWithinAbsoluteError (other.cx[150], 1500.0f, 1.0f);
+            expectWithinAbsoluteError (other.size, 260.0f, 0.01f);
+        }
+
+        beginTest ("with no mark, the largest face at the start is followed");
+        {
+            auto faces = line (100, 500, 500, 500, 500, 150);
+
+            for (auto& f : faces)
+                f.push_back ({ 1400, 500, 240, 0.9f });
+
+            expectWithinAbsoluteError (followFace (faces, {}, fps, W, H).cx[50], 1400.0f, 1.0f);
+        }
+
+        beginTest ("a stray one-frame detection far away is ignored");
+        {
+            auto faces = line (100, 600, 500, 600, 500);
+            faces[50] = { { 1700, 200, 200, 0.9f } };   // the real face missed, a stray of the same size elsewhere
+            faces[70].push_back ({ 1700, 900, 210, 0.99f });
+            auto path = followFace (faces, {}, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[50], 600.0f, 1.0f);
+            expectWithinAbsoluteError (path.cx[70], 600.0f, 1.0f);
+            expectWithinAbsoluteError (path.cy[50], 500.0f, 1.0f);
+        }
+
+        beginTest ("a 3 s gap holds then eases, never jumping");
+        {
+            auto faces = line (300, 400, 500, 400, 500);
+
+            for (size_t i = 150; i < 300; ++i)
+                faces[i][0].cx = 1500;
+
+            for (size_t i = 75; i < 150; ++i)   // 3 s at 25 fps with no face at all
+                faces[i].clear();
+
+            auto path = followFace (faces, {}, fps, W, H);
+            expectEquals ((int) path.cx.size(), 300);
+            expect (biggestStep (path.cx) <= 0.02f * W, "step " + juce::String (biggestStep (path.cx)));
+            expectWithinAbsoluteError (path.cx[30], 400.0f, 1.0f);
+            expectWithinAbsoluteError (path.cx[270], 1500.0f, 1.0f);
+        }
+
+        beginTest ("a face missing at the start and end holds its first and last place");
+        {
+            auto faces = line (100, 700, 400, 700, 400);
+
+            for (size_t i = 0; i < 20; ++i) faces[i].clear();
+            for (size_t i = 80; i < 100; ++i) faces[i].clear();
+
+            auto path = followFace (faces, {}, fps, W, H);
+            expectWithinAbsoluteError (path.cx.front(), 700.0f, 0.5f);
+            expectWithinAbsoluteError (path.cx.back(), 700.0f, 0.5f);
+        }
+
+        beginTest ("smoothing keeps a constant input constant");
+        {
+            auto path = followFace (line (120, 960, 400, 960, 400), {}, fps, W, H, 2.0);
+
+            for (size_t i = 0; i < path.cx.size(); ++i)
+            {
+                expectWithinAbsoluteError (path.cx[i], 960.0f, 0.01f);
+                expectWithinAbsoluteError (path.cy[i], 400.0f, 0.01f);
+            }
+        }
+
+        beginTest ("no faces at all gives a centred path");
+        {
+            auto path = followFace (Frames (40), {}, fps, W, H);
+            expectEquals ((int) path.cx.size(), 40);
+            expectWithinAbsoluteError (path.cx[10], W / 2.0f, 0.01f);
+            expect (path.size > 0);
+            expect (followFace ({}, {}, fps, W, H).cx.empty());
+        }
+
+        beginTest ("9:16 crops of a 16:9 source keep their shape and never leave the source");
+        {
+            for (auto [x, y] : { std::pair { 0.0f, 0.0f }, { (float) W, 0.0f }, { 0.0f, (float) H }, { (float) W, (float) H }, { W / 2.0f, H / 2.0f } })
+                for (auto framing : { 0.0f, 0.5f, 1.0f })
+                {
+                    auto path = followFace (line (10, x, y, x, y, 150), {}, fps, W, H);
+                    auto r = cropAt (path, 5, W, H, 1080, 1920, framing);
+                    expectInside (r, W, H, "corner " + juce::String (x) + "," + juce::String (y));
+                    expectWithinAbsoluteError (r.w / r.h, 1080.0f / 1920.0f, 0.001f);
+                    expect (r.h >= H / 2.0f - 0.01f, "zoomed past 2x");
+                }
+
+            // Face fraction 0.20 at framing 0.5: a 150 px face in a 750 px tall crop, 0.30 from the top.
+            auto path = followFace (line (10, 960, 500, 960, 500, 150), {}, fps, W, H);
+            auto r = cropAt (path, 3, W, H, 1080, 1920, 0.5f);
+            expectWithinAbsoluteError (r.h, 750.0f, 0.5f);
+            expectWithinAbsoluteError (r.y, 500.0f - 0.30f * 750.0f, 0.5f);
+            expectWithinAbsoluteError (r.x + r.w / 2, 960.0f, 0.5f);
+
+            // A huge face can't zoom out past the full height.
+            auto big = followFace (line (10, 960, 540, 960, 540, 900), {}, fps, W, H);
+            expectWithinAbsoluteError (cropAt (big, 0, W, H, 1080, 1920, 0.0f).h, (float) H, 0.5f);
+        }
+
+        beginTest ("landscape shows the whole frame at framing 0 and zooms the same way otherwise");
+        {
+            auto path = followFace (line (10, 1700, 200, 1700, 200, 100), {}, fps, W, H);
+            auto full = cropAt (path, 0, W, H, 1920, 1080, 0.0f);
+            expectWithinAbsoluteError (full.x, 0.0f, 0.01f);
+            expectWithinAbsoluteError (full.y, 0.0f, 0.01f);
+            expectWithinAbsoluteError (full.w, (float) W, 0.01f);
+            expectWithinAbsoluteError (full.h, (float) H, 0.01f);
+
+            auto close = cropAt (path, 0, W, H, 1920, 1080, 1.0f);
+            expectWithinAbsoluteError (close.h, H / 2.0f, 0.5f);   // 100 / 0.28 = 357 px, capped at 2x
+            expectWithinAbsoluteError (close.w / close.h, 1920.0f / 1080.0f, 0.001f);
+            expectInside (close, W, H, "landscape close");
+        }
+
+        beginTest ("a portrait 1080x1920 source works the same");
+        {
+            constexpr int pw = 1080, ph = 1920;
+
+            for (auto [x, y] : { std::pair { 0.0f, 0.0f }, { (float) pw, (float) ph }, { 540.0f, 700.0f } })
+            {
+                auto path = followFace (line (30, x, y, x, y, 250), { 0.4, x, y }, fps, pw, ph);
+                expectWithinAbsoluteError (path.cx[15], x, 0.5f);
+
+                for (auto framing : { 0.25f, 0.5f, 1.0f })
+                {
+                    auto r = cropAt (path, 15, pw, ph, 1080, 1920, framing);
+                    expectInside (r, pw, ph, "portrait");
+                    expectWithinAbsoluteError (r.w / r.h, 1080.0f / 1920.0f, 0.001f);
+                    expect (r.h >= ph / 2.0f - 0.01f);
+                }
+            }
+        }
+    }
+};
+
+static FaceTrackTests faceTrackTests;
+}

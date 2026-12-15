@@ -3,6 +3,7 @@
 #     into third_party\onnxruntime\win-x64 (headers, onnxruntime.dll and its import library)
 #   - HT-Demucs fine-tuned vocals model, half-precision weights (MIT licence, export of
 #     facebookresearch/demucs), from huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx
+#   - YuNet face detector for Video's face follow (MIT licence), from github.com/opencv/opencv_zoo
 # Each download is checked against its SHA-256 before use. Works in Windows PowerShell 5.1 and pwsh.
 # Usage: powershell -ExecutionPolicy Bypass -File tools\fetch-karaoke.ps1
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,8 @@ $RuntimeUrl = 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1
 $RuntimeSha = '6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a'
 $ModelUrl   = 'https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/main/htdemucs_ft_vocals_fp16weights.onnx'
 $ModelSha   = '0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce'
+$FacesUrl   = 'https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx'
+$FacesSha   = '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'
 
 function Get-Checked([string] $url, [string] $sha, [string] $path) {
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $path
@@ -56,6 +59,15 @@ try {
         $download = Join-Path $tmp 'model.onnx'
         Get-Checked $ModelUrl $ModelSha $download
         Move-Item $download $model
+    }
+
+    $faces = 'third_party\models\face_detection_yunet_2023mar.onnx'
+
+    if (-not (Test-Path $faces)) {
+        New-Item -ItemType Directory -Force 'third_party\models' | Out-Null
+        $download = Join-Path $tmp 'faces.onnx'
+        Get-Checked $FacesUrl $FacesSha $download
+        Move-Item $download $faces
     }
 } finally {
     Remove-Item -Recurse -Force $tmp
