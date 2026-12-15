@@ -1,0 +1,177 @@
+#include "TestHelpers.h"
+#include "video/VideoProject.h"
+
+namespace ts
+{
+struct VideoProjectTests : juce::UnitTest
+{
+    VideoProjectTests() : juce::UnitTest ("VideoProject", "Tracksmith") {}
+
+    static VideoProject sample (const juce::File& folder)
+    {
+        VideoProject p;
+        p.folder = folder;
+        p.video = folder.getSiblingFile ("clip.mov");
+        p.song = folder.getSiblingFile ("song.wav");
+        p.info = { 1080, 1920, 29.97, 61.5, true, "arib-std-b67" };
+        p.songOffset = -2.48;
+        p.trimStart = 3.0;
+        p.trimEnd = 40.0;
+        p.fadeIn = 0.5;
+        p.fadeOut = 1.5;
+        p.shape = Shape::landscape;
+        p.framing = 0.8f;
+        p.face = { 12.5, 540.0f, 700.0f };
+        p.look = { "Custom", 0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f };
+        return p;
+    }
+
+    void expectSame (const VideoProject& a, const VideoProject& b)
+    {
+        expect (a.video == b.video);
+        expect (a.song == b.song);
+        expectEquals (a.info.width, b.info.width);
+        expectEquals (a.info.height, b.info.height);
+        expectEquals (a.info.fps, b.info.fps);
+        expectEquals (a.info.duration, b.info.duration);
+        expect (a.info.hasAudio == b.info.hasAudio);
+        expectEquals (a.info.transfer, b.info.transfer);
+        expectEquals (a.songOffset, b.songOffset);
+        expectEquals (a.trimStart, b.trimStart);
+        expectEquals (a.trimEnd, b.trimEnd);
+        expectEquals (a.fadeIn, b.fadeIn);
+        expectEquals (a.fadeOut, b.fadeOut);
+        expect (a.shape == b.shape);
+        expectEquals (a.framing, b.framing);
+        expectEquals (a.face.time, b.face.time);
+        expectEquals (a.face.x, b.face.x);
+        expectEquals (a.face.y, b.face.y);
+        expectEquals (a.look.preset, b.look.preset);
+        expectEquals (a.look.brightness, b.look.brightness);
+        expectEquals (a.look.contrast, b.look.contrast);
+        expectEquals (a.look.highlights, b.look.highlights);
+        expectEquals (a.look.shadows, b.look.shadows);
+        expectEquals (a.look.saturation, b.look.saturation);
+        expectEquals (a.look.warmth, b.look.warmth);
+        expectEquals (a.look.vignette, b.look.vignette);
+    }
+
+    void runTest() override
+    {
+        auto library = test::tempDir().getChildFile ("VideoLibrary");
+        library.createDirectory();
+
+        beginTest ("every field survives toVar and fromVar");
+        {
+            auto p = sample (library.getChildFile ("A"));
+            auto back = VideoProject::fromVar (p.toVar(), p.folder);
+            expect (back.has_value());
+            if (back) expectSame (p, *back);
+        }
+
+        beginTest ("saved to video.json and loaded back");
+        {
+            auto p = sample (library.getChildFile ("Saved"));
+            expect (saveProject (p).wasOk());
+            expect (p.folder.getChildFile ("video.json").existsAsFile());
+            auto back = loadProject (p.folder);
+            expect (back.has_value());
+            if (back) expectSame (p, *back);
+        }
+
+        beginTest ("a project without the newer fields gets the defaults");
+        {
+            auto v = juce::JSON::parse (R"({"video":"/a/b.mov","trimStart":1.5})");
+            auto p = VideoProject::fromVar (v, library);
+            expect (p.has_value());
+            if (p)
+            {
+                expectEquals (p->trimStart, 1.5);
+                expectEquals (p->trimEnd, -1.0);
+                expectEquals (p->fadeIn, 1.0);
+                expectEquals (p->fadeOut, 2.0);
+                expect (p->shape == Shape::vertical);
+                expectEquals (p->framing, 0.5f);
+                expectEquals (p->face.time, -1.0);
+                expectEquals (p->look.preset, juce::String ("Studio"));
+                expectEquals (p->look.vignette, 0.0f);
+            }
+        }
+
+        beginTest ("corrupt or missing JSON gives nothing");
+        {
+            auto folder = library.getChildFile ("Corrupt");
+            folder.createDirectory();
+            expect (! loadProject (folder).has_value());
+            folder.getChildFile ("video.json").replaceWithText ("{ not json");
+            expect (! loadProject (folder).has_value());
+            folder.getChildFile ("video.json").replaceWithText ("[1,2]");
+            expect (! loadProject (folder).has_value());
+        }
+
+        beginTest ("trimmed length runs to the end of the video unless the end is set");
+        {
+            VideoProject p;
+            p.info.duration = 60.0;
+            p.trimStart = 10.0;
+            expectEquals (p.trimmedLength(), 50.0);
+            p.trimEnd = 25.0;
+            expectEquals (p.trimmedLength(), 15.0);
+            p.trimEnd = 5.0;
+            expectEquals (p.trimmedLength(), 0.0);
+        }
+
+        beginTest ("fades are stored as set and applied at no more than half the clip each");
+        {
+            VideoProject p;
+            p.info.duration = 10.0;
+            p.fadeIn = 4.0;
+            p.fadeOut = 9.0;
+            auto back = VideoProject::fromVar (p.toVar(), p.folder);
+            expectEquals (back->fadeIn, 4.0);
+            expectEquals (back->fadeOut, 9.0);
+            auto f = p.effectiveFades();
+            expectEquals (f.first, 4.0);
+            expectEquals (f.second, 5.0);
+            p.fadeIn = -1.0;
+            expectEquals (p.effectiveFades().first, 0.0);
+        }
+
+        beginTest ("a new project folder never reuses a name");
+        {
+            auto a = newProjectFolder ("Reel", library);
+            a.createDirectory();
+            auto b = newProjectFolder ("Reel", library);
+            b.createDirectory();
+            expectEquals (a.getFileName(), juce::String ("Reel"));
+            expectEquals (b.getFileName(), juce::String ("Reel 2"));
+            expectEquals (newProjectFolder ("Reel", library).getFileName(), juce::String ("Reel 3"));
+        }
+
+        beginTest ("recent projects are the folders with a video.json, newest first");
+        {
+            auto root = test::tempDir().getChildFile ("Recent");
+            auto make = [&] (const juce::String& name, int hoursAgo)
+            {
+                auto f = root.getChildFile (name);
+                f.createDirectory();
+                auto json = f.getChildFile ("video.json");
+                json.replaceWithText ("{}");
+                json.setLastModificationTime (juce::Time::getCurrentTime() - juce::RelativeTime::hours (hoursAgo));
+            };
+            make ("Old", 30);
+            make ("New", 1);
+            root.getChildFile ("Empty").createDirectory();
+            make ("Mid", 5);
+
+            auto list = recentProjects (2, root);
+            expectEquals (list.size(), 2);
+            expectEquals (list[0].getFileName(), juce::String ("New"));
+            expectEquals (list[1].getFileName(), juce::String ("Mid"));
+            expectEquals (recentProjects (10, root).size(), 3);
+        }
+    }
+};
+
+static VideoProjectTests videoProjectTests;
+}

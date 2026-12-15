@@ -59,6 +59,7 @@ set(TS_CORE_SOURCES
     src/karaoke/Takes.cpp
     src/karaoke/Transliterate.cpp
     src/video/Ffmpeg.cpp
+    src/video/VideoProject.cpp
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
