@@ -29,11 +29,15 @@ std::optional<VideoInfo> probeVideo (const juce::File& file, juce::String& error
     escaped for both levels of ffmpeg's quoting. Backslashes become slashes, which Windows accepts too. */
 juce::String filterPath (const juce::File& file);
 
+/** The input options that decode on the graphics chip: VideoToolbox on the Mac, D3D11 on Windows, VAAPI or
+    CUDA on Linux when there is one. ffmpeg falls back to software when the chip can't. */
+juce::StringArray hardwareDecoding();
+
 /** One ffmpeg run in a child process, killed with the job. */
 class FfmpegJob
 {
 public:
-    ~FfmpegJob() { kill(); }
+    ~FfmpegJob() { kill(); process.waitForProcessToFinish (2000); }   // the wait reaps it: no zombie left
 
     /** Starts ffmpeg with `args` (the program itself is added). `frames` reads raw output from stdout
         only; otherwise stdout and stderr arrive together. False when ffmpeg is missing or won't start. */
@@ -44,6 +48,9 @@ public:
 
     bool isRunning() { return process.isRunning(); }
     void kill() { process.kill(); }
+
+    /** Waits for ffmpeg to end; true when it ended by itself without an error. */
+    bool finishedOk() { return process.waitForProcessToFinish (10000) && process.getExitCode() == 0; }
 
     /** Seconds done, from a `-progress pipe:1` line (`out_time_us=2500000`); nothing for other lines. */
     static std::optional<double> progressSeconds (const juce::String& line);

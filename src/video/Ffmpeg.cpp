@@ -170,6 +170,17 @@ juce::String filterPath (const juce::File& file)
     return escape (escape (path, "\\':"), "\\',;[] ");
 }
 
+juce::StringArray hardwareDecoding()
+{
+   #if JUCE_MAC
+    return { "-hwaccel", "videotoolbox" };
+   #elif JUCE_WINDOWS
+    return { "-hwaccel", "d3d11va" };
+   #else
+    return { "-hwaccel", "auto" };
+   #endif
+}
+
 bool FfmpegJob::start (juce::StringArray args, bool frames)
 {
     auto tool = findFfmpeg();

@@ -64,17 +64,6 @@ std::vector<Face> decodeYunet (const float* const cls[3], const float* const obj
 
 namespace
 {
-juce::StringArray hardwareDecoding()
-{
-   #if JUCE_MAC
-    return { "-hwaccel", "videotoolbox" };
-   #elif JUCE_WINDOWS
-    return { "-hwaccel", "d3d11va" };
-   #else
-    return { "-hwaccel", "auto" };   // VAAPI or CUDA when the machine has one; ffmpeg falls back to software
-   #endif
-}
-
 constexpr char magic[] = "TSFACES1";
 }
 
