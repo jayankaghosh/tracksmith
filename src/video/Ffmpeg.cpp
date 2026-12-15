@@ -189,7 +189,44 @@ bool FfmpegJob::start (juce::StringArray args, bool frames)
         return false;
 
     args.insert (0, tool->getFullPathName());
-    return process.start (args, frames ? juce::ChildProcess::wantStdOut : juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr);
+    killed = false;
+    exitCode = -1;
+    ended = ! process.start (args, frames ? juce::ChildProcess::wantStdOut : juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr);
+    return ! ended;
+}
+
+bool FfmpegJob::isRunning()
+{
+    if (ended)
+        return false;
+
+    if (process.isRunning())
+        return true;
+
+    // Read once, right after the reap: JUCE forgets a signalled process's status and reports 0 for it later.
+    exitCode = (int) process.getExitCode();
+    ended = true;
+    return false;
+}
+
+void FfmpegJob::kill()
+{
+    // An ended process that isn't reaped yet is a zombie, so its PID can't be reused before isRunning() reaps it.
+    if (isRunning() && process.kill())
+        killed = true;
+}
+
+bool FfmpegJob::wait (int ms)
+{
+    for (auto until = juce::Time::getMillisecondCounter() + (juce::uint32) ms; isRunning();)
+    {
+        if (juce::Time::getMillisecondCounter() >= until)
+            return false;
+
+        juce::Thread::sleep (2);
+    }
+
+    return true;
 }
 
 int FfmpegJob::readSome (void* dest, int bytes)

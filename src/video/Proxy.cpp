@@ -18,8 +18,7 @@ juce::Result makeProxy (const juce::File& video, const VideoInfo& info, const ju
     work.createDirectory();
     struct Cleanup { juce::File dir; ~Cleanup() { dir.deleteRecursively(); } } cleanup { work };
 
-    auto filters = "fps=" + juce::String (info.fps, 6);
-    juce::String toYuv;
+    auto filters = "fps=" + juce::String (info.fps, 6) + ",scale=" + juce::String (w) + ":" + juce::String (h) + ":flags=area";
 
     if (info.transfer == "arib-std-b67")
     {
@@ -29,16 +28,18 @@ juce::Result makeProxy (const juce::File& video, const VideoInfo& info, const ju
         if (cube.getSize() <= 0)
             return juce::Result::fail ("Tracksmith couldn't write its colour file for this HDR video. Check there's free disk space.");
 
-        filters << ",scale=in_color_matrix=bt2020:in_range=tv,format=gbrp16le,lut3d=file=" << filterPath (cube);
-        toYuv = ":out_color_matrix=bt709:out_range=tv";
+        // Resized first, so the 16-bit conversion and the LUT work on a proxy-sized picture, not 4K.
+        filters << ":in_color_matrix=bt2020:in_range=tv,format=gbrp16le,lut3d=file=" << filterPath (cube)
+                << ",scale=out_color_matrix=bt709:out_range=tv";
     }
 
-    filters << ",scale=" << w << ":" << h << ":flags=area" << toYuv << ",format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+    filters << ",format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709";
 
     auto partial = proxy.getSiblingFile (proxy.getFileNameWithoutExtension() + ".partial.mp4");
     auto args = hardwareDecoding();
     args.addArray ({ "-v", "error", "-nostats", "-progress", "pipe:1", "-i", video.getFullPathName(), "-an", "-sn", "-vf", filters,
                      "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", "12",
+                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",   // older ffmpeg tags the file from these, not the frames
                      "-y", "-f", "mp4", partial.getFullPathName() });
 
     FfmpegJob job;

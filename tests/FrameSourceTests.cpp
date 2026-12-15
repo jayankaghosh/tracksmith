@@ -89,9 +89,20 @@ struct FrameSourceTests : juce::UnitTest
 
         beginTest ("a variable frame rate clip gives a constant rate proxy with as many frames as its length");
         {
-            auto vfr = sources.getChildFile ("vfr.mp4");
-            expect (make ({ "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=3", "-vf", "setpts='(N+0.45*mod(N\\,3))/24/TB'",
-                            "-fps_mode", "vfr", "-c:v", "libx264", vfr.getFullPathName() }));
+            // Matroska keeps the jittered times on every ffmpeg from 4.4 (Ubuntu 22.04) on; the fine encoder time base stops
+            // them being rounded back onto a 1/24 grid.
+            auto vfr = sources.getChildFile ("vfr.mkv");
+            expect (make ({ "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=3", "-vf", "settb=1/24000,setpts='(N+0.45*mod(N\\,3))/24/TB'",
+                            "-enc_time_base", "1/24000", "-c:v", "libx264", vfr.getFullPathName() }));
+            auto gaps = juce::StringArray::fromLines (probe (vfr, "packet=pts_time"));
+            gaps.removeEmptyStrings();
+            juce::Array<double> source;
+
+            for (auto& t : gaps)
+                source.add (t.getDoubleValue());
+
+            source.sort();
+            expect (source.size() > 3 && std::abs (source[2] - source[1] - 0.0604) < 0.002, "the test clip isn't variable rate");
             auto vfrInfo = info (vfr);
             auto out = project.getChildFile ("vfr proxy.mp4");
             auto result = makeProxy (vfr, vfrInfo, out, {});
@@ -114,7 +125,10 @@ struct FrameSourceTests : juce::UnitTest
         beginTest ("a sideways phone clip with a rotation flag comes out portrait");
         {
             auto rotated = sources.getChildFile ("rotated.mp4");
-            expect (make ({ "-display_rotation", "90", "-i", count.getFullPathName(), "-c", "copy", rotated.getFullPathName() }));
+            // -display_rotation is ffmpeg 6 on; 4.4 (Ubuntu 22.04) takes the old rotate tag, which newer ones ignore.
+            expect (make ({ "-display_rotation", "90", "-i", count.getFullPathName(), "-c", "copy", "-y", rotated.getFullPathName() })
+                    || make ({ "-i", count.getFullPathName(), "-c", "copy", "-metadata:s:v:0", "rotate=90", "-y", rotated.getFullPathName() }));
+            expectEquals (info (rotated).width, 240);
             auto out = project.getChildFile ("rotated proxy.mp4");
             auto result = makeProxy (rotated, info (rotated), out, {});
             expect (result.wasOk(), result.getErrorMessage());
@@ -128,8 +142,9 @@ struct FrameSourceTests : juce::UnitTest
 
         beginTest ("HLG footage is converted to an ordinary proxy");
         {
+            // Signal level 0.5 grey: writeHlgCube makes it 0.561 (143 of 255); without the conversion it would stay 128.
             auto hlg = sources.getChildFile ("hlg.mp4");
-            expect (make ({ "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=1", "-vf", "setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc",
+            expect (make ({ "-f", "lavfi", "-i", "color=c=0x808080:s=320x240:r=30:d=1", "-vf", "setparams=color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc",
                             "-c:v", "libx264", "-pix_fmt", "yuv420p10le", hlg.getFullPathName() }));
             auto hlgInfo = info (hlg);
             expectEquals (hlgInfo.transfer, juce::String ("arib-std-b67"));
@@ -137,6 +152,10 @@ struct FrameSourceTests : juce::UnitTest
             auto result = makeProxy (hlg, hlgInfo, out, {});
             expect (result.wasOk(), result.getErrorMessage());
             expectEquals (probe (out, "stream=pix_fmt,color_transfer,color_primaries"), juce::String ("yuv420p,bt709,bt709"));
+
+            auto grey = FrameSource (out, 240).stillAt (0.5).getPixelAt (160, 120);
+            expect (std::abs (grey.getRed() - 143) <= 4 && std::abs (grey.getGreen() - 143) <= 4 && std::abs (grey.getBlue() - 143) <= 4,
+                    grey.toDisplayString (false));
         }
 
         beginTest ("a cancelled proxy leaves nothing behind");
@@ -146,6 +165,27 @@ struct FrameSourceTests : juce::UnitTest
             auto result = makeProxy (count, info (count), out, [] (float) { return false; });
             expect (result.failed());
             expectEquals (project.getNumberOfChildFiles (juce::File::findFilesAndDirectories), before);
+        }
+
+        beginTest ("a job that ended is never signalled, and a killed job didn't finish well");
+        {
+            {
+                FfmpegJob job;
+                expect (job.start ({ "-v", "error", "-f", "lavfi", "-i", "color=s=16x16:d=0.1", "-f", "null", "-" }, false));
+                expect (job.finishedOk());   // reaps it
+                job.kill();
+                expect (! job.wasKilled());
+            }   // the destructor doesn't signal it either (it would kill again otherwise)
+
+            {
+                FfmpegJob job;
+                expect (job.start ({ "-v", "error", "-re", "-f", "lavfi", "-i", "color=s=16x16:d=60", "-f", "null", "-" }, false));
+                juce::Thread::sleep (100);
+                job.kill();
+                expect (job.wasKilled());
+                expect (! job.finishedOk());
+                job.kill();   // already reaped: nothing more is sent
+            }
         }
 
         beginTest ("a still is the exact frame at that time");

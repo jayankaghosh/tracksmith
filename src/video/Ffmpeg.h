@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
 #include <optional>
 
 namespace ts
@@ -33,11 +34,13 @@ juce::String filterPath (const juce::File& file);
     CUDA on Linux when there is one. ffmpeg falls back to software when the chip can't. */
 juce::StringArray hardwareDecoding();
 
-/** One ffmpeg run in a child process, killed with the job. */
+/** One ffmpeg run in a child process, killed with the job. JUCE's posix ChildProcess reaps the process when
+    asked whether it runs but keeps its PID and would still signal it, so the job remembers that it ended and
+    never signals a PID the system may have given to another program since. */
 class FfmpegJob
 {
 public:
-    ~FfmpegJob() { kill(); process.waitForProcessToFinish (2000); }   // the wait reaps it: no zombie left
+    ~FfmpegJob() { kill(); wait (2000); }   // the wait reaps it: no zombie left
 
     /** Starts ffmpeg with `args` (the program itself is added). `frames` reads raw output from stdout
         only; otherwise stdout and stderr arrive together. False when ffmpeg is missing or won't start. */
@@ -46,16 +49,25 @@ public:
     /** Waits for up to `bytes` of output; 0 or less once the process has ended. */
     int readSome (void* dest, int bytes);
 
-    bool isRunning() { return process.isRunning(); }
-    void kill() { process.kill(); }
+    bool isRunning();
+
+    /** Stops ffmpeg if it's still running (never signals one that has ended). */
+    void kill();
 
     /** Waits for ffmpeg to end; true when it ended by itself without an error. */
-    bool finishedOk() { return process.waitForProcessToFinish (10000) && process.getExitCode() == 0; }
+    bool finishedOk() { return wait (10000) && ! killed && exitCode == 0; }
+
+    /** True once kill() has signalled the process. */
+    bool wasKilled() const { return killed; }
 
     /** Seconds done, from a `-progress pipe:1` line (`out_time_us=2500000`); nothing for other lines. */
     static std::optional<double> progressSeconds (const juce::String& line);
 
 private:
     juce::ChildProcess process;
+    std::atomic<bool> ended { true }, killed { false };
+    std::atomic<int> exitCode { -1 };
+
+    bool wait (int ms);
 };
 }

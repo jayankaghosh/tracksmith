@@ -96,7 +96,7 @@ void FrameSource::decode (int firstFrame)
         }
 
         if (! image.isValid())
-            image = juce::Image (juce::Image::ARGB, width, height, false);
+            image = juce::Image (juce::Image::ARGB, width, height, false, juce::SoftwareImageType());
 
         if (! readFrame (*job, image))
             return;
@@ -168,7 +168,7 @@ juce::Image FrameSource::stillAt (double seconds)
     args.insert (args.indexOf ("-f"), "1");
 
     FfmpegJob still;
-    juce::Image image (juce::Image::ARGB, width, height, false);
+    juce::Image image (juce::Image::ARGB, width, height, false, juce::SoftwareImageType());
 
     if (! still.start (args, true) || ! readFrame (still, image))
         return {};
