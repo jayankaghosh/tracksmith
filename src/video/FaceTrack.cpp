@@ -1,6 +1,7 @@
 #include "FaceTrack.h"
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace ts
 {
@@ -56,7 +57,7 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
 
     // Where to start: the marked face, or the largest one early on.
     int start = -1;
-    Face first {};
+    const Face* first = nullptr;
 
     if (mark.time >= 0)
     {
@@ -68,8 +69,8 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
                 if (start < 0 && f >= 0 && f < n && ! faces[(size_t) f].empty())
                 {
                     start = f;
-                    first = *std::min_element (faces[(size_t) f].begin(), faces[(size_t) f].end(),
-                                               [&] (auto& a, auto& b) { return distance (a, mark.x, mark.y) < distance (b, mark.x, mark.y); });
+                    first = &*std::min_element (faces[(size_t) f].begin(), faces[(size_t) f].end(),
+                                                [&] (auto& a, auto& b) { return distance (a, mark.x, mark.y) < distance (b, mark.x, mark.y); });
                 }
     }
     else
@@ -79,8 +80,8 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
 
         for (int f = from; f < from + juce::jmax (1, n / 10) && f < n; ++f)
             for (auto& face : faces[(size_t) f])
-                if (start < 0 || face.size > first.size)
-                    start = f, first = face;
+                if (start < 0 || face.size > first->size)
+                    start = f, first = &face;
     }
 
     if (start < 0)
@@ -91,131 +92,133 @@ FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark
         return path;
     }
 
-    // Walk away from the start both ways, keeping to the same face. Other people are remembered as
-    // rivals (at their last place, for 5 s after they were last seen, even when the detector misses
-    // them) and never taken, so while the followed face is gone the path holds rather than moving to
-    // someone else. A rival unseen for over `settle` no longer holds off a face the followed one could be.
-    std::vector<const Face*> kept ((size_t) n, nullptr);
-    kept[(size_t) start] = &first;
-    auto window = (size_t) juce::jmax (1, (int) std::lround (5 * fps));   // sizes of the last 5 s: a singer may step closer
     auto longSide = (float) juce::jmax (width, height);
-    auto speed = 0.5f * longSide;                                         // how far a face can move per second
-    auto settle = juce::jmax (1, (int) std::lround (0.5 * fps));         // a face far away must stay this long, alone
+    auto speed = 0.5f * longSide / (float) fps;                         // how far a face can move per frame
+    auto window = juce::jmax (1, (int) std::lround (5 * fps));          // the longest gap one person is joined across
+    auto settle = juce::jmax (1, (int) std::lround (0.5 * fps));        // a stand-in must be alone this long
+    auto maxMiss = (int) std::lround (0.25 * fps);                      // frames a tracklet may skip
 
-    auto othersIn = [&] (int f, const Face* followed)
+    // 1. Tracklets: each detection joins the nearest recent tracklet within a tight reach, nearest pairs first.
+    struct Tracklet { int firstFrame, lastFrame; const Face* firstFace; const Face* lastFace; int next = -1, prev = -1; };
+    std::vector<Tracklet> tracks;
+    std::vector<std::vector<int>> trackOf (faces.size());   // per frame, per face: its tracklet
+    std::vector<int> open;
+
+    for (int f = 0; f < n; ++f)
     {
-        std::vector<Face> others;
+        auto& here = faces[(size_t) f];
+        trackOf[(size_t) f].assign (here.size(), -1);
+        open.erase (std::remove_if (open.begin(), open.end(), [&] (int t) { return f - tracks[(size_t) t].lastFrame > maxMiss + 1; }), open.end());
+        std::vector<std::tuple<float, int, int>> pairs;   // distance, tracklet, face
 
-        for (auto& face : faces[(size_t) f])
-            if (&face != followed && distance (face, followed->cx, followed->cy) > 0.5f * followed->size)
-                others.push_back (face);
-
-        return others;
-    };
-
-    std::vector<std::pair<Face, int>> rivals;   // last place, frame last seen
-
-    // Each face moves the nearest rival within `near` there, or becomes a new rival; old ones go.
-    auto noteRivals = [&] (const std::vector<Face>& others, int f, float near)
-    {
-        for (auto& face : others)
+        for (auto t : open)
         {
-            auto r = std::min_element (rivals.begin(), rivals.end(), [&] (auto& a, auto& b)
-                                       { return distance (face, a.first.cx, a.first.cy) < distance (face, b.first.cx, b.first.cy); });
+            auto& tr = tracks[(size_t) t];
+            auto& a = *tr.lastFace;
+            auto gate = a.size * (0.5f + 0.1f * (float) (f - tr.lastFrame - 1));
 
-            if (r != rivals.end() && distance (face, r->first.cx, r->first.cy) <= near)
-                *r = { face, f };
-            else
-                rivals.push_back ({ face, f });
+            for (size_t i = 0; i < here.size(); ++i)
+                if (auto d = distance (here[i], a.cx, a.cy); d <= gate && here[i].size >= 0.7f * a.size && here[i].size <= 1.4f * a.size)
+                    pairs.emplace_back (d, t, (int) i);
         }
 
-        rivals.erase (std::remove_if (rivals.begin(), rivals.end(), [&] (auto& r) { return (size_t) std::abs (f - r.second) > window; }),
-                      rivals.end());
+        std::sort (pairs.begin(), pairs.end());
+        std::vector<int> fed;
+
+        for (auto [d, t, i] : pairs)
+            if (trackOf[(size_t) f][(size_t) i] < 0 && std::find (fed.begin(), fed.end(), t) == fed.end())
+            {
+                trackOf[(size_t) f][(size_t) i] = t;
+                tracks[(size_t) t].lastFrame = f;
+                tracks[(size_t) t].lastFace = &here[(size_t) i];
+                fed.push_back (t);
+            }
+
+        for (size_t i = 0; i < here.size(); ++i)
+            if (trackOf[(size_t) f][i] < 0)
+            {
+                trackOf[(size_t) f][i] = (int) tracks.size();
+                open.push_back ((int) tracks.size());
+                tracks.push_back ({ f, f, &here[i], &here[i] });
+            }
+    }
+
+    // 2. Identities: a tracklet that starts after another ended, near where it could have got to and
+    // of a similar size, continues it. Cheapest links first; the cost is the distance plus how long the
+    // face was lost (in `speed` units), so the most recently lost face is preferred, and when every lost
+    // face finds a new tracklet the times cancel out and distance decides. Tracklets are in start order.
+    std::vector<std::tuple<float, int, int>> links;   // cost, from, to
+
+    for (size_t a = 0; a < tracks.size(); ++a)
+    {
+        auto& from = tracks[a];
+        auto b = std::partition_point (tracks.begin(), tracks.end(), [&] (auto& t) { return t.firstFrame <= from.lastFrame; }) - tracks.begin();
+
+        for (; b < (std::ptrdiff_t) tracks.size() && tracks[(size_t) b].firstFrame - from.lastFrame <= window; ++b)
+        {
+            auto& p = *from.lastFace;
+            auto& q = *tracks[(size_t) b].firstFace;
+            auto gap = (float) (tracks[(size_t) b].firstFrame - from.lastFrame);
+            auto d = distance (q, p.cx, p.cy);
+
+            if (q.size >= 0.6f * p.size && q.size <= 1.6f * p.size && d <= p.size + std::min (0.25f * longSide, speed * gap))
+                links.emplace_back (d + speed * gap, (int) a, (int) b);
+        }
+    }
+
+    std::sort (links.begin(), links.end());
+
+    for (auto [c, a, b] : links)
+        if (tracks[(size_t) a].next < 0 && tracks[(size_t) b].prev < 0)
+            tracks[(size_t) a].next = b, tracks[(size_t) b].prev = a;
+
+    std::vector<int> identity (tracks.size());
+
+    for (size_t t = 0; t < tracks.size(); ++t)   // a chain's first tracklet comes first, so its id is set
+        identity[t] = tracks[t].prev < 0 ? (int) t : identity[(size_t) tracks[t].prev];
+
+    auto idOf = [&] (int f, size_t i) { return identity[(size_t) trackOf[(size_t) f][i]]; };
+    auto followed = idOf (start, (size_t) (first - faces[(size_t) start].data()));
+
+    // 3. The followed person's faces; anyone ever in a frame with them is someone else, for good.
+    std::vector<const Face*> kept ((size_t) n, nullptr);
+    std::vector<char> beside (tracks.size(), 0);
+    std::vector<float> sizes;
+
+    for (int f = 0; f < n; ++f)
+        for (size_t i = 0; i < faces[(size_t) f].size(); ++i)
+            if (idOf (f, i) == followed)
+            {
+                kept[(size_t) f] = &faces[(size_t) f][i];
+                sizes.push_back (kept[(size_t) f]->size);
+
+                for (size_t j = 0; j < faces[(size_t) f].size(); ++j)
+                    beside[(size_t) idOf (f, j)] = 1;
+            }
+
+    // 4. While they are gone, the path holds, except for a person never seen beside them who is the only
+    // face in the picture for half a second: they can't be told from the singer coming back.
+    auto typical = median (sizes);
+    auto standIn = [&] (int f)
+    {
+        auto& here = faces[(size_t) f];
+        return kept[(size_t) f] == nullptr && here.size() == 1 && ! beside[(size_t) idOf (f, 0)]
+                    && here[0].size >= 0.6f * typical && here[0].size <= 1.6f * typical ? idOf (f, 0) : -1;
     };
 
-    // Both walks start knowing the people beside the start face, also from the nearest frame either
-    // side that shows more than one face (the start frame may have missed someone).
-    for (int step : { -1, 1 })
-        for (int g = start + step; g >= 0 && g < n && (size_t) std::abs (g - start) <= window; g += step)
-            if (faces[(size_t) g].size() > 1)
-            {
-                auto& near = *std::min_element (faces[(size_t) g].begin(), faces[(size_t) g].end(), [&] (auto& a, auto& b)
-                                                { return distance (a, first.cx, first.cy) < distance (b, first.cx, first.cy); });
-                noteRivals (othersIn (g, &near), g, first.size);
-                break;
-            }
-
-    noteRivals (othersIn (start, &first), start, first.size);
-    auto startRivals = rivals;
-
-    for (int step : { 1, -1 })
+    for (int f = 0; f < n;)
     {
-        std::vector<float> sizes { first.size };
-        rivals = startRivals;
-        auto last = start;
+        auto who = standIn (f);
+        auto end = f + 1;
 
-        for (int f = start + step; f >= 0 && f < n; f += step)
-        {
-            auto& prev = *kept[(size_t) last];
-            auto typical = median (std::vector<float> (sizes.end() - (std::ptrdiff_t) std::min (sizes.size(), window), sizes.end()));
-            auto reach = typical + std::min (0.25f * longSide, speed * (float) std::abs (f - last) / (float) fps);
-            auto similar = [&] (const Face& face) { return face.size >= 0.6f * typical && face.size <= 1.6f * typical; };
-            auto isRival = [&] (const Face& face)
-            {
-                auto d = distance (face, prev.cx, prev.cy);
-                auto couldBeIt = similar (face) && d <= reach;
+        while (who >= 0 && end < n && standIn (end) == who)
+            ++end;
 
-                return std::any_of (rivals.begin(), rivals.end(), [&] (auto& r)
-                                    { return distance (face, r.first.cx, r.first.cy) < d && (! couldBeIt || std::abs (f - r.second) <= settle); });
-            };
+        if (who >= 0 && end - f >= settle)
+            for (int g = f; g < end; ++g)
+                kept[(size_t) g] = &faces[(size_t) g][0];
 
-            const Face* best = nullptr;
-
-            for (auto& face : faces[(size_t) f])
-            {
-                auto d = distance (face, prev.cx, prev.cy);
-
-                if (similar (face) && d <= reach && ! isRival (face)
-                    && (best == nullptr || d < distance (*best, prev.cx, prev.cy)))
-                    best = &face;
-            }
-
-            // Out of reach: picked up again only when it's the one face in the picture, for half a second.
-            if (best == nullptr && faces[(size_t) f].size() == 1 && similar (faces[(size_t) f][0]) && ! isRival (faces[(size_t) f][0]))
-            {
-                auto* lone = &faces[(size_t) f][0];
-                auto stays = true;
-
-                for (int g = f + step, k = 1; k < settle && stays; g += step, ++k)
-                {
-                    stays = g >= 0 && g < n && faces[(size_t) g].size() == 1
-                            && distance (faces[(size_t) g][0], lone->cx, lone->cy) <= typical;
-                    lone = stays ? &faces[(size_t) g][0] : lone;
-                }
-
-                if (stays)
-                    best = &faces[(size_t) f][0];
-            }
-
-            if (best != nullptr)
-            {
-                kept[(size_t) f] = best;
-                sizes.push_back (best->size);
-                noteRivals (othersIn (f, best), f, reach);
-                last = f;
-            }
-            else
-            {
-                // Follow the rivals as they move.
-                std::vector<Face> seen;
-
-                for (auto& face : faces[(size_t) f])
-                    if (isRival (face))
-                        seen.push_back (face);
-
-                noteRivals (seen, f, reach);
-            }
-        }
+        f = end;
     }
 
     // Fill the gaps by easing from one found face to the next (holding at the ends), then smooth.

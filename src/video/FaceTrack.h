@@ -14,9 +14,10 @@ struct FacePath
 
 /** Follows one face through `faces` (one list per frame, source pixels). It starts from the marked
     face (the one nearest the mark on the marked frame) or, with no mark, the largest face in the first
-    10 % of frames, and keeps to it frame by frame: the nearest face of a similar size close enough to
-    where it was. Frames without it are filled by easing between the frames either side; then the path
-    is smoothed with a Gaussian of `smoothSeconds`. */
+    10 % of frames. Detections are linked into tracklets, tracklets into people; the marked person is
+    followed, and anyone ever seen in the same frame as them is never taken. Frames without them are
+    filled by easing between the frames either side; then the path is smoothed with a Gaussian of
+    `smoothSeconds`. */
 FacePath followFace (const std::vector<std::vector<Face>>& faces, const FaceMark& mark, double fps,
                      int width, int height, double smoothSeconds = 0.6);
 

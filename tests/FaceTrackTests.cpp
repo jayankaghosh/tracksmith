@@ -215,6 +215,73 @@ struct FaceTrackTests : juce::UnitTest
             expectWithinAbsoluteError (path.cx[200], 1700.0f, 1.0f);
         }
 
+        beginTest ("after a dark stage where both people are lost, the other person coming back first is not taken");
+        {
+            auto faces = line (300, 500, 500, 500, 500);
+
+            for (auto& f : faces) f.push_back ({ 800, 500, 200, 0.95f });
+            for (size_t i = 100; i < 125; ++i) faces[i].clear();
+            faces[125].erase (faces[125].begin());   // the other person is back a frame before the singer
+
+            auto later = faces;   // the singer lost a few frames after the other person
+            for (size_t i = 100; i < 103; ++i) later[i] = { { 500, 500, 200, 0.9f } };
+
+            for (auto* f : { &faces, &later })
+            {
+                auto path = followFace (*f, { 1.0, 500, 500 }, fps, W, H, 0.0);
+
+                for (size_t i = 0; i < path.cx.size(); ++i)
+                    expect (std::abs (path.cx[i] - 500) < 1.0f, "frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+            }
+        }
+
+        beginTest ("a singer who walks away from the start keeps being followed when someone enters where they began");
+        {
+            auto faces = line (101, 500, 500, 1200, 500);
+            faces.resize (200, { { 1200, 500, 200, 0.9f } });
+
+            for (size_t i = 100; i < 200; ++i) faces[i].push_back ({ 600, 500, 200, 0.95f });
+
+            auto path = followFace (faces, { 0.0, 500, 500 }, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[100], 1200.0f, 1.0f);
+
+            for (size_t i = 100; i < 200; ++i)
+                expectWithinAbsoluteError (path.cx[i], 1200.0f, 1.0f);
+        }
+
+        beginTest ("the singer coming back near another person who is still in view is followed, not held forever");
+        {
+            auto faces = line (300, 500, 500, 500, 500);
+
+            for (size_t i = 100; i < 110; ++i) faces[i].clear();
+            for (size_t i = 110; i < 300; ++i) faces[i][0].cx = 750;
+            for (auto& f : faces) f.push_back ({ 900, 500, 200, 0.95f });
+
+            auto path = followFace (faces, { 1.0, 500, 500 }, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[200], 750.0f, 1.0f);
+            expectWithinAbsoluteError (path.cx[299], 750.0f, 1.0f);
+
+            for (size_t i = 0; i < path.cx.size(); ++i)
+                expect (path.cx[i] <= 751.0f, "frame " + juce::String ((int) i) + " went to " + juce::String (path.cx[i]));
+        }
+
+        beginTest ("known limit: a face never seen beside the singer, alone for half a second in a long gap, is taken for them");
+        {
+            auto faces = line (300, 500, 500, 500, 500);
+
+            for (size_t i = 100; i < 300; ++i) faces[i].clear();
+
+            auto shortVisit = faces;
+            for (size_t i = 150; i < 160; ++i) shortVisit[i].push_back ({ 1300, 500, 200, 0.9f });   // 0.4 s: not taken
+            for (size_t i = 150; i < 175; ++i) faces[i].push_back ({ 1300, 500, 200, 0.9f });        // 1 s: taken
+
+            auto path = followFace (faces, { 1.0, 500, 500 }, fps, W, H, 0.0);
+            expectWithinAbsoluteError (path.cx[160], 1300.0f, 1.0f);
+
+            for (auto x : followFace (shortVisit, { 1.0, 500, 500 }, fps, W, H, 0.0).cx)
+                expectWithinAbsoluteError (x, 500.0f, 1.0f);
+        }
+
         beginTest ("a face missing at the start and end holds its first and last place");
         {
             auto faces = line (100, 700, 400, 700, 400);
