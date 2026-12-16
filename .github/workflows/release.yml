@@ -43,6 +43,16 @@ jobs:
           echo "LD_LIBRARY_PATH=$sdk/lib" >> "$GITHUB_ENV"
           echo "$sdk/bin" >> "$GITHUB_PATH"
           "$sdk/bin/glslc" --version
+          # The SDK has SPIRV-Headers' headers but not its CMake package, which whisper.cpp asks for.
+          [ -f "$sdk/include/spirv/unified1/spirv.hpp" ] || { echo "::error::SPIRV headers missing from the SDK"; exit 1; }
+          mkdir -p "$sdk/share/cmake/SPIRV-Headers"
+          cat > "$sdk/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake" <<'EOF'
+          if(NOT TARGET SPIRV-Headers::SPIRV-Headers)
+              add_library(SPIRV-Headers::SPIRV-Headers INTERFACE IMPORTED)
+              set_target_properties(SPIRV-Headers::SPIRV-Headers PROPERTIES
+                  INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../../../include")
+          endif()
+          EOF
 
       - name: Fetch karaoke files
         run: tools/fetch-karaoke-linux.sh
