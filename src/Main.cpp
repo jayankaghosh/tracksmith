@@ -6,6 +6,7 @@
 #include "ui/SongWindows.h"
 #include "ui/StartScreen.h"
 #include "ui/KaraokeView.h"
+#include "ui/VideoView.h"
 #include "ui/SetupWindow.h"
 #include "ui/Theme.h"
 #include "core/LinuxAudio.h"
@@ -53,6 +54,8 @@ public:
         useLowLatencyBufferOnce();
         context = std::make_unique<AppContext> (*engine, properties);
         context->openSetup = [this] { showSetup(); };
+        context->switchToVideo = [this] { switchTo (StartScreen::Mode::video); };
+        context->videoOpen = [this] { return video != nullptr; };
         showStart();
 
         // The first time, and whenever something is still missing until it has been seen once.
@@ -65,6 +68,7 @@ public:
         setupWindow = nullptr;
         startWindow = nullptr;
         karaoke = nullptr;   // saves its song
+        video = nullptr;     // saves its project
 
         if (windows != nullptr)
             windows->closeAll();   // saves every song
@@ -126,8 +130,8 @@ private:
                                                      [this] { showSetup(); });
     }
 
-    /** Opens Studio or Karaoke in its own window, or brings it forward; the other stays open. Called
-        from buttons inside windows, so it happens just after the click. */
+    /** Opens Studio, Karaoke or Video in its own window, or brings it forward; the others stay open.
+        Called from buttons inside windows, so it happens just after the click. */
     void switchTo (StartScreen::Mode mode)
     {
         juce::MessageManager::callAsync ([this, mode]
@@ -150,6 +154,12 @@ private:
                 return;
             }
 
+            if (mode == StartScreen::Mode::video)
+            {
+                showVideo();
+                return;
+            }
+
             if (karaoke != nullptr)
             {
                 karaoke->toFront (true);
@@ -161,8 +171,8 @@ private:
             karaoke->onSwitchToStudio = [this] { switchTo (StartScreen::Mode::studio); };
             karaoke->onClose = [this]
             {
-                // With song windows open, only Karaoke closes; on its own, closing it quits.
-                if (windows == nullptr || windows->size() == 0)
+                // With song windows or Video open, only Karaoke closes; on its own, closing it quits.
+                if ((windows == nullptr || windows->size() == 0) && video == nullptr)
                 {
                     systemRequestedQuit();
                     return;
@@ -174,6 +184,30 @@ private:
                 juce::MessageManager::callAsync ([this] { karaoke = nullptr; });   // saves its song
             };
         });
+    }
+
+    void showVideo()
+    {
+        if (video != nullptr)
+        {
+            video->toFront (true);
+            return;
+        }
+
+        video = std::make_unique<VideoWindow> (*context);
+        video->onSwitchToStudio = [this] { switchTo (StartScreen::Mode::studio); };
+        video->onSwitchToKaraoke = [this] { switchTo (StartScreen::Mode::karaoke); };
+        video->onClose = [this]
+        {
+            // With song windows or Karaoke open, only Video closes; on its own, closing it quits.
+            if ((windows == nullptr || windows->size() == 0) && karaoke == nullptr)
+            {
+                systemRequestedQuit();
+                return;
+            }
+
+            juce::MessageManager::callAsync ([this] { video = nullptr; });   // saves its project
+        };
     }
 
     /** Earlier builds (and CoreAudio's default) opened devices at 512 samples, which is clearly
@@ -207,6 +241,7 @@ private:
     std::unique_ptr<SongWindows> windows;
     std::unique_ptr<StartWindow> startWindow;
     std::unique_ptr<KaraokeWindow> karaoke;
+    std::unique_ptr<VideoWindow> video;
     std::unique_ptr<SetupWindow> setupWindow;
 };
 }

@@ -173,6 +173,23 @@ Keyboard shortcuts for the common actions (space = play/stop, R = record, S/M = 
 - Offline render tests: build a small project in code, render it, check the output (length, silence where expected, peak and LUFS levels).
 - A manual checklist run with the real Focusrite: latency feel, recording alignment, unplugging mid-session, a crashing plugin.
 
+### 7.15 Video
+
+Put your song and your camera together: synced, trimmed, faded, vertical for Reels, and graded. Video is a third card on the start screen, in its own window with its own menu, like Karaoke; Studio, Karaoke and Video can all be open.
+
+- Import: drop or choose a video (MOV, MP4 or M4V; anything ffmpeg reads, including iPhone HEVC and HLG) and a song (any audio file Tracksmith reads, or a Studio export). The song is optional: without one, the camera's own sound is used.
+- Sync: the song is lined up with the camera's sound automatically. The offset is shown ("Song starts 2.48 s into the video") with Earlier and Later nudges (10 ms, Shift for one frame) and a Sync again button. If no confident match is found, it says so and leaves the song at 0.
+- Trim: drag the start and end of the clip on the timeline; the song is cut to the same range. A time readout shows the length.
+- Fades: handles on the clip's top corners, like Studio's clips; one fade-in and one fade-out, applied to picture (to black) and sound together. Defaults: 1.0 s in, 2.0 s out.
+- Shape: Landscape or Portrait, preselected from the source's displayed orientation (width at least height is Landscape). Each has format presets in a dropdown, the first being the default. Landscape: YouTube 16:9 (1920x1080), YouTube 4K 16:9 (3840x2160, offered only when the source's largest 16:9 crop is at least 2160 tall), Cinematic 2.39:1 (1920x804) and Square 1:1 (1080x1080). Portrait: Reels / Shorts / TikTok 9:16 (1080x1920), Instagram post 4:5 (1080x1350) and Square 1:1 (1080x1080). Old projects open as Landscape / YouTube 16:9 or Portrait / Reels.
+- Zoom: 1.0x to 2.0x with a live readout ("1.4x"), starting at 1.0x in every format and saved per project. 1.0x is the largest crop of the output's shape that fits the source; when the output's shape matches the source's at 1.0x there is no crop at all (the whole frame).
+- Face follow: after import, a background pass finds faces ("Finding your face... 40%"). Whenever the crop follows a face (any crop other than the whole frame), a Pick face button is shown: clicking a face in the preview (or just clicking while paused) marks whose face to follow; with one face it is picked automatically. The face sits 0.30 from the top of the crop, which pans smoothly (0.6 s) and never leaves the picture. Anyone seen beside the singer is never followed.
+- Look: presets Natural (no change), Studio (the default), Moody and Warm are starting points; eight sliders are always shown and live: Brightness, Contrast, Highlights, Shadows, Saturation, Warmth, Tint (green to magenta) and Vignette. Moving a slider shows the preset label as "Custom"; double-clicking a slider resets it, and Back to preset clears them all. The preview shows exactly what export makes, and a Before/After hold button compares.
+- Export: one button. MP4, H.264 (CRF 17), AAC 256 kbps, to `~/Music/Tracksmith Exports/<video name>.mp4`, never overwriting ("name 2.mp4"), with a progress bar and Cancel and "Show in Finder" ("Show in Explorer" on Windows, "Show in Files" on Linux) when done. It runs in the background and the window stays usable.
+- Saved: each video project autosaves as a folder in `~/Music/Tracksmith/Video/<name>/` (`video.json`, the face path cache and a proxy). New video and Open recent are in the window menu; the last one reopens with the window.
+- Setup: a Video tools (ffmpeg) item. On the Mac it installs ffmpeg with one click through Homebrew. On Windows and Linux it shows the one-line command that installs ffmpeg (`winget install Gyan.FFmpeg`, `sudo apt install ffmpeg`), and its Install button fetches the face finder's model (faces are found with Apple's Vision on the Mac, so there is nothing to fetch there). Until ffmpeg is installed the Video window shows an "Install video tools" button that opens Setup.
+- All video work happens in ffmpeg and ffprobe child processes, never inside the app, so a bad file can't crash Tracksmith; they are stopped when a job is cancelled or the window closes. Frames are streamed, never collected, so memory stays flat for any file size.
+
 ## 8. Build order for phase 1
 
 1. Engine skeleton: app window, audio device settings, play a file, record one track and play it back.

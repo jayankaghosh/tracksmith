@@ -238,7 +238,19 @@ void Theme::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, flo
     g.setColour (colours::raised2);
     g.fillRoundedRectangle (track, 2.0f);
     g.setColour (s.findColour (juce::Slider::trackColourId));
-    g.fillRoundedRectangle (track.withRight (pos), 2.0f);
+
+    if (s.getProperties()["centred"])   // a value around 0: filled from the centre mark
+    {
+        auto mid = track.getCentreX();
+        g.fillRoundedRectangle (track.withLeft (juce::jmin (mid, pos)).withRight (juce::jmax (mid, pos)), 2.0f);
+        g.setColour (colours::faint);
+        g.fillRect (mid - 0.5f, track.getY() - 3.0f, 1.0f, 10.0f);
+    }
+    else
+    {
+        g.fillRoundedRectangle (track.withRight (pos), 2.0f);
+    }
+
     g.setColour (colours::faderCap);
     g.fillEllipse (pos - 5.0f, y + h * 0.5f - 5.0f, 10.0f, 10.0f);
 }

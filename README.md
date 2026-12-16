@@ -22,7 +22,7 @@ Tracksmith was built entirely with **Claude**, for my own use, shaped one sessio
 
 ---
 
-## Two ways to make music
+## Three ways to make music
 
 ### 🎚️ Studio: record, mix, finish
 
@@ -46,6 +46,17 @@ Tracksmith was built entirely with **Claude**, for my own use, shaped one sessio
 - **Everyone gets a turn.** Every recording is kept as its own take, so friends can sing the same song after you. Name each take, set its volume, give it its own effects, or play two together for a duet.
 - **Your songs, ready next time.** Every song you've prepared waits in your library and opens instantly.
 
+### 🎬 Video: your song, on camera
+
+<img src="docs/images/video.png" alt="Video: the camera's picture cropped to 9:16 on the singer's face, with the look sliders and the song lined up under it" width="100%">
+
+- **Your song and your camera, in sync.** Drop in a video and your finished song, and Tracksmith lines the song up with the camera's sound for you. Nudge it earlier or later if you like.
+- **Trim and fade.** Drag the start and end of the clip, and pull the fade handles on its corners. Picture and sound fade together.
+- **The right shape for every site.** Landscape for YouTube (or 4K, when your camera shot it), Cinematic and Square; Portrait for Reels, Shorts and TikTok, or an Instagram post.
+- **It follows your face.** The crop keeps the singer in frame as they move, and Zoom brings you closer. Pick whose face to follow when there's more than one person.
+- **Look your best.** Start from Natural, Studio, Moody or Warm, then fine-tune with eight sliders: brightness, contrast, highlights, shadows, saturation, warmth, tint and vignette. What you see is exactly what you get.
+- **One click to share.** Export a ready-to-post MP4 while you keep working.
+
 ---
 
 ## Set up in one click
@@ -54,7 +65,7 @@ Tracksmith was built entirely with **Claude**, for my own use, shaped one sessio
 <img src="docs/images/setup.png" alt="Setup: everything Tracksmith needs, checked and installed" width="70%">
 </div>
 
-The first time you open Tracksmith, it checks what it needs: microphone access, the vocal remover, song links and lyrics-by-listening. Anything missing installs with one click, straight from its official source.
+The first time you open Tracksmith, it checks what it needs: microphone access, the vocal remover, song links, lyrics-by-listening and the video tools. Anything missing installs with one click, straight from its official source.
 
 ---
 

@@ -70,6 +70,10 @@ struct AppContext
     std::function<bool()> karaokeOpen;
     /** Leaves Studio for Karaoke mode (set by the app). */
     std::function<void()> switchToKaraoke;
+    /** True while the Video window is open: closing the last song window then leaves the app running. */
+    std::function<bool()> videoOpen;
+    /** Opens the Video window or brings it forward (set by the app). */
+    std::function<void()> switchToVideo;
     /** Shows a message in whatever windows are open (set by the mode that is showing). */
     std::function<void (const juce::String&)> notify;
 

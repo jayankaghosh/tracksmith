@@ -31,11 +31,12 @@ if [[ -d "$BUILD/bin" ]]; then
     cp -a "$BUILD"/bin/libggml-*.so "$app/usr/bin/"
 fi
 
-# ONNX Runtime with its providers (CUDA loads only where the machine has it), and the vocals model.
+# ONNX Runtime with its providers (CUDA loads only where the machine has it), the vocals model and the face detector.
 ort=third_party/onnxruntime/linux-x64/lib
 if [[ -f "$ort/libonnxruntime.so.1" ]]; then
     cp -a "$ort"/libonnxruntime.so.1 "$ort"/libonnxruntime_providers_*.so "$app/usr/lib/"
-    cp third_party/models/htdemucs_ft_vocals_fp16weights.onnx "$app/usr/share/tracksmith/Models/"
+    cp third_party/models/htdemucs_ft_vocals_fp16weights.onnx third_party/models/face_detection_yunet_2023mar.onnx \
+        "$app/usr/share/tracksmith/Models/"
 fi
 
 # Everything finds what it needs inside the AppImage, never in the build folder.

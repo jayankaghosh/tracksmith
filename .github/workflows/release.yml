@@ -94,7 +94,7 @@ jobs:
         run: |
           $out = 'Tracksmith-Windows-x64'
           Copy-Item -Recurse build\Tracksmith_artefacts\Release $out
-          foreach ($need in 'Tracksmith.exe', 'onnxruntime.dll', 'Models\htdemucs_ft_vocals_fp16weights.onnx') {
+          foreach ($need in 'Tracksmith.exe', 'onnxruntime.dll', 'Models\htdemucs_ft_vocals_fp16weights.onnx', 'Models\face_detection_yunet_2023mar.onnx') {
               if (-not (Test-Path "$out\$need")) { throw "missing from the build: $need" }
           }
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath

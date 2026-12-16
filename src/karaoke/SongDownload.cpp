@@ -247,15 +247,4 @@ DownloadResult downloadSong (const juce::String& link, const juce::File& folder,
 
     return { juce::File (file), {} };
 }
-
-#if JUCE_LINUX
-std::optional<juce::File> findFfmpeg()
-{
-    for (auto* place : { "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg" })
-        if (juce::File f (place); f.existsAsFile())
-            return f;
-
-    return std::nullopt;
-}
-#endif
 }

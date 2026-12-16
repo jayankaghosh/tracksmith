@@ -1,13 +1,17 @@
 // Renders the main window off-screen to a PNG, for checking the interface without
 // launching (or disturbing) the app. Usage: TracksmithSnapshot <song.tracksmith> <out.png> [width height]
 // Also: --start <out.png> (the start screen), and --karaoke <karaoke song folder, or -> <out.png> [seconds]
-// (karaoke mode on that song, at that moment, after its lyrics have been looked up).
+// (karaoke mode on that song, at that moment, after its lyrics have been looked up), and
+// --video <video project folder, a video file, or -> <out.png> [song|-] [seconds] [portrait] (the Video window;
+// a video file is imported into a scratch library first, with the song if given). After those, "small": the window
+// at its smallest size; "new": New Video after loading, back to the empty window).
 
 #include <JuceHeader.h>
 #include "core/EngineSetup.h"
 #include "ui/MainWindow.h"
 #include "ui/StartScreen.h"
 #include "ui/KaraokeView.h"
+#include "ui/VideoView.h"
 #include "ui/LyricsFinder.h"
 #include "ui/SetupWindow.h"
 #include "ui/Sheet.h"
@@ -111,6 +115,62 @@ int main (int argc, char** argv)
         }
 
         engine = nullptr;
+        return 0;
+    }
+
+    if (juce::String (argv[1]) == "--video" && argc > 3)
+    {
+        {
+            ts::AppContext app (*engine, properties);
+            ts::VideoView view (app, settingsDir.getChildFile ("Video"));
+            view.setSize (1440, 900);
+            auto arg = [&] (int i) { return argc > i ? juce::String (argv[i]) : juce::String(); };
+            auto input = juce::File::getCurrentWorkingDirectory().getChildFile (arg (2));
+            auto wait = [] (int ms) { for (int i = 0; i < ms / 20; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20); };
+
+            if (input.isDirectory())
+                view.open (input);
+            else if (input.existsAsFile())
+                view.importVideo (input, arg (4).isNotEmpty() && arg (4) != "-" ? juce::File::getCurrentWorkingDirectory().getChildFile (arg (4)) : juce::File());
+
+            // The preview copy, the song lined up and the faces found, then the moment to show.
+            for (int i = 0; i < 6000 && view.videoController().busy(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+
+            // "portrait": the crop that follows the face, zoomed to 1.4x, with a look moved off its preset.
+            if (arg (6) == "portrait" && view.videoController().isOpen())
+            {
+                auto& c = view.videoController();
+                c.setOrientation (ts::Orientation::portrait);
+                c.setFraming (0.4f);
+                auto look = c.project().look;
+                look.shadows = 0.25f;
+                look.warmth = -0.2f;
+                c.setLook (look);
+            }
+
+            wait (1500);   // the timeline's pictures, one at a time
+
+            // Without an audio device the transport slips back to 0 soon after a seek: show the moment at once.
+            if (view.videoController().isOpen())
+                view.seek (arg (5).isNotEmpty() ? arg (5).getDoubleValue() : view.videoController().project().info.duration * 0.4);
+
+            wait (100);
+
+            if (arg (7) == "small")
+                view.setSize (1040, 680);
+
+            if (arg (7) == "new")
+            {
+                view.newVideo();
+                wait (200);
+            }
+
+            write (view, juce::File::getCurrentWorkingDirectory().getChildFile (arg (3)));
+        }
+
+        engine = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
         return 0;
     }
 

@@ -58,6 +58,18 @@ set(TS_CORE_SOURCES
     src/karaoke/KaraokeLibrary.cpp
     src/karaoke/Takes.cpp
     src/karaoke/Transliterate.cpp
+    src/video/Ffmpeg.cpp
+    src/video/VideoProject.cpp
+    src/video/AudioSync.cpp
+    src/video/FaceFinder.cpp
+    src/video/FaceTrack.cpp
+    src/video/VideoLook.cpp
+    src/video/Proxy.cpp
+    src/video/FrameSource.cpp
+    src/video/VideoController.cpp
+    src/video/VideoExport.cpp
+    $<$<PLATFORM_ID:Darwin>:${CMAKE_CURRENT_SOURCE_DIR}/src/video/FaceFinder_mac.mm>
+    $<$<NOT:$<PLATFORM_ID:Darwin>>:${CMAKE_CURRENT_SOURCE_DIR}/src/video/FaceFinder_ort.cpp>
     src/effects/Effect.cpp
     src/effects/Registry.cpp
     src/effects/CoreEffects.cpp
@@ -104,6 +116,9 @@ set(TS_UI_SOURCES
     src/ui/KaraokeView.cpp
     src/ui/Stage.cpp
     src/ui/SetupWindow.cpp
+    src/ui/VideoView.cpp
+    src/ui/VideoTimeline.cpp
+    src/ui/VideoLookPanel.cpp
 )
 
 set(TS_DEFINITIONS
@@ -194,6 +209,8 @@ else()
     set(TS_ORT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/${TS_MAC_CHIP})
 endif()
 set(TS_KARAOKE_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/models/htdemucs_ft_vocals_fp16weights.onnx)
+# Video's face finder on Windows and Linux (the Mac uses Vision); it sits beside the vocals model.
+set(TS_YUNET_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/models/face_detection_yunet_2023mar.onnx)
 
 if(APPLE AND EXISTS ${TS_ORT_DIR}/lib/libonnxruntime.1.dylib AND EXISTS ${TS_KARAOKE_MODEL})
     # Each chip's own runtime, with its own headers (they must match the library's version).
@@ -342,7 +359,7 @@ function(ts_configure target)
     endif()
     if(APPLE)
         target_compile_options(${target} PRIVATE -fno-aligned-allocation)
-        target_link_libraries(${target} PRIVATE "-framework AVFoundation")
+        target_link_libraries(${target} PRIVATE "-framework AVFoundation" "-framework Vision" "-framework CoreVideo")
     endif()
     if(MSVC)
         # Sources hold UTF-8 text (lyrics scripts, symbols).
@@ -440,6 +457,11 @@ if(WIN32 AND TS_HAVE_ONNXRUNTIME)
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Tracksmith>/Models"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_KARAOKE_MODEL} "$<TARGET_FILE_DIR:Tracksmith>/Models/"
         VERBATIM)
+    if(EXISTS ${TS_YUNET_MODEL})
+        add_custom_command(TARGET Tracksmith POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TS_YUNET_MODEL} "$<TARGET_FILE_DIR:Tracksmith>/Models/"
+            VERBATIM)
+    endif()
 endif()
 
 if(APPLE AND TS_SIGN_IDENTITY)
@@ -454,6 +476,7 @@ juce_generate_juce_header(TracksmithTests)
 file(GLOB TS_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp)
 target_sources(TracksmithTests PRIVATE ${TS_TEST_SOURCES} ${TS_CORE_SOURCES} src/ui/Commands.cpp)
 target_include_directories(TracksmithTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_compile_definitions(TracksmithTests PRIVATE TS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 ts_configure(TracksmithTests)
 
 # ---- Snapshot tool (renders the window off-screen for visual checks) ----
